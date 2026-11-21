@@ -93,16 +93,25 @@ test("git write paths: worktree .git file → gitdir + shared objects + own bran
   ]) {
     assert.ok(paths.includes(f), `missing own-ref write path: ${f}`);
   }
-  // scope: no blanket .git grant, no other branches
-  assert.ok(!paths.some((p) => p.endsWith("/.git") || p.includes("/refs/heads/dev/other")));
+  // scope: namespace grants cover branch creation + remote-tracking refs;
+  // no blanket .git grant, nothing outside dev/* heads or origin remotes
+  for (const f of [
+    join(rt, "repo/.git/refs/heads/dev"),
+    join(rt, "repo/.git/logs/refs/heads/dev"),
+    join(rt, "repo/.git/refs/remotes"),
+    join(rt, "repo/.git/logs/refs/remotes"),
+  ]) {
+    assert.ok(paths.includes(f), `missing namespace write path: ${f}`);
+  }
+  assert.ok(!paths.some((p) => p.endsWith("/.git") || p.includes("/refs/heads/main")));
   const policy = withGitMetadata({
     writablePaths: [join(root, "wt-x")],
     readOnlyPaths: [],
     sessionStorePath: "/tmp/s",
     gatewayPort: 1,
   });
-  // worktree + 6 git write paths
-  assert.equal(policy.writablePaths.length, 7);
+  // worktree + 10 git write paths (gitdir, objects, 4 own-ref files, 4 namespace dirs)
+  assert.equal(policy.writablePaths.length, 11);
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -255,8 +264,17 @@ test("ENFORCEMENT: git operations work in a sandboxed worktree", { skip: !IS_MAC
   const status = sb(["git", "status", "--short"]);
   assert.equal(status.trim(), "", "working tree clean after commit");
 
-  // Scope: the agent owns ITS branch only. Writes to .git/config or another
-  // branch's ref must be denied even though objects/ is now writable.
+  // Branch creation + remote-tracking refs — the regression this namespace
+  // grant fixes: agents could commit but every `switch -c`/push died with
+  // EPERM on refs outside their own branch ref.
+  sb(["git", "switch", "-q", "-c", "dev/feature-y"]);
+  sb(["git", "switch", "-q", "dev/x"]); // switching back needs the namespace ref too
+  sb(["git", "update-ref", "refs/remotes/origin/dev/x", "HEAD"]); // git push's final step
+
+  // Scope: the agent owns ITS namespace. Writes to .git/config, the host
+  // repo's own branches (outside dev/*), or packed-refs must be denied even
+  // though objects/ is writable. Branch creation under dev/* is allowed
+  // (that is the orchestrator's namespace).
   const denyWrite = (f: string): boolean => {
     try {
       execFileSync("sandbox-exec", ["-f", profile, "/usr/bin/touch", f], {
@@ -268,7 +286,8 @@ test("ENFORCEMENT: git operations work in a sandboxed worktree", { skip: !IS_MAC
     }
   };
   assert.equal(denyWrite(join(root, "repo", ".git", "config")), false, ".git/config must stay non-writable");
-  assert.equal(denyWrite(join(root, "repo", ".git", "refs", "heads", "dev", "other")), false, "other-branch ref must stay non-writable");
+  assert.equal(denyWrite(join(root, "repo", ".git", "refs", "heads", "main")), false, "host branch (outside dev/*) must stay non-writable");
+  assert.equal(denyWrite(join(root, "repo", ".git", "refs", "heads", "release", "v1")), false, "other-namespace ref must stay non-writable");
   // the agent's OWN branch ref: writable (ref update already proved it)
   assert.ok(existsSync(join(root, "repo", ".git", "refs", "heads", "dev", "x")));
   rmSync(root, { recursive: true, force: true });
