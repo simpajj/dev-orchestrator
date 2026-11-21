@@ -1,0 +1,80 @@
+import type { WorkerExitResult } from "../review/workflow.ts";
+
+/**
+ * Platform-independent sandbox description. Shared orchestration code
+ * speaks ONLY this language; backend-specific details (seatbelt profiles,
+ * Docker flags, VM config) stay inside backend implementations.
+ */
+export interface SandboxPolicy {
+  /** Writable directories: implementation worktrees, worker run dirs. */
+  writablePaths: string[];
+  /** Read-only directories the worker may inspect (review snapshots). */
+  readOnlyPaths: string[];
+  /** Pi's own session state store (worker writes session files there). */
+  sessionStorePath: string;
+  /** The gateway the worker must route ALL traffic through. */
+  gatewayPort: number;
+  /**
+   * The linear credential broker (localhost HTTP, forwards GraphQL with the
+   * real key attached server-side — see sandbox/broker.ts). Set only when
+   * the linear grant resolved a key; workers reach it instead of
+   * api.linear.app (LINEAR_GRAPHQL_ENDPOINT).
+   */
+  linearBrokerPort?: number;
+  /**
+   * Outbound Unix domain sockets the worker may CONNECT to (absolute paths,
+   * e.g. the 1Password SSH agent socket for git commit signing and ssh
+   * push/fetch auth). Emitted as regex-matched network-outbound allows —
+   * quoted literal paths do not parse in the seatbelt grammar.
+   */
+  unixSockets?: string[];
+  /**
+   * Extra file-read allows for specific files (e.g. a git signing pubkey).
+   * Placed AFTER the deny lines: the seatbelt profile is last-match-wins, so
+   * these poke precise holes through the broad secret denies without
+   * re-allowing whole directories.
+   */
+  readPaths?: string[];
+  /**
+   * File-read deny patterns (seatbelt regex) applied after the broad allow:
+   * root-level .env* files inside worktrees/snapshots. The copies exist for
+   * DEVELOPERS to start services; agents are denied reads via these.
+   */
+  deniedFileReadPatterns?: string[];
+}
+
+export interface SandboxPrepared {
+  /** Prefix to put before the worker command, e.g. ["sandbox-exec","-f",profile]. */
+  argvPrefix: string[];
+  /** Release any resources (profile files) when the worker ends. */
+  cleanup(): void;
+}
+
+/**
+ * Backend contract. Enforces the policy around the whole worker process
+ * tree. Implementations: SeatbeltBackend (macOS); future: Docker, Gondolin.
+ */
+export interface SandboxBackend {
+  readonly name: string;
+  /** Capability check. NOT ok → callers must fail closed. */
+  available(): Promise<{ ok: boolean; reason?: string }>;
+  /** Materialize the policy; returns the argv prefix for the worker command. */
+  prepare(policy: SandboxPolicy): Promise<SandboxPrepared>;
+}
+
+/** A worker command wrapped by the backend (or not, if sandbox disabled). */
+export interface SandboxedLaunch {
+  args: string[];
+  prepared?: SandboxPrepared;
+  waitResult?: WorkerExitResult; // never used in launch path; reserved
+}
+
+export function sandboxDisabled(): SandboxBackend {
+  return {
+    name: "off",
+    available: async () => ({ ok: true }),
+    prepare: async () => {
+      throw new Error("sandbox is disabled");
+    },
+  };
+}

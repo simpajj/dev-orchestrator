@@ -1,0 +1,74 @@
+/**
+ * Uniform argv parsing for the dev CLI. Global flags may appear anywhere,
+ * including before the command (e.g. `dev --repo X spawn a --prompt ...`).
+ * Exported so tests can pin the parser behavior — notably that EVERY
+ * space-separated value flag is listed in VALUE_FLAGS (a missing entry
+ * silently turned `--linear-port-file <path>` into a boolean flag and the
+ * path into a positional arg, which left the linear broker's port file
+ * unwritten: verified live).
+ */
+
+export interface ParsedArgs {
+  positional: string[];
+  flags: Map<string, string | boolean>;
+}
+
+export function parseArgs(argv: string[]): ParsedArgs {
+  const positional: string[] = [];
+  const flags = new Map<string, string | boolean>();
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg.startsWith("--")) {
+      const eq = arg.indexOf("=");
+      if (eq >= 0) {
+        flags.set(arg.slice(2, eq), arg.slice(eq + 1));
+      } else {
+        const next = argv[i + 1];
+        if (next !== undefined && !next.startsWith("--") && needsValue(arg.slice(2))) {
+          flags.set(arg.slice(2), next);
+          i++;
+        } else {
+          flags.set(arg.slice(2), true);
+        }
+      }
+    } else {
+      positional.push(arg);
+    }
+  }
+  return { positional, flags };
+}
+
+/** Flags that take a value even if the next token doesn't look like a flag. */
+export const VALUE_FLAGS = new Set([
+  "base",
+  "into",
+  "model",
+  "thinking",
+  "slug",
+  "lines",
+  "prompt",
+  "prompt-file",
+  "timeout",
+  "repo",
+  "context",
+  "repos",
+  "task",
+  "log",
+  "port-file",
+  "linear-port-file",
+  "sandbox",
+  "backend",
+]);
+
+export function needsValue(name: string): boolean {
+  return VALUE_FLAGS.has(name);
+}
+
+export function str(flags: Map<string, string | boolean>, name: string): string | undefined {
+  const v = flags.get(name);
+  return typeof v === "string" ? v : undefined;
+}
+
+export function bool(flags: Map<string, string | boolean>, name: string): boolean {
+  return flags.get(name) === true || typeof flags.get(name) === "string";
+}

@@ -1,0 +1,116 @@
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { backendForTask, backendKindOfTask } from "../lib/backends/index.ts";
+import { rexEventsStream } from "../lib/backends/rex.ts";import {
+  attachPiSession,
+  latestWorkerDir,
+  readWorkerOutcome,
+} from "../lib/workers/store.ts";
+import { findTaskAnywhere, loadProjectStrict, stateRoot, upsertTask, type Task } from "../lib/state.ts";
+import { runWatch, type WatchDeps } from "../lib/watch.ts";
+import { info } from "../lib/ui.ts";
+
+export interface WatchOptions {
+  slug?: string;
+}
+
+/**
+ * dev watch: live monitor. One server-wide Rex event listener + one
+ * completion waiter per running worker. Foreground only — no daemon; all
+ * state changes persist through the normal locked state file.
+ */
+export async function cmdWatch(opts: WatchOptions): Promise<void> {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+
+  /** Provide rex events only when rex actually backs a running task. */
+  const hasRunningRexTasks = (): boolean =>
+    allProjectsTasks().some(
+      ({ task: t }) =>
+        (t.status === "running" || t.status === "starting") &&
+        t.sessionId &&
+        backendKindOfTask(t) === "rex",
+    );
+
+  // Scan keeps each task's owning repo root (state file location) so
+  // recordCompletion can persist to the right file — single-repo tasks have
+  // no `repos` array, so the scan is the only source for this.
+  const allProjectsTasks = (): Array<{ task: Task; repoRoot: string }> => {
+    const projectsDir = join(stateRoot(), "projects");
+    const out: Array<{ task: Task; repoRoot: string }> = [];
+    let entries: string[] = [];
+    try {
+      entries = readdirSync(projectsDir);
+    } catch {
+      return out;
+    }
+    for (const entry of entries) {
+      try {
+        const { repoRoot, tasks } = loadProjectStrict(join(projectsDir, entry));
+        for (const task of tasks) out.push({ task, repoRoot: repoRoot || entry });
+      } catch {
+        // corrupt/missing project state — doctor reports it; watch skips
+      }
+    }
+    return out;
+  };
+
+  const deps: WatchDeps = {
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    runningTasks: () =>
+      allProjectsTasks()
+        .filter(
+          ({ task: t }) =>
+            (t.status === "running" || t.status === "starting") &&
+            t.sessionId &&
+            t.agentPaneId &&
+            (!opts.slug || t.id === opts.slug),
+        )
+        .map((e) => e.task),
+    loadTask: (id) => findTaskAnywhere(id),
+    taskBySession: (sessionId) =>
+      allProjectsTasks().find((e) => e.task.sessionId === sessionId)?.task,
+    recordCompletion: (taskId) => {
+      const entry = allProjectsTasks().find((e) => e.task.id === taskId);
+      const task = entry?.task;
+      if (!entry || !task || (task.status !== "running" && task.status !== "starting")) {
+        return { applied: false, outcome: null }; // stale/duplicate waiter result
+      }
+      const outcome = readWorkerOutcome(latestWorkerDir(task));
+      task.status = "stopped";
+      attachPiSession(task, outcome);
+      const runs = task.workers ?? [];
+      const last = runs[runs.length - 1];
+      if (
+        last &&
+        outcome &&
+        (outcome.status === "completed" || outcome.status === "failed" || outcome.status === "interrupted")
+      ) {
+        last.outcome = outcome.status;
+        last.endedAt = new Date().toISOString();
+      }
+      task.workers = runs;
+      upsertTask(entry.repoRoot, task);
+      return { applied: true, outcome };
+    },
+    events: hasRunningRexTasks() ? () => rexEventsStream(controller.signal) : undefined,
+    spawnWaiter: async (task) => {
+      // Signal ties the backend wait to the watch lifecycle: SIGINT/SIGTERM
+      // kills pending waiters so the process can exit and flush output.
+      const res = await backendForTask(task).wait(task.sessionId!, task.agentPaneId!, undefined, controller.signal);
+      if (res.kind === "timeout") return { exitCode: null, failed: true };
+      if (res.kind === "failed") return { exitCode: null, failed: true };
+      return { exitCode: res.exitCode };
+    },
+    log: (line) => console.log(line),
+  };
+
+  info(
+    `Watching${opts.slug ? ` task ${opts.slug}` : " all tasks"} — ctrl+c to stop. ` +
+      `Completion signals via backend waits${hasRunningRexTasks() ? "; structure changes via rex events" : " (polling)"}.`,
+  );
+  await runWatch(deps, { slug: opts.slug, shouldStop: () => controller.signal.aborted });
+  info("[watch] stopped.");
+}

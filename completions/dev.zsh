@@ -1,0 +1,149 @@
+#compdef dev
+# dev — composable developer orchestration: zsh completion
+# Install: source this file from ~/.zshrc (after compinit):
+#   source ~/dev-orchestrator/completions/dev.zsh
+
+_dev_slugs() {
+  local -a slugs
+  local line_id
+  for line_id in ${(f)"$(dev __slugs 2>/dev/null)"}; do
+    local id="${line_id%%:*}"
+    local st="${line_id#*:}"
+    [[ -n "$id" ]] && slugs+=("$id:[$st]")
+  done
+  if (( ${#slugs} )); then
+    _describe -t slugs 'task' slugs
+  else
+    _message 'no tasks'
+  fi
+}
+
+_dev() {
+  local -a commands
+  commands=(
+    'new:Create isolated worktree + task'
+    'start:Launch session (rex/tmux) + interactive Pi agent'
+    'spawn:Fire-and-forget headless worker'
+    'wait:Block until the worker (or workflow) exits'
+    'status:Show tasks; --deep probes live agent state'
+    'logs:Tail the agent pane output'
+    'attach:Focus the task (Rex app) or attach this terminal (tmux)'
+    'detach:End agent, keep the Rex session'
+    'stop:End agent + destroy Rex session'
+    'diff:Review commits + working-tree changes'
+    'merge:Local merge; nothing is ever pushed'
+    'review:Show review status + findings'
+    'audit:Verify the tamper-evident merge audit log'
+    'doctor:Diagnose lifecycle problems across all projects'
+    'watch:Live monitor (events + completion waiters)'
+    'list:All tasks, all projects'
+    'clean:Remove worktree + branch + task'
+    'help:Show help'
+  )
+
+  local curcontext="$curcontext" state line
+  _arguments -C \
+    '1:command:->command' \
+    '*::arg:->args'
+
+  case $state in
+    command)
+      _describe 'command' commands
+      ;;
+    args)
+      local cmd="${words[1]}"
+      case $cmd in
+        start)
+          _arguments \
+            '--backend[terminal backend]:backend:(auto rex tmux)' \
+            '--model[model id]:model:' \
+            '--thinking[thinking level]:(off minimal low medium high xhigh max)' \
+            '--review[enable implementation → review workflow]' \
+            '--sandbox[sandboxing]:mode:(off)' \
+            '1:task id:_dev_slugs'
+          ;;
+        spawn)
+          _arguments \
+            '--backend[terminal backend]:backend:(auto rex tmux)' \
+            '--base[base ref]:ref:' \
+            '--model[model id]:model:' \
+            '--thinking[thinking level]:(off minimal low medium high xhigh max)' \
+            '--prompt[prompt text]:text:' \
+            '--prompt-file[prompt file]:file:_files' \
+            '--repos[colon-separated repo paths]:repos:' \
+            '--context[read-only related work path]:dir:_directories' \
+            '--sandbox[sandboxing]:mode:(off)' \
+            '--review[enable implementation → review workflow]' \
+            '--raw[do not append commit instructions]' \
+            '1:task id:_dev_slugs'
+          ;;
+        new)
+          _arguments \
+            '--base[base ref]:ref:' \
+            '--dry-run[print commands only]' \
+            '1:task id:_dev_slugs'
+          ;;
+        wait)
+          _arguments \
+            '--timeout[seconds]:seconds:' \
+            '--impl-only[stop after implementation]' \
+            '1:task id:_dev_slugs'
+          ;;
+        status)
+          _arguments \
+            '--deep[probe live agent state]' \
+            '1:task id:_dev_slugs'
+          ;;
+        logs)
+          _arguments \
+            '--lines[lines]:number:' \
+            '1:task id:_dev_slugs'
+          ;;
+        attach)
+          _arguments \
+            '--no-attach[focus the pane without taking over the terminal]' \
+            '1:task id:_dev_slugs'
+          ;;
+        detach|stop|diff)
+          _arguments '1:task id:_dev_slugs'
+          ;;
+        merge)
+          _arguments \
+            '--into[target ref]:ref:' \
+            '--yes[skip confirmation]' \
+            '1:task id:_dev_slugs'
+          ;;
+        review)
+          _arguments \
+            '--retry[relaunch review]' \
+            '1:task id:_dev_slugs'
+          ;;
+        clean)
+          _arguments \
+            '--yes[skip confirmation]' \
+            '--force[discard uncommitted changes]' \
+            '1:task id:_dev_slugs'
+          ;;
+        doctor)
+          _arguments \
+            '--fix[apply safe repairs]' \
+            '1:task id:_dev_slugs'
+          ;;
+        watch)
+          _arguments '1:task id:_dev_slugs'
+          ;;
+        audit)
+          _arguments '--verify[fail on tampering]'
+          ;;
+        list|ls)
+          _arguments '1:pattern:'
+          ;;
+        *)
+          _arguments '*:file:_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+compdef _dev dev

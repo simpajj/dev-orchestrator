@@ -1,0 +1,128 @@
+import { existsSync } from "node:fs";
+import { hasUncommittedChanges, repoRootFrom } from "../lib/git.ts";
+import { backendForTask, backendKindOfTask } from "../lib/backends/index.ts";
+import { resolveTask, resolutionError, latestWorkerRun, loadTasks, reposOf, upsertTask, type Task } from "../lib/state.ts";
+import { attachPiSession, latestWorkerDir, readWorkerOutcome } from "../lib/workers/store.ts";
+import { fail, info } from "../lib/ui.ts";
+import { table } from "../lib/table.ts";
+
+interface LiveData {
+  backend: "rex" | "tmux" | "-";
+  session: "alive" | "gone" | "-";
+  agent: "running" | "gone" | "-" | `exit ${string}` | "completed" | "failed" | "interrupted" | "unknown";
+  dirty: boolean | "-";
+  repoCount: number;
+}
+
+async function inspect(repoRoot: string, task: Task, deep: boolean): Promise<LiveData> {
+  const repos = reposOf(task, repoRoot);
+  const repoCount = repos.length;
+  const existing = repos.filter((r) => existsSync(r.worktree));
+  if (existing.length === 0) return { backend: "-", session: "-", agent: "-", dirty: "-", repoCount };
+
+  const dirties = await Promise.all(
+    existing.map((r) => hasUncommittedChanges(r.worktree).catch((): "-" => "-")),
+  );
+  const dirty: boolean | "-" = dirties.some((d) => d === true)
+    ? true
+    : dirties.some((d) => d === "-")
+      ? "-"
+      : false;
+
+  if (!task.sessionId) return { backend: "-", session: "-", agent: "-", dirty, repoCount };
+
+  const backend = backendForTask(task);
+  const sessionAlive = await backend.sessionAlive(task.sessionId);
+
+  // Reconcile: a "running" task whose session disappeared is stopped.
+  if (!sessionAlive) {
+    if (task.status === "running") {
+      task.status = "stopped";
+      upsertTask(repos[0]!.repoRoot, task);
+    }
+    return { backend: backendKindOfTask(task), session: "gone", agent: "gone", dirty, repoCount };
+  }
+
+  let agent: LiveData["agent"] = "-";
+  if (deep && task.agentPaneId) {
+    const ps = await backend.processState(task.sessionId, task.agentPaneId);
+    if (!ps.reachable) {
+      agent = "gone";
+    } else if (ps.running) {
+      agent = "running";
+    } else {
+      // Prefer the classified outcome over the bare exit code.
+      const outcome = readWorkerOutcome(latestWorkerDir(task));
+      agent = outcome ? outcome.status : `exit ${ps.lastExit ?? "?"}`;
+      // Reconcile coarse task status once the worker process is done.
+      if (task.status === "running") {
+        task.status = "stopped";
+        attachPiSession(task, outcome);
+        upsertTask(repos[0]!.repoRoot, task);
+      }
+    }
+  } else if (task.agentPaneId) {
+    agent = task.status === "running" ? "running" : "gone";
+  }
+  return { backend: backendKindOfTask(task), session: "alive", agent, dirty, repoCount };
+}
+
+export interface StatusOptions {
+  slug?: string;
+  deep?: boolean;
+}
+
+export async function cmdStatus(opts: StatusOptions): Promise<void> {
+  const cwdRepoRoot = await repoRootFrom(process.cwd());
+  let repoRoot: string;
+  let tasks: Task[];
+  if (opts.slug) {
+    // A slug resolves globally — status works from any directory.
+    const resolution = resolveTask(opts.slug, cwdRepoRoot);
+    if (resolution.kind !== "found") fail(resolutionError(opts.slug, resolution)!);
+    repoRoot = resolution.repoRoot;
+    tasks = [resolution.task];
+  } else {
+    // Listing is repo-scoped: outside a repo there is nothing to list.
+    if (!cwdRepoRoot) fail("not inside a git repository (run from your project)");
+    repoRoot = cwdRepoRoot;
+    tasks = loadTasks(repoRoot);
+  }
+  if (tasks.length === 0) {
+    info(opts.slug ? `No task "${opts.slug}".` : "No tasks. Create one with: dev new <slug>");
+    return;
+  }
+
+  // Rows are collected first (inspect is async per task) so the table can
+  // size its columns to the widest cell — fixed pads break on long ids.
+  const rows: Array<{ task: Task; cells: string[] }> = [];
+  for (const task of tasks) {
+    const live = await inspect(repoRoot, task, opts.deep ?? false);
+    const branch = live.repoCount > 1 ? `${task.branch} (${live.repoCount} repos)` : task.branch;
+    rows.push({
+      task,
+      cells: [
+        task.id,
+        task.status,
+        live.backend,
+        live.session,
+        live.agent,
+        live.dirty === true ? "yes" : live.dirty === false ? "no" : String(live.dirty),
+        branch,
+      ],
+    });
+  }
+  info(table(["ID", "STATUS", "BACKEND", "SESSION", "AGENT", "DIRTY", "BRANCH"], rows.map((r) => r.cells)));
+  for (const { task } of rows) {
+    if (task.workflow) {
+      const wf = task.workflow;
+      const implRun = latestWorkerRun(task, "implementation");
+      const reviewRun = latestWorkerRun(task, "review");
+      info(`  Implementation  ${implRun?.outcome ?? (task.status === "running" ? "running" : "in progress")}`);
+      info(
+        `  Review          ${wf.reviewStatus === "done" && reviewRun ? `${reviewRun.outcome ?? "done"}` : wf.reviewStatus}`,
+      );
+      info(`  Workflow        ${wf.stage === "done" ? "implement → review → done" : `implement → ${wf.stage}`}`);
+    }
+  }
+}

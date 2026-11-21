@@ -1,0 +1,22 @@
+{
+  "name": "dev-orchestrator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Composable developer orchestration: git worktrees + Rex + Pi + OpenRouter",
+  "bin": {
+    "dev": "./bin/dev"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "dev": "node src/cli.ts",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^5"
+  }
+}
