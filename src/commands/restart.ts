@@ -1,12 +1,11 @@
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { homedir } from "node:os";
 import { repoRootFrom } from "../lib/git.ts";
 import { loadConfig } from "../lib/config.ts";
 import { backendForTask } from "../lib/backends/index.ts";
 import { prepareSandbox } from "../lib/sandbox/launch.ts";
 import { toolGrantsFromConfig } from "../lib/sandbox/grants.ts";
-import { writeWorkerEnv, readPiSessionIdFromEvents, latestWorkerDir, findPiSessionFile } from "../lib/workers/store.ts";
+import { writeWorkerEnv, latestWorkerDir, resolvePiSessionResume } from "../lib/workers/store.ts";
 import { relaunchInSession } from "../lib/tasks.ts";
 import { conventionsDocument } from "../lib/conventions.ts";
 import { writeContextDoc } from "../lib/context.ts";
@@ -57,8 +56,7 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
 
   // Previous pi session id: streamed into the last run's events.jsonl by the
   // lifecycle recorder as soon as pi started.
-  const prevRunDir = latestWorkerDir(task);
-  const prevPiSessionId = prevRunDir ? readPiSessionIdFromEvents(join(prevRunDir, "events.jsonl")) : undefined;
+  const prevRunDir = latestWorkerDir(task, "implementation");
 
   // Stop the agent pane (gentle interrupt; shell panes survive).
   const wasRunning = task.agentPaneId ? await stopAgent(task) : false;
@@ -108,30 +106,13 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
     for (const note of sb.grants?.notes ?? []) info(`  sandbox grant: ${note}`);
   }
 
-  // Locate the previous session FILE (private pi-agent first, then the
-  // default agent dir) and, for sandboxed relaunches, copy it into the new
-  // run's pi-agent — the sandbox would deny reads of the default location.
-  const prevAgentSessions = prevRunDir ? join(prevRunDir, "pi-agent", "sessions") : "";
-  const sessionHit = prevPiSessionId
-    ? findPiSessionFile(
-        [prevAgentSessions, join(homedir(), ".pi", "agent", "sessions")].filter(Boolean),
-        prevPiSessionId,
-      )
-    : undefined;
-  let piSessionRef: string | undefined;
-  if (sessionHit) {
-    if (sandboxOn && workerAgentDir) {
-      const target = join(workerAgentDir, "sessions", sessionHit.rel);
-      mkdirSync(join(workerAgentDir, "sessions", sessionHit.rel.split("/").slice(0, -1).join("/")), {
-        recursive: true,
-      });
-      copyFileSync(sessionHit.path, target);
-      piSessionRef = target;
-      info("  pi session files carried into the new run's agent dir");
-    } else if (!sandboxOn) {
-      piSessionRef = sessionHit.path;
-    }
-  }
+  // Locate the previous session FILE and, for sandboxed relaunches, copy it
+  // into the new run's private agent dir (shared helper — also used by
+  // dev start).
+  const resume = resolvePiSessionResume(prevRunDir, sandboxOn ? workerAgentDir : undefined);
+  const piSessionRef = resume.ref;
+  const prevPiSessionId = resume.piSessionId;
+  if (resume.carried) info("  pi session files carried into the new run's agent dir");
 
   // Multi-repo workspace map + conventions + context — regenerated fresh so
   // the resumed session picks up the CURRENT system-prompt appendices.

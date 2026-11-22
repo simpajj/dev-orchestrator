@@ -6,6 +6,7 @@ import { openRouterKeyPresent, piInstalled } from "../lib/pi.ts";
 import { backendOfKind, configuredBackend, parseBackendFlag, resolveBackendKind } from "../lib/backends/index.ts";
 import { parseContextList, validateContextDirs, writeContextDoc } from "../lib/context.ts";
 import { interactiveRunSh, type LauncherOptions } from "../lib/launcher.ts";
+import { latestWorkerDir, resolvePiSessionResume } from "../lib/workers/store.ts";
 import { resolveTask, resolutionError, reposOf, upsertTask, type Task } from "../lib/state.ts";
 import { relaunchInSession } from "../lib/tasks.ts";
 import { spawnSupervisorDetached } from "../lib/review/supervise.ts";
@@ -30,6 +31,8 @@ export interface StartOptions {
   backend?: string;
   /** Read-only context dirs, colon-separated. REPLACES the task's list. */
   context?: string;
+  /** Skip pi-conversation resume: launch a deliberately fresh chat. */
+  fresh?: boolean;
 }
 
 /**
@@ -135,6 +138,15 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   writeFileSync(conventionsPath, conventionsDocument(config.prompts));
   const contextPath = writeContextDoc(runDir, contextDirs);
 
+  // Resume the previous pi conversation by default (same mechanics as dev
+  // restart): locate the session file, carry it into this run's private
+  // agent dir when sandboxed. --fresh skips for a deliberate new chat.
+  const prevRunDir = latestWorkerDir(task, "implementation");
+  const resume = opts.fresh
+    ? { ref: undefined, piSessionId: undefined, carried: false }
+    : resolvePiSessionResume(prevRunDir, workerAgentDir);
+  if (resume.carried) info("  pi session carried over — conversation resumes");
+
   const launcher = interactiveRunSh(runDir, {
     gatewayPort,
     sandboxPrefix,
@@ -145,6 +157,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
     workspaceMapPath,
     conventionsPath,
     contextPath,
+    piSessionRef: resume.ref,
   });
   const agentArgs = ["bash", launcher, lifecycleLog, model, thinking];
 
@@ -161,6 +174,16 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   if (task.sessionId) {
     try {
       const agentPaneId = await relaunchInSession(task, repoRoot, agentArgs);
+      // Record the run: the relaunch writes its events into THIS run dir,
+      // so outcome classification needs the entry (and resume-on-next-start
+      // reads the pi session id from it).
+      if (!task.workers?.some((w) => w.dir === runDir)) {
+        task.workers = [
+          ...(task.workers ?? []),
+          { dir: runDir, startedAt, role: "implementation", piSessionId: resume.piSessionId },
+        ];
+      }
+      upsertTask(repoRoot, task);
       info(`Relaunched agent in existing session ${task.sessionId} (pane ${agentPaneId}).`);
       if (opts.review || sandboxOn) spawnSupervisorDetached(task.id);
       return;
@@ -252,7 +275,10 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   task.agentPaneId = agentPaneId;
   task.status = "running";
   if (!task.workers?.some((w) => (w.role ?? "implementation") === "implementation" && w.dir === runDir)) {
-    task.workers = [...(task.workers ?? []), { dir: runDir, startedAt, role: "implementation" }];
+    task.workers = [
+      ...(task.workers ?? []),
+      { dir: runDir, startedAt, role: "implementation", piSessionId: resume.piSessionId },
+    ];
   }
   upsertTask(repoRoot, task);
 

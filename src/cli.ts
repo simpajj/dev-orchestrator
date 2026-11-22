@@ -40,8 +40,10 @@ Create:
 
 Session:
   dev start <slug> [--model <id>] [--thinking <level>] [--review] [--sandbox=off]
-                 [--backend auto|rex|tmux] [--context <dir>[:<dir>…]]
+                 [--backend auto|rex|tmux] [--context <dir>[:<dir>…]] [--fresh]
                                               Launch session + interactive Pi agent
+                                              (resumes the previous pi conversation when
+                                              one exists; --fresh starts a new chat)
   dev restart <slug> [--sandbox=off]          Relaunch the agent in the live session, RESUMING the
                                               pi conversation (applies dev edit changes)
   dev edit <slug> [--add-context <dir>[:<dir>…]] [--rm-context <dir>…]
@@ -141,6 +143,7 @@ async function main(): Promise<void> {
         sandbox: str(flags, "sandbox"),
         backend: str(flags, "backend"),
         context: str(flags, "context"),
+        fresh: bool(flags, "fresh"),
       };
       await cmdStart(opts);
       return;

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import type { Stats } from "node:fs";
 import { dirname, join } from "node:path";
@@ -226,6 +226,36 @@ export function findPiSessionFile(
     }
   }
   return undefined;
+}
+
+/**
+ * Resolve pi-conversation resume for a relaunch (dev restart / dev start):
+ * find the previous session FILE (private run-dir pi-agent first — sandboxed
+ * runs — then the default agent dir) and, when the new run is sandboxed,
+ * copy it into the new run's private agent dir preserving pi's per-cwd
+ * layout (the seatbelt denies reads of the default agent dir). Returns the
+ * --session reference (path) for the launcher, the session id for the run
+ * record, and whether a carry happened.
+ */
+export function resolvePiSessionResume(
+  prevRunDir: string | undefined,
+  newAgentDir: string | undefined,
+): { ref?: string; piSessionId?: string; carried: boolean } {
+  const piSessionId = prevRunDir ? readPiSessionIdFromEvents(join(prevRunDir, "events.jsonl")) : undefined;
+  if (!piSessionId) return { piSessionId: undefined, carried: false };
+  const prevSessions = prevRunDir ? join(prevRunDir, "pi-agent", "sessions") : "";
+  const hit = findPiSessionFile(
+    [prevSessions, join(homedir(), ".pi", "agent", "sessions")].filter(Boolean),
+    piSessionId,
+  );
+  if (!hit) return { piSessionId, carried: false };
+  if (newAgentDir) {
+    const target = join(newAgentDir, "sessions", hit.rel);
+    mkdirSync(join(newAgentDir, "sessions", hit.rel.split("/").slice(0, -1).join("/")), { recursive: true });
+    copyFileSync(hit.path, target);
+    return { ref: target, piSessionId, carried: true };
+  }
+  return { ref: hit.path, piSessionId, carried: false };
 }
 
 /**
