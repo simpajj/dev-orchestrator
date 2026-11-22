@@ -4,6 +4,8 @@ A local-first CLI for isolated AI coding tasks. Each task gets a Git worktree, a
 
 Workers commit by default. Merges require human approval and stay local: `dev merge` never pushes. Workers can push when the `gh` tool grant is enabled. Pushes use SSH through the audited sandbox gateway and require per-use 1Password approval.
 
+**New here?** Follow the [Quickstart](docs/quickstart.md) to install dependencies, set up credentials, and run a first smoke test.
+
 ## Architecture
 
 ```text
