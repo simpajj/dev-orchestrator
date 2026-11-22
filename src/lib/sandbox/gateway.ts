@@ -347,7 +347,14 @@ export function startGateway(opts: GatewayOptions, listenPort = 0): Promise<Gate
           clientSocket.end();
           return;
         }
-        clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+        clientSocket.write("HTTP/1.0 200 Connection Established\r\n\r\n");
+        // ^ HTTP/1.0 form is load-bearing: macOS's bundled nc only accepts
+        // "HTTP/1.0 200" CONNECT replies — it errors out on "HTTP/1.1 200"
+        // with `Proxy error: "HTTP/1.1 200 Connection Established"` and exits
+        // (verified live against a dummy proxy), killing every ssh push via
+        // ProxyCommand nc with "Could not read from remote repository". curl,
+        // Go (gh), Python and Node CONNECT clients parse the status code
+        // regardless of the version, so 1.0 is universally accepted.
         // Credential-injection hosts (gh): TLS-terminate, swap the auth
         // header, forward one request, close (Connection: close per hop —
         // same simplification as the plain-HTTP path below). Everything else

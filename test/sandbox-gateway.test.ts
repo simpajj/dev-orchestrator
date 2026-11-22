@@ -290,7 +290,8 @@ test("gateway: HTTPS CONNECT — allowed host tunnels, denied host gets 403", as
       const sock = tcpConnect({ host: LB, port: gw.port }, () => {
         sock.write(`CONNECT ${host}:443 HTTP/1.1\r\nHost: ${host}\r\n\r\n`);
         sock.once("data", (buf) => {
-          resolve(buf.toString().startsWith("HTTP/1.1 200") ? 200 : Number(buf.toString().split(" ")[1] ?? 0));
+          // HTTP/1.0-form status line (macOS nc compatibility, see gateway.ts)
+          resolve(/^HTTP\/1\.[01] 200/.test(buf.toString()) ? 200 : Number(buf.toString().split(" ")[1] ?? 0));
           sock.end();
         });
       });
@@ -406,7 +407,10 @@ test("gateway MITM: TLS-terminates the credential host, swaps the auth header, r
     const raw = tcpConnect({ host: LB, port: gw.port }, () => {
       raw.write(`CONNECT ${GH_CREDENTIAL_HOST}:443 HTTP/1.1\r\nHost: ${GH_CREDENTIAL_HOST}\r\n\r\n`);
       raw.once("data", (buf) => {
-        if (!buf.toString().startsWith("HTTP/1.1 200")) {
+        // Status line is HTTP/1.0-form: macOS nc only accepts "HTTP/1.0 200"
+        // CONNECT replies (see gateway.ts) — assert on the status code, not
+        // the protocol version.
+        if (!/^HTTP\/1\.[01] 200/.test(buf.toString())) {
           reject(new Error(`CONNECT failed: ${buf.toString().split("\r\n")[0]}`));
           return;
         }
