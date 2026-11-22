@@ -1,8 +1,11 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { hasUncommittedChanges, repoRootFrom } from "../lib/git.ts";
 import { backendForTask, backendKindOfTask } from "../lib/backends/index.ts";
 import { resolveTask, resolutionError, latestWorkerRun, loadTasks, reposOf, upsertTask, type Task } from "../lib/state.ts";
-import { attachPiSession, latestWorkerDir, readWorkerOutcome } from "../lib/workers/store.ts";
+import { attachPiSession, latestWorkerDir, readWorkerOutcome, taskUsage, usageForRole } from "../lib/workers/store.ts";
+import { liveSignals, describeSignals } from "../lib/workers/live.ts";
+import { formatCost, formatUsage } from "../lib/workers/usage.ts";
 import { fail, info } from "../lib/ui.ts";
 import { table } from "../lib/table.ts";
 
@@ -12,6 +15,8 @@ interface LiveData {
   agent: "running" | "gone" | "-" | `exit ${string}` | "completed" | "failed" | "interrupted" | "unknown";
   dirty: boolean | "-";
   repoCount: number;
+  /** Live liveness signals — set only in --deep mode for running agents. */
+  signals?: ReturnType<typeof liveSignals>;
 }
 
 async function inspect(repoRoot: string, task: Task, deep: boolean): Promise<LiveData> {
@@ -44,12 +49,17 @@ async function inspect(repoRoot: string, task: Task, deep: boolean): Promise<Liv
   }
 
   let agent: LiveData["agent"] = "-";
+  let signals: LiveData["signals"];
   if (deep && task.agentPaneId) {
     const ps = await backend.processState(task.sessionId, task.agentPaneId);
     if (!ps.reachable) {
       agent = "gone";
     } else if (ps.running) {
       agent = "running";
+      // Stall/runaway evidence for LIVE workers: last write age of the
+      // implementation run's event stream + its tool-error count.
+      const implDir = latestWorkerDir(task);
+      signals = implDir ? liveSignals(join(implDir, "events.jsonl")) : undefined;
     } else {
       // Prefer the classified outcome over the bare exit code.
       const outcome = readWorkerOutcome(latestWorkerDir(task));
@@ -64,7 +74,7 @@ async function inspect(repoRoot: string, task: Task, deep: boolean): Promise<Liv
   } else if (task.agentPaneId) {
     agent = task.status === "running" ? "running" : "gone";
   }
-  return { backend: backendKindOfTask(task), session: "alive", agent, dirty, repoCount };
+  return { backend: backendKindOfTask(task), session: "alive", agent, dirty, repoCount, signals };
 }
 
 export interface StatusOptions {
@@ -95,12 +105,13 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
 
   // Rows are collected first (inspect is async per task) so the table can
   // size its columns to the widest cell — fixed pads break on long ids.
-  const rows: Array<{ task: Task; cells: string[] }> = [];
+  const rows: Array<{ task: Task; cells: string[]; live: LiveData }> = [];
   for (const task of tasks) {
     const live = await inspect(repoRoot, task, opts.deep ?? false);
     const branch = live.repoCount > 1 ? `${task.branch} (${live.repoCount} repos)` : task.branch;
     rows.push({
       task,
+      live,
       cells: [
         task.id,
         task.status,
@@ -113,7 +124,7 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
     });
   }
   info(table(["ID", "STATUS", "BACKEND", "SESSION", "AGENT", "DIRTY", "BRANCH"], rows.map((r) => r.cells)));
-  for (const { task } of rows) {
+  for (const { task, live } of rows) {
     if (task.workflow) {
       const wf = task.workflow;
       const implRun = latestWorkerRun(task, "implementation");
@@ -123,6 +134,23 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
         `  Review          ${wf.reviewStatus === "done" && reviewRun ? `${reviewRun.outcome ?? "done"}` : wf.reviewStatus}`,
       );
       info(`  Workflow        ${wf.stage === "done" ? "implement → review → done" : `implement → ${wf.stage}`}`);
+    }
+    // Live liveness warnings (deep mode): a running worker silent for a
+    // long time, or one flailing through tool errors.
+    if (live.signals && (live.signals.stalled || live.signals.runaway)) {
+      info(`  Worker          ${describeSignals(live.signals)}`);
+    }
+    // Usage line in single-task mode: cheap (a few file reads), and this is
+    // where a human decides whether to keep, merge, or kill a task.
+    if (opts.slug) {
+      const usage = taskUsage(task);
+      if (usage && (usage.costUsd > 0 || usage.turns > 0)) {
+        const implCost = usageForRole(task, "implementation")?.costUsd ?? 0;
+        const reviewCost = usageForRole(task, "review")?.costUsd ?? 0;
+        const roleSplit =
+          implCost > 0 && reviewCost > 0 ? ` (impl ${formatCost(implCost)} · review ${formatCost(reviewCost)})` : "";
+        info(`  Usage           ${formatUsage(usage)}${roleSplit}`);
+      }
     }
   }
 }

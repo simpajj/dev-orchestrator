@@ -76,6 +76,13 @@ export interface Task {
     /** Classified terminal outcome, recorded by reconciliation. */
     outcome?: "completed" | "failed" | "interrupted" | "unknown";
     endedAt?: string;
+    /**
+     * Raw user prompt for headless spawn runs, BEFORE composition
+     * (conventions, commit instruction, workspace map, context note are
+     * re-generated fresh on each launch). Enables `dev retry`; absent on
+     * runs from older versions and on interactive/review runs.
+     */
+    prompt?: string;
   }>;
 }
 

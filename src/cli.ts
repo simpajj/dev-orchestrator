@@ -18,6 +18,8 @@ import { cmdSpawn, type SpawnOptions } from "./commands/spawn.ts";
 import { cmdWait, type WaitOptions } from "./commands/wait.ts";
 import { cmdDoctor, type DoctorOptions } from "./commands/doctor.ts";
 import { cmdWatch, type WatchOptions as WatchCmdOptions } from "./commands/watch.ts";
+import { cmdRetry, type RetryOptions } from "./commands/retry.ts";
+import { cmdCost } from "./commands/cost.ts";
 import { cmdReview, type ReviewOptions } from "./commands/review.ts";
 import { cmdAudit, type AuditOptions } from "./commands/audit.ts";
 import { cmdSupervisor } from "./commands/_supervisor.ts";
@@ -50,6 +52,11 @@ Session:
                  [--context <dir>[:<dir>…]]   Edit task inputs (read-only context dirs); bare form
                                               lists them. Applies at next launch — for a live
                                               session: dev restart <slug>
+  dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
+                                              Re-run the last headless worker with its ORIGINAL prompt
+                                              (current conventions/context; resumes the previous pi
+                                              conversation — --fresh starts clean). For failed/interrupted
+                                              runs; completed runs belong to dev spawn.
   dev attach <slug> [--no-attach]             Focus the task (Rex app) or attach this terminal (tmux)
   dev detach <slug>                           End agent, keep the session
   dev stop <slug>                             End agent + destroy session (worktree kept)
@@ -61,7 +68,9 @@ Observe:
   dev wait <slug> [--timeout <seconds>] [--impl-only]
                                               Block until the worker exits (covers the whole
                                               --review workflow unless --impl-only)
-  dev watch [slug]                            Live monitor (events + completion waiters)
+  dev watch [slug]                            Live monitor (events + completion waiters; alerts on stalled
+                                              or runaway workers; bell + desktop notification on completion)
+  dev cost                                    Token/cost totals across all projects, from captured runs
   dev list [pattern]                          All tasks, all projects (substring filter)
 
 Review & merge:
@@ -80,7 +89,7 @@ Global state lives in ~/.dev/projects/<repo-key>/tasks.json.
 Global flag: --repo <path> targets a project directory from anywhere.
 Configuration: ~/.dev/config.json (defaultModel, defaultThinking,
 terminal.backend — auto|rex|tmux; decided at dev start/spawn and persisted
-per task).
+per task; notify — bell + desktop notification on completion, default on).
 `;
 
 async function main(): Promise<void> {
@@ -170,6 +179,26 @@ async function main(): Promise<void> {
         process.exit(1);
       }
       await cmdRestart({ slug, sandbox: str(flags, "sandbox") } satisfies RestartOptions);
+      return;
+    }
+    case "retry": {
+      const slug = positional[0];
+      if (!slug) {
+        console.error(HELP);
+        process.exit(1);
+      }
+      const opts: RetryOptions = {
+        slug,
+        fresh: bool(flags, "fresh"),
+        sandbox: str(flags, "sandbox"),
+        model: str(flags, "model"),
+        thinking: str(flags, "thinking"),
+      };
+      await cmdRetry(opts);
+      return;
+    }
+    case "cost": {
+      await cmdCost();
       return;
     }
     case "watch": {

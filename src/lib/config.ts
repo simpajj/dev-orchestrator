@@ -40,6 +40,11 @@ export interface Config {
     backend?: "auto" | "rex" | "tmux";
   };
   /**
+   * Completion notifications (terminal bell + macOS notification via
+   * osascript) from dev watch/wait and the review supervisor. Default: on.
+   */
+  notify?: boolean;
+  /**
    * Instruction-text overrides for launched agents. Both replace the
    * built-in section entirely when set; see lib/conventions.ts for the
    * defaults and precedence (repo AGENTS.md still wins where it defines a

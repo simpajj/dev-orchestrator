@@ -24,6 +24,7 @@ _dev() {
     'new:Create isolated worktree + task'
     'start:Launch session (rex/tmux) + interactive Pi agent'
     'spawn:Fire-and-forget headless worker'
+    'retry:Re-run the last headless worker with its original prompt'
     'wait:Block until the worker (or workflow) exits'
     'status:Show tasks; --deep probes live agent state'
     'logs:Tail the agent pane output'
@@ -38,6 +39,7 @@ _dev() {
     'audit:Verify the tamper-evident merge audit log'
     'doctor:Diagnose lifecycle problems across all projects'
     'watch:Live monitor (events + completion waiters)'
+    'cost:Token/cost totals across all projects'
     'list:All tasks, all projects'
     'clean:Remove worktree + branch + task'
     'help:Show help'
@@ -112,6 +114,14 @@ _dev() {
             '--sandbox[sandboxing]:mode:(off)' \
             '1:task id:_dev_slugs'
           ;;
+        retry)
+          _arguments \
+            '--fresh[start a fresh pi conversation]' \
+            '--model[model id]:model:' \
+            '--thinking[thinking level]:(off minimal low medium high xhigh max)' \
+            '--sandbox[sandboxing]:mode:(off)' \
+            '1:task id:_dev_slugs'
+          ;;
         edit)
           _arguments \
             '--add-context[append context dirs]:dir:' \
@@ -146,6 +156,10 @@ _dev() {
           ;;
         watch)
           _arguments '1:task id:_dev_slugs'
+          ;;
+        cost)
+          # cost takes no arguments
+          _arguments
           ;;
         audit)
           _arguments '--verify[fail on tampering]'

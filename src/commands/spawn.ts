@@ -9,13 +9,18 @@ import { parseContextList, validateContextDirs, contextDocument } from "../lib/c
 import { createMultiRepoTask, createTask, relaunchInSession } from "../lib/tasks.ts";
 import { workspaceMap } from "../lib/workspace.ts";
 import { conventionsDocument } from "../lib/conventions.ts";
-import { resolveTask, resolutionError, reposOf, upsertTask, type Task } from "../lib/state.ts";
-import { RUN_SH, workerDirPath } from "../lib/workers/store.ts";
+import { latestWorkerRun, resolveTask, resolutionError, reposOf, upsertTask, type Task } from "../lib/state.ts";
+import {
+  latestWorkerDir,
+  readWorkerOutcome,
+  resolvePiSessionResume,
+  workerDirPath,
+  writeRunSh,
+} from "../lib/workers/store.ts";
 import { refreshTaskEnvFiles } from "../lib/env-files.ts";
 import { spawnSupervisorDetached } from "../lib/review/supervise.ts";
 import { prepareSandbox } from "../lib/sandbox/launch.ts";
 import { toolGrantsFromConfig } from "../lib/sandbox/grants.ts";
-import { writeRunSh } from "../lib/workers/store.ts";
 import { fail, info } from "../lib/ui.ts";
 
 export interface SpawnOptions {
@@ -38,6 +43,8 @@ export interface SpawnOptions {
   sandbox?: string; // "off" | undefined
   /** Terminal backend for a NEW session (auto | rex | tmux); default config. */
   backend?: string;
+  /** Start a FRESH pi conversation even when the previous run warrants resume. */
+  fresh?: boolean;
 }
 
 const COMMIT_INSTRUCTION = `
@@ -176,6 +183,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   // network policy around the whole worker process tree.
   const sandboxOn = opts.sandbox !== "off";
   let runShPath: string;
+  let sandboxAgentDir: string | undefined;
   if (sandboxOn) {
     const sb = await prepareSandbox({
       taskId: task.id,
@@ -200,25 +208,53 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
           }
         : undefined,
     );
+    sandboxAgentDir = sb.agentDir;
     for (const note of sb.grants?.notes ?? []) info(`  sandbox grant: ${note}`);
     info(`  sandbox: seatbelt (gateway [::1]:${sb.gatewayPort})`);
   } else {
     runShPath = writeRunSh(workerDir);
     info("  sandbox: OFF (--sandbox=off)");
   }
+  // Resume the previous pi conversation when recovering from a run that did
+  // NOT complete (crash recovery, dev retry): the agent keeps its memory of
+  // partial work — the worktree state matches it. A COMPLETED previous run
+  // means this prompt is a new assignment: fresh conversation. --fresh
+  // (dev retry) always skips resume.
+  const prevImplRun = latestWorkerRun(task, "implementation");
+  const prevOutcome = prevImplRun
+    ? readWorkerOutcome(latestWorkerDir(task, "implementation"))?.status ?? prevImplRun.outcome ?? null
+    : null;
+  const resumeRef =
+    opts.fresh === true || prevOutcome === null || prevOutcome === "completed"
+      ? undefined
+      : resolvePiSessionResume(latestWorkerDir(task, "implementation"), sandboxOn ? sandboxAgentDir : undefined).ref;
+
   const workerArgs = [
     "bash", runShPath,
     task.worktree, eventsPath, exitCodePath,
     model, thinking,
     fullPrompt,
+    ...(resumeRef ? [resumeRef] : []),
   ];
 
   // Crash recovery: a task whose session survived a launch crash gets
   // its worker relaunched in that session (new run artifacts, same session).
+  // The run entry is recorded HERE too: without it, outcome classification
+  // would read the PREVIOUS run's events.jsonl and misattribute results
+  // (verified gap — the old relaunch path returned before persisting).
   if (task.sessionId) {
     try {
       const relaunched = await relaunchInSession(task, primaryRoot, workerArgs, "Worker");
+      task.workers = [
+        ...(task.workers ?? []),
+        { dir: workerDir, startedAt, role: "implementation", prompt: prompt || undefined },
+      ];
+      if (opts.review && !task.workflow) {
+        task.workflow = { review: true, stage: "implementation", reviewStatus: "pending" };
+      }
+      upsertTask(primaryRoot, task);
       info(`Relaunched worker in existing session ${task.sessionId} (pane ${relaunched}).`);
+      if (resumeRef) info("  resuming the previous pi conversation");
       info(`  events file: ${eventsPath}`);
       if (sandboxOn || opts.review) spawnSupervisorDetached(task.id);
       return;
@@ -274,7 +310,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   task.status = "running";
   task.workers = [
     ...(task.workers ?? []),
-    { dir: workerDir, startedAt, role: "implementation" },
+    { dir: workerDir, startedAt, role: "implementation", prompt: prompt || undefined },
   ];
   if (opts.review) {
     task.workflow = { review: true, stage: "implementation", reviewStatus: "pending" };

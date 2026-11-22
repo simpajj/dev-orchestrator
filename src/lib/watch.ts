@@ -50,6 +50,8 @@ export interface WatchDeps {
   events?: () => AsyncIterable<BackendEvent>;
   spawnWaiter(task: Task): Promise<WaiterResult>;
   log(line: string): void;
+  /** Best-effort completion notification (bell + macOS alert); optional. */
+  notify?(taskId: string, outcome: WorkerOutcome | null): void;
 }
 
 export interface WatchOptions {
@@ -105,6 +107,7 @@ export async function runWatch(deps: WatchDeps, opts: WatchOptions): Promise<voi
             `[watch] task ${task.id}: worker exited (code ${result.exitCode ?? "?"}) → ` +
               `${outcome?.status ?? "unknown"}${outcome?.reason ? ` — ${outcome.reason}` : ""}`,
           );
+          deps.notify?.(task.id, outcome);
         }
         // Duplicate/stale waiter results: no print, no write (idempotent).
       })

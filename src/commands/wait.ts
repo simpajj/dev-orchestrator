@@ -1,7 +1,10 @@
+import { join } from "node:path";
 import { repoRootFrom } from "../lib/git.ts";
 import { backendForTask } from "../lib/backends/index.ts";
 import { findTaskAnywhere, resolveTask, resolutionError, reposOf, upsertTask, type Task } from "../lib/state.ts";
 import { attachPiSession, latestWorkerDir, readWorkerOutcome } from "../lib/workers/store.ts";
+import { liveSignals, describeSignals } from "../lib/workers/live.ts";
+import { notifyCompletion } from "../lib/notify.ts";
 import { owningRootOf, runWorkflow } from "../lib/review/workflow.ts";
 import { launchReviewWorker } from "../lib/review/launch.ts";
 import { pollUntilExit } from "../lib/watch.ts";
@@ -32,6 +35,11 @@ export async function cmdWait(opts: WaitOptions): Promise<void> {
 
   if (result.kind === "timeout") {
     info(`Timed out after ${opts.timeoutSeconds}s; worker still running.`);
+    // The wait ended but the worker did not — surface liveness evidence so
+    // the user can decide between keep-waiting and intervening.
+    const implDir = latestWorkerDir(task);
+    const signals = implDir ? liveSignals(join(implDir, "events.jsonl")) : null;
+    if (signals) info(`  ${describeSignals(signals)}`);
     info(`Check: dev logs ${task.id} --lines 20  ·  or dev wait ${task.id} again.`);
     return;
   }
@@ -53,6 +61,7 @@ export async function cmdWait(opts: WaitOptions): Promise<void> {
   const outcome = readWorkerOutcome(latestWorkerDir(task));
   const code = outcome?.exitCode ?? result.exitCode;
   info(`Worker exited (code ${code ?? "?"}). Outcome: ${outcome?.status ?? "unknown"}${outcome?.reason ? ` — ${outcome.reason}` : ""}`);
+  notifyCompletion(task.id, `worker ${outcome?.status ?? "unknown"}${outcome?.reason ? ` — ${outcome.reason}` : ""}`);
   task.status = "stopped";
   attachPiSession(task, outcome);
   recordOutcome(task, outcome);
@@ -78,6 +87,13 @@ export async function cmdWait(opts: WaitOptions): Promise<void> {
     if (result2.timedOut) {
       info(`Timed out; workflow still in progress (stage: ${result2.stage}).`);
       info(`Check: dev status ${task.id} --deep  ·  or dev wait ${task.id} again.`);
+    } else if (result2.stopped) {
+      notifyCompletion(
+        task.id,
+        result2.stage === "review"
+          ? `review ${result2.reviewOutcome ?? "unknown"}`
+          : `implementation ${result2.implOutcome ?? "unknown"}`,
+      );
     }
     return;
   }
@@ -105,6 +121,7 @@ function reportAndPersist(
       `Worker exited (code ${polled.exitCode ?? "?"}). Outcome: ${outcome?.status ?? "unknown"}${outcome?.reason ? ` — ${outcome.reason}` : ""}`,
     );
   }
+  notifyCompletion(task.id, `worker ${outcome?.status ?? "unknown"}${outcome?.reason ? ` — ${outcome.reason}` : ""}`);
   task.status = "stopped";
   attachPiSession(task, outcome);
   recordOutcome(task, outcome);

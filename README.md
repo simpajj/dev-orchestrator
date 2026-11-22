@@ -45,6 +45,11 @@ Create
       [--backend auto|rex|tmux]
       Create the task if needed and start a headless worker.
 
+  dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
+      Re-run the last headless worker with its ORIGINAL prompt, recomposed
+      with current conventions/context/model. Resumes the previous pi
+      conversation when the last run did not complete; --fresh starts clean.
+
 Sessions
   dev start <slug> [--model <id>] [--thinking <level>] [--review] [--sandbox=off]
       [--backend auto|rex|tmux]
@@ -57,15 +62,20 @@ Sessions
 
 Observe
   dev status [slug] [--deep]
-      Show tasks; --deep also checks live state.
+      Show tasks; --deep also checks live state and flags stalled or
+      runaway workers; single-task view includes captured usage.
   dev logs <slug> [--lines <n>]
       Show captured output from the agent pane.
   dev diff <slug> [--stat]
-      Show commits and working-tree changes.
+      Show commits and working-tree changes (plus captured usage).
   dev wait <slug> [--timeout <s>] [--impl-only]
-      Wait for the worker, or for implementation and review.
+      Wait for the worker, or for implementation and review. On timeout,
+      reports how long the worker has been silent.
   dev watch [slug]
-      Monitor task completion and session changes.
+      Monitor task completion and session changes. Notifies on completion
+      (bell + macOS notification) and alerts on stalled/runaway workers.
+  dev cost
+      Token/cost totals across all projects, from captured run evidence.
   dev list [pattern]
       List tasks across projects; optional substring filter.
 
@@ -158,7 +168,56 @@ Limitations:
 - Classification happens on demand, not live.
 - A worker killed between events is classified as `unknown`.
 - Interactive `dev start` sessions do not capture the event stream; only the exit code is available.
-- A blocked worker is detected through a `dev wait` timeout, not event evidence.
+- A blocked worker is detected through a `dev wait` timeout, not event evidence — though `dev wait` timeouts and `dev status --deep` surface how long a live worker has been silent (see below).
+
+## Usage, cost, and liveness signals
+
+Headless runs capture the full Pi event stream, and every assistant message
+in it carries token counts and a provider-reported cost. `dev` aggregates
+that evidence per run, per role, and per task:
+
+- `dev diff <slug>` shows a `Usage:` line for the task (implementation and
+  review split).
+- `dev status <slug>` shows the same in single-task view.
+- `dev cost` totals spend across all projects, sorted by cost.
+
+Interactive sessions and runs captured by older pi versions record turns
+but no per-message usage. That is reported as `no usage data` — never as
+$0.00, because absence of evidence is not zero.
+
+While a worker is running, two live signals are derived from the same
+evidence:
+
+- **Stalled** — no writes to `events.jsonl` for 10 minutes (`dev status
+  --deep`, `dev watch`, and `dev wait` timeouts report it). A silent worker
+  is not always stuck (long tool runs produce no events); the flag means
+  "look", not "kill".
+- **Runaway** — 8 or more tool errors in the current run of a live worker.
+  Tool-error events carry no timestamps, so this is a cumulative count,
+  not a per-window rate.
+
+Worker completion triggers a terminal bell and a macOS notification from
+`dev watch`, `dev wait`, and the review supervisor (reviews only — watch
+and wait already cover implementation). Set `"notify": false` in
+`~/.dev/config.json` to disable both channels.
+
+## Retrying failed workers
+
+`dev retry <slug>` re-runs the implementation worker with the prompt
+recorded at spawn time, recomposed fresh: current commit conventions,
+current context dirs, current model defaults. When the previous run did
+not complete, the worker RESUMES the previous pi conversation — the agent
+remembers its partial work, which matches the worktree state it left
+behind. `--fresh` starts a clean conversation instead.
+
+Retry is for recovery: it refuses completed runs (use `dev spawn` for new
+work), merged tasks, active workers, and tasks whose review is running.
+Prompts are recorded since this feature; older runs are named in the error
+with the `dev spawn` command to re-issue.
+
+Headless `dev spawn` applies the same resume rule on its own: spawning onto
+a task whose last run failed resumes the conversation; spawning onto a
+task whose last run completed starts fresh.
 
 ## Review workflow
 
@@ -291,9 +350,12 @@ Optional defaults in `~/.dev/config.json`:
 ```json
 {
   "defaultModel": "z-ai/glm-5.3-flash",
-  "defaultThinking": "max"
+  "defaultThinking": "max",
+  "notify": true
 }
 ```
+
+`notify` controls the completion bell + macOS notification (default on).
 
 ## Approval policy, audit, and sandbox
 

@@ -6,6 +6,8 @@ import { rexEventsStream } from "../lib/backends/rex.ts";import {
   latestWorkerDir,
   readWorkerOutcome,
 } from "../lib/workers/store.ts";
+import { liveSignals, describeSignals } from "../lib/workers/live.ts";
+import { notifyCompletion } from "../lib/notify.ts";
 import { findTaskAnywhere, loadProjectStrict, stateRoot, upsertTask, type Task } from "../lib/state.ts";
 import { runWatch, type WatchDeps } from "../lib/watch.ts";
 import { info } from "../lib/ui.ts";
@@ -95,6 +97,8 @@ export async function cmdWatch(opts: WatchOptions): Promise<void> {
       upsertTask(entry.repoRoot, task);
       return { applied: true, outcome };
     },
+    notify: (taskId, outcome) =>
+      notifyCompletion(taskId, `worker ${outcome?.status ?? "unknown"}${outcome?.reason ? ` — ${outcome.reason}` : ""}`),
     events: hasRunningRexTasks() ? () => rexEventsStream(controller.signal) : undefined,
     spawnWaiter: async (task) => {
       // Signal ties the backend wait to the watch lifecycle: SIGINT/SIGTERM
@@ -111,6 +115,41 @@ export async function cmdWatch(opts: WatchOptions): Promise<void> {
     `Watching${opts.slug ? ` task ${opts.slug}` : " all tasks"} — ctrl+c to stop. ` +
       `Completion signals via backend waits${hasRunningRexTasks() ? "; structure changes via rex events" : " (polling)"}.`,
   );
-  await runWatch(deps, { slug: opts.slug, shouldStop: () => controller.signal.aborted });
+
+  // Stall/runaway checker: its own timer, because the rex event loop blocks
+  // on the stream exactly when nothing is happening — which is when a stall
+  // happens. Warns once per (task, run, signal-kind) until the state changes.
+  const warned = new Map<string, string>(); // taskId -> last warned signature
+  const checkStalls = (): void => {
+    for (const { task } of allProjectsTasks()) {
+      const active = (task.status === "running" || task.status === "starting") && task.sessionId && task.agentPaneId;
+      if (!active) {
+        warned.delete(task.id);
+        continue;
+      }
+      if (opts.slug && task.id !== opts.slug) continue;
+      const implDir = latestWorkerDir(task);
+      const signals = implDir ? liveSignals(join(implDir, "events.jsonl")) : null;
+      if (!signals) continue;
+      const kinds = [signals.stalled && "stall", signals.runaway && "runaway"].filter(Boolean) as string[];
+      if (kinds.length === 0) {
+        warned.delete(task.id);
+        continue;
+      }
+      const signature = `${kinds.sort().join("+")}@${latestWorkerDir(task)}`;
+      if (warned.get(task.id) === signature) continue;
+      warned.set(task.id, signature);
+      info(`[watch] ⚠ task ${task.id}: ${describeSignals(signals)}`);
+    }
+  };
+  const stallTimer = setInterval(checkStalls, STALL_CHECK_MS);
+  try {
+    await runWatch(deps, { slug: opts.slug, shouldStop: () => controller.signal.aborted });
+  } finally {
+    clearInterval(stallTimer);
+  }
   info("[watch] stopped.");
 }
+
+/** Stall checks are cheap (mtime + one file read); a minute is plenty. */
+const STALL_CHECK_MS = 60_000;

@@ -1,5 +1,6 @@
 import { backendForTask } from "../lib/backends/index.ts";
 import { findTaskAnywhere, upsertTask } from "../lib/state.ts";
+import { notifyCompletion } from "../lib/notify.ts";
 import {
   owningRootOf,
   awaitWorkerOutcome,
@@ -74,4 +75,11 @@ export async function cmdSupervisor(taskId: string): Promise<void> {
   console.error(
     `[workflow] ${taskId} terminal: stage=${result.stage} impl=${result.implOutcome} review=${result.reviewOutcome}`,
   );
+  // Reviews are the one terminal state nothing else announces (watch drops
+  // a task after implementation completes; wait only sees what it waits
+  // for). Implementation outcomes are covered by watch/wait notifications;
+  // skip those here to avoid duplicates when both are running.
+  if (result.reviewOutcome) {
+    notifyCompletion(taskId, `review ${result.reviewOutcome}`);
+  }
 }
