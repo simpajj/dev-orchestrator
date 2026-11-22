@@ -52,6 +52,12 @@ export interface Task {
   sessionId?: string;
   agentPaneId?: string;
   shellPaneId?: string;
+  /**
+   * Read-only reference directories injected into every agent launch
+   * (system-prompt appendix + read access). Managed via dev start --context
+   * and dev edit --add-context/--rm-context; applied on (re)launch.
+   */
+  contextDirs?: string[];
   /** Implementation → review workflow, present when opted in via --review. */
   workflow?: TaskWorkflow;
   /** Task-scoped network grants approved via the gateway dialog. */

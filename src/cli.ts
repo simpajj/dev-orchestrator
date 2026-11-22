@@ -2,6 +2,8 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { cmdNew, type NewOptions } from "./commands/new.ts";
+import { cmdEdit, type EditOptions } from "./commands/edit.ts";
+import { cmdRestart, type RestartOptions } from "./commands/restart.ts";
 import { cmdList } from "./commands/list.ts";
 import { cmdClean, type CleanOptions } from "./commands/clean.ts";
 import { cmdStart, type StartOptions } from "./commands/start.ts";
@@ -38,7 +40,14 @@ Create:
 
 Session:
   dev start <slug> [--model <id>] [--thinking <level>] [--review] [--sandbox=off]
-                 [--backend auto|rex|tmux]    Launch session + interactive Pi agent
+                 [--backend auto|rex|tmux] [--context <dir>[:<dir>…]]
+                                              Launch session + interactive Pi agent
+  dev restart <slug> [--sandbox=off]          Relaunch the agent in the live session, RESUMING the
+                                              pi conversation (applies dev edit changes)
+  dev edit <slug> [--add-context <dir>[:<dir>…]] [--rm-context <dir>…]
+                 [--context <dir>[:<dir>…]]   Edit task inputs (read-only context dirs); bare form
+                                              lists them. Applies at next launch — for a live
+                                              session: dev restart <slug>
   dev attach <slug> [--no-attach]             Focus the task (Rex app) or attach this terminal (tmux)
   dev detach <slug>                           End agent, keep the session
   dev stop <slug>                             End agent + destroy session (worktree kept)
@@ -131,8 +140,33 @@ async function main(): Promise<void> {
         review: bool(flags, "review"),
         sandbox: str(flags, "sandbox"),
         backend: str(flags, "backend"),
+        context: str(flags, "context"),
       };
       await cmdStart(opts);
+      return;
+    }
+    case "edit": {
+      const slug = positional[0];
+      if (!slug) {
+        console.error(HELP);
+        process.exit(1);
+      }
+      const opts: EditOptions = {
+        slug,
+        addContext: str(flags, "add-context"),
+        rmContext: str(flags, "rm-context"),
+        context: str(flags, "context"),
+      };
+      await cmdEdit(opts);
+      return;
+    }
+    case "restart": {
+      const slug = positional[0];
+      if (!slug) {
+        console.error(HELP);
+        process.exit(1);
+      }
+      await cmdRestart({ slug, sandbox: str(flags, "sandbox") } satisfies RestartOptions);
       return;
     }
     case "watch": {

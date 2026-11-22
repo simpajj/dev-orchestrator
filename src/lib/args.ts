@@ -58,6 +58,8 @@ export const VALUE_FLAGS = new Set([
   "linear-port-file",
   "sandbox",
   "backend",
+  "add-context",
+  "rm-context",
 ]);
 
 export function needsValue(name: string): boolean {

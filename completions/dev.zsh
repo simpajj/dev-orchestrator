@@ -27,6 +27,8 @@ _dev() {
     'wait:Block until the worker (or workflow) exits'
     'status:Show tasks; --deep probes live agent state'
     'logs:Tail the agent pane output'
+    'restart:Relaunch agent in live session, resuming the pi conversation'
+    'edit:Edit task inputs (context dirs)'
     'attach:Focus the task (Rex app) or attach this terminal (tmux)'
     'detach:End agent, keep the Rex session'
     'stop:End agent + destroy Rex session'
@@ -56,6 +58,7 @@ _dev() {
         start)
           _arguments \
             '--backend[terminal backend]:backend:(auto rex tmux)' \
+            '--context[read-only context dirs]:dir:' \
             '--model[model id]:model:' \
             '--thinking[thinking level]:(off minimal low medium high xhigh max)' \
             '--review[enable implementation → review workflow]' \
@@ -102,6 +105,18 @@ _dev() {
         attach)
           _arguments \
             '--no-attach[focus the pane without taking over the terminal]' \
+            '1:task id:_dev_slugs'
+          ;;
+        restart)
+          _arguments \
+            '--sandbox[sandboxing]:mode:(off)' \
+            '1:task id:_dev_slugs'
+          ;;
+        edit)
+          _arguments \
+            '--add-context[append context dirs]:dir:' \
+            '--rm-context[remove context dirs]:dir:' \
+            '--context[replace context dirs]:dir:' \
             '1:task id:_dev_slugs'
           ;;
         detach|stop|diff)

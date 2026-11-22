@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import type { Stats } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { projectKey, type Task, type WorkerRole } from "../state.ts";
@@ -184,6 +185,72 @@ export function readWorkerOutcome(workerDir: string | undefined): WorkerOutcome 
   }
   const { events } = parseWorkerStream(streamText);
   return classifyWorker(events, exitCode);
+}
+
+/**
+ * Locate a pi session file by (partial) id across candidate agent-dir
+ * session roots. pi stores sessions as <root>/<munged-cwd>/<ts>-<id>.jsonl,
+ * so the search recurses. Returns the file's absolute path and its path
+ * relative to the root it was found under (callers copy it into a new agent
+ * dir preserving that structure).
+ */
+export function findPiSessionFile(
+  searchRoots: string[],
+  sessionId: string,
+): { path: string; root: string; rel: string } | undefined {
+  for (const root of searchRoots) {
+    const base = join(root);
+    let stack: string[] = [base];
+    while (stack.length > 0) {
+      const dir = stack.pop()!;
+      let entries: string[];
+      try {
+        entries = readdirSync(dir);
+      } catch {
+        continue; // root or subdir absent — try the next
+      }
+      for (const e of entries) {
+        const full = join(dir, e);
+        let st: Stats;
+        try {
+          st = statSync(full);
+        } catch {
+          continue;
+        }
+        if (st.isDirectory()) {
+          stack.push(full);
+        } else if (e.endsWith(".jsonl") && e.includes(sessionId)) {
+          return { path: full, root: base, rel: full.slice(base.length + 1) };
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Extract the pi session id from a worker's events.jsonl (the lifecycle
+ * recorder streams the `session` event with its id at startup). Returns
+ * undefined for missing/empty/unparseable files — callers treat that as
+ * "no session to resume".
+ */
+export function readPiSessionIdFromEvents(eventsPath: string): string | undefined {
+  try {
+    const text = readFileSync(eventsPath, "utf8");
+    for (const line of text.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const raw = JSON.parse(trimmed) as { type?: string; id?: string };
+        if (raw.type === "session" && typeof raw.id === "string" && raw.id) return raw.id;
+      } catch {
+        // skip malformed line
+      }
+    }
+  } catch {
+    // no file
+  }
+  return undefined;
 }
 
 /**

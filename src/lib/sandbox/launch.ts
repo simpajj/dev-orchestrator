@@ -16,6 +16,12 @@ export interface SandboxLaunchContext {
   worktrees: string[];
   /** Read-only paths (review snapshots). */
   readOnlyPaths?: string[];
+  /**
+   * Read-only reference dirs (task.contextDirs). Reads are already allowed
+   * by the broad read grant; listing them here only extends the .env
+   * read-deny so a context dir can't become a secret side-channel.
+   */
+  contextDirs?: string[];
   /** Worker run dir (writable: events.jsonl, findings.md, gateway-port). */
   runDir: string;
   /**
@@ -215,9 +221,13 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
       linearBrokerPort: gw.linearBrokerPort,
       unixSockets: grants?.unixSockets,
       readPaths: grants?.readPaths,
-      // .env copies in worktrees/snapshots are for DEVELOPERS (start
-      // services); agents are denied reads via the seatbelt profile.
-      deniedFileReadPatterns: envDenyPatterns([...ctx.worktrees, ...(ctx.readOnlyPaths ?? [])]),
+      // .env copies in worktrees/snapshots/context dirs are for DEVELOPERS
+      // (start services); agents are denied reads via the seatbelt profile.
+      deniedFileReadPatterns: envDenyPatterns([
+        ...ctx.worktrees,
+        ...(ctx.readOnlyPaths ?? []),
+        ...(ctx.contextDirs ?? []),
+      ]),
     }),
   );
   return {

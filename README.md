@@ -176,6 +176,35 @@ Use `--review` with `dev spawn` or `dev start` to run implementation followed by
 
 Set `requireReview: true` in `~/.dev/policy.json` to prevent merges without a completed review workflow.
 
+## Context dirs (read-only reference material)
+
+Give agents read-only reference to code outside the task's worktrees — a
+sibling change they depend on, API docs, generated schemas:
+
+```sh
+dev start fix-login --context ~/projects/core.worktrees/fix-api:~/docs/api
+dev edit fix-login --add-context ~/projects/core.worktrees/fix-api-2
+dev edit fix-login                # list
+dev edit fix-login --rm-context ~/docs/api
+```
+
+Context dirs are injected as a system-prompt appendix (READ-only reference —
+agents must not modify anything there; top-level `.env*` files inside them
+are unreadable to agents, same as in worktrees) and persist on the task
+record. Headless workers get the same note in their prompt.
+
+To apply `dev edit` changes to a live session:
+
+```sh
+dev restart fix-login
+```
+
+`dev restart` relaunches the agent pane in the SAME session and RESUMES the
+pi conversation — the chat survives (pi sessions are files; restart copies
+the session file into the new run's agent dir when sandboxing is on). Use
+`dev stop` + `dev start` only when you want a deliberately fresh
+conversation.
+
 ## Multiple repositories
 
 Task state is stored per repo. Use the global `--repo` flag to target a project.

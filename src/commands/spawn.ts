@@ -1,10 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename } from "node:path";
 import { join } from "node:path";
 import { repoRootFrom, parseRepoPaths } from "../lib/git.ts";
 import { loadConfig } from "../lib/config.ts";
 import { openRouterKeyPresent, piInstalled } from "../lib/pi.ts";
 import { backendOfKind, configuredBackend, parseBackendFlag, resolveBackendKind } from "../lib/backends/index.ts";
+import { parseContextList, validateContextDirs, contextDocument } from "../lib/context.ts";
 import { createMultiRepoTask, createTask, relaunchInSession } from "../lib/tasks.ts";
 import { workspaceMap } from "../lib/workspace.ts";
 import { conventionsDocument } from "../lib/conventions.ts";
@@ -76,17 +77,6 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   }
   if (!prompt) fail("provide --prompt \"...\" or --prompt-file <path>");
 
-  let contextNote = "";
-  if (opts.context) {
-    const contextPath = resolve(opts.context);
-    if (!existsSync(contextPath)) fail(`--context path does not exist: ${opts.context}`);
-    contextNote =
-      `\n\n---\nRelated work in progress (context only): the directory ${contextPath} ` +
-      `contains a sibling change this task depends on. You may READ files there ` +
-      `to understand interfaces and behavior, but you must NOT modify anything ` +
-      `under that directory — changes there are owned by another task.`;
-  }
-
   const cwdRepoRoot = await repoRootFrom(process.cwd());
 
   if (!(await piInstalled())) fail("`pi` not found on PATH");
@@ -134,6 +124,27 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
     }
   }
 
+  // Context dirs: colon-separated (single path still works). Explicit
+  // --context REPLACES the task's list; absent → the task's existing dirs.
+  // Injected into this run's prompt AND persisted so later interactive
+  // starts/restarts carry it forward.
+  let contextDirs: string[];
+  if (opts.context !== undefined) {
+    contextDirs = parseContextList(opts.context);
+    try {
+      validateContextDirs(contextDirs);
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    contextDirs = task.contextDirs ?? [];
+  }
+  if (JSON.stringify(task.contextDirs ?? []) !== JSON.stringify(contextDirs)) {
+    task.contextDirs = contextDirs;
+    upsertTask(reposOf(task, repoRoot)[0]!.repoRoot, task);
+  }
+  const contextNote = contextDocument(contextDirs);
+
   // Refresh env files (.env* copies) before every launch — picks up edits
   // made to the main repo's env files after the task was created.
   const envRefreshed = await refreshTaskEnvFiles(task, repoRoot);
@@ -169,6 +180,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
     const sb = await prepareSandbox({
       taskId: task.id,
       worktrees: taskRepos.map((r) => r.worktree),
+      contextDirs,
       runDir: workerDir,
       toolGrants: toolGrantsFromConfig(config),
     }).catch((err: unknown) => fail(err instanceof Error ? err.message : String(err)));
