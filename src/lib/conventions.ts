@@ -12,7 +12,10 @@ import type { Config } from "./config.ts";
  * PR descriptions also carry a human-review risk verdict (## Risk). The
  * org is moving to review-by-risk: low-risk changes may skip human
  * review, but the verdict and its reasons must be stated in the PR
- * itself so the decision is auditable later. Trading, authn/authz, and
+ * itself so the decision is auditable later. The verdict weighs the
+ * type of change plus two factors: whether the change mutates state
+ * (in our systems or a third party's) and how easily it can be reverted
+ * or hotfixed when it turns out wrong. Trading, authn/authz, and
  * data-touching migrations always require human review, no exceptions.
  *
  * Precedence: config override (prompts.commit / prompts.pullRequest in
@@ -50,11 +53,14 @@ export const DEFAULT_PR_CONVENTIONS = `Pull-request description rules — review
               plainly if that is the truth.
   ## Risk   — the human-review verdict and its audit trail. State the
               verdict first — "Human review required" or "No human review
-              needed" — then justify it by the type of change (rules
-              below). Never omit this section.
+              needed" — then justify it by the type of change, what state
+              (if any) it mutates, and how it would be reverted or
+              hotfixed if wrong (rules below). Never omit this section.
   ## Notes  — follow-ups, rollout/rollback concerns (the risk verdict
               lives in ## Risk).
-- Risk rules — the verdict follows from the type of change:
+- Risk rules — the verdict follows from the type of change plus two
+  questions asked of every change: does it mutate state, and how easily
+  can we get back to a good state if it turns out wrong?
   - "Human review required" is mandatory, no exceptions, when the change
     touches trading (trade orders, rebalancing — anything that places,
     alters, or cancels orders or moves portfolio weights), authn/authz
@@ -62,11 +68,23 @@ export const DEFAULT_PR_CONVENTIONS = `Pull-request description rules — review
     access rights on a resource), or data migrations (scripts that write,
     transform, or delete data; schema-only structure changes do not count
     as data migrations).
+  - State mutation: a change that mutates state is riskier than a
+    read-only one — whether it writes to our own systems (databases,
+    queues, config, deploys) or acts on a third-party system (orders,
+    payments, webhooks, emails). Third-party mutation is the worse of
+    the two: their side may act on it instantly, and we may not be able
+    to undo it at all. Name what state the change touches and what a
+    bad write would do.
+  - Reversibility: a change is only as safe as its exit path. A revert
+    commit or a flag flip is an easy undo; a rollback that needs data
+    backfill, migration reversal, or manual third-party cleanup is not.
+    The harder and slower the undo, the higher the risk — state already
+    mutated outside our control cannot be un-mutated at all.
   - Everything else is assessed on its own merits: "No human review
-    needed" is acceptable when the change is isolated, reversible, and
-    covered by tests — but the reasons must be spelled out. The ## Risk
-    section is the audit trail for these decisions; a missing or
-    unexplained verdict defeats the process.
+    needed" is acceptable when the change is isolated, read-only or
+    trivially reversible, and covered by tests — but the reasons must be
+    spelled out. The ## Risk section is the audit trail for these
+    decisions; a missing or unexplained verdict defeats the process.
 - Tone: plain and brief. No "This PR ...", no "seamlessly"/"robustly"-
   style adjectives, no emoji, no AI footers, no summary tables of files.
 - If the repository's AGENTS.md defines a PR format, it wins.`;

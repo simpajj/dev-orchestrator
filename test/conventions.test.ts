@@ -62,6 +62,13 @@ test("default PR conventions: risk verdict is explicit and auditable", () => {
   assert.match(t, /data migrations/);
   // schema-only migrations are NOT "actual data migrations"
   assert.match(t, /schema-only structure changes do not count/);
+  // the two assessment factors: state mutation and reversibility
+  assert.match(t, /mutates state/);
+  assert.match(t, /third-party system/);
+  assert.match(t, /read-only/);
+  assert.match(t, /revert/);
+  assert.match(t, /hotfix/);
+  assert.match(t, /exit path/);
   // the audit rationale
   assert.match(t, /audit trail/);
   assert.match(t, /spelled out|unexplained/);

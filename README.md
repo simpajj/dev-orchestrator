@@ -350,7 +350,7 @@ Each configured key replaces its built-in section. Unset keys use the defaults i
 - Bodies wrap at 72 characters and explain why rather than restating the diff.
 - Commits include `Refs: <task id>` and no tool or AI footers.
 - PR descriptions lead with why and use `## Why`, `## What`, `## Testing`, `## Risk`, and `## Notes`.
-- `## Risk` states a human-review verdict ("Human review required" or "No human review needed") and justifies it by the type of change — the audit trail for review decisions. Trading (trade orders, rebalancing), authn/authz (including any change to access rights on a resource), and data-touching migrations always require human review; schema-only structure changes are assessed like any other change.
+- `## Risk` states a human-review verdict ("Human review required" or "No human review needed") and justifies it by the type of change, whether the change mutates state (in our systems or a third party's), and how easily it can be reverted or hotfixed on error — the audit trail for review decisions. Trading (trade orders, rebalancing), authn/authz (including any change to access rights on a resource), and data-touching migrations always require human review; schema-only structure changes are assessed like any other change.
 
 Repository `AGENTS.md` instructions take precedence when they specify a different format.
 
