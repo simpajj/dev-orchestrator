@@ -32,10 +32,12 @@ const HELP = `dev — composable developer orchestration (worktrees + Rex/tmux +
 Usage:
 
 Create:
-  dev new <slug> [--base <ref>] [--dry-run] [--repos a:b]
-                                              Create isolated worktrees + task (multi-repo: one per repo)
+  dev new <slug> [--base <ref>[,<repo>:<ref>…]] [--dry-run] [--repos a:b]
+                                              Create isolated worktrees + task; adopts existing dev/<slug>
+                                              branches (multi-repo: one per repo; --base <repo>:<ref> scopes
+                                              a ref to one repo)
   dev spawn <slug> --prompt "..." | --prompt-file <path>
-                 [--base <ref>] [--model <id>] [--thinking <level>] [--raw]
+                 [--base <ref>[,<repo>:<ref>…]] [--model <id>] [--thinking <level>] [--raw]
                  [--context <path>] [--repos a:b] [--sandbox=off] [--backend auto|rex|tmux]
                  (a:b = multi-repo task; sandbox default-on, escape: --sandbox=off)
                                               Create (if needed) + fire-and-forget headless worker (JSON mode)

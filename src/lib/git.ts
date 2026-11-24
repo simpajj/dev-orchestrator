@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -32,6 +32,11 @@ export async function repoRootFrom(cwd: string): Promise<string | null> {
 
 export async function branchExists(repoRoot: string, branch: string): Promise<boolean> {
   return gitOk(repoRoot, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
+}
+
+/** Does <ref> resolve to a commit here? (branch, tag, SHA, remote ref). */
+export async function refExists(repoRoot: string, ref: string): Promise<boolean> {
+  return gitOk(repoRoot, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
 }
 
 export async function worktreePathExists(repoRoot: string, worktree: string): Promise<boolean> {
@@ -114,6 +119,33 @@ export async function worktreeAdd(
     ? ["worktree", "add", "-b", branch, worktree, base]
     : ["worktree", "add", "-b", branch, worktree];
   await git(repoRoot, args);
+}
+
+/** Check out an EXISTING branch into a new worktree (no -b). */
+export async function worktreeCheckout(repoRoot: string, worktree: string, branch: string): Promise<void> {
+  await git(repoRoot, ["worktree", "add", worktree, branch]);
+}
+
+/** Branch checked out at a registered worktree, or null (unregistered path,
+ *  bare entry, or detached HEAD). */
+export async function worktreeBranchAt(repoRoot: string, worktree: string): Promise<string | null> {
+  const listed = await git(repoRoot, ["worktree", "list", "--porcelain"]);
+  // git resolves worktree paths in its output (macOS /var → /private/var);
+  // normalize the caller's path the same way when it exists on disk.
+  let target = worktree;
+  try {
+    target = realpathSync(worktree);
+  } catch {
+    // missing dir — compare raw
+  }
+  let current: string | null = null;
+  for (const line of listed.split("\n")) {
+    if (line.startsWith("worktree ")) current = line.slice("worktree ".length);
+    else if ((current === target || current === worktree) && line.startsWith("branch ")) {
+      return line.slice("branch ".length).replace("refs/heads/", "");
+    }
+  }
+  return null;
 }
 
 export async function hasUncommittedChanges(worktree: string): Promise<boolean> {

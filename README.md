@@ -38,7 +38,7 @@ At session creation, either the Rex server or tmux must be available. tmux start
 
 ```text
 Create
-  dev new <slug> [--base <ref>] [--dry-run] [--repos a:b]
+  dev new <slug> [--base <ref>[,<repo>:<ref>…]] [--dry-run] [--repos a:b]
       Create worktree(s), branch(es) named dev/<slug>, and a task.
 
   dev spawn <slug> --prompt "..." | --prompt-file <path>
@@ -287,6 +287,22 @@ dev clean fix-login --yes
 The first repo is where the agent starts and the first one merged. Put dependencies first (for example, `core` before `web-app`).
 
 All repos are validated before any worktrees are created. In an interactive session, Pi occupies the right half of the window; the left half contains one unsandboxed shell pane per repo. Seatbelt applies only to the agent pane.
+
+#### Per-repo base refs
+
+In a multi-repo task a stacked branch often exists in only one repo. Scope a `--base` ref to a repo by its directory basename; repos without a match keep their default merge target:
+
+```sh
+dev new acme-1234-move-totals-to-sql \
+  --repos ~/projects/core:~/projects/web-app \
+  --base core:dev/acme-1200-update-dashboard-values
+```
+
+Comma-separate entries to scope several repos (`--base core:dev/x,web-app:dev/y`). Every repo's resolved base is validated before any worktree is created — an invalid ref fails atomically with a per-repo report instead of leaving earlier worktrees half-created with no task record for `dev clean` to find.
+
+#### Adopting existing branches
+
+`dev new` adopts an existing `dev/<slug>` branch instead of failing: a missing worktree is checked out from the branch, and a worktree already at the standard path is registered as-is. The recorded diff base is the explicit `--base` when given, otherwise the merge base with the default merge target (pass `--base` explicitly for stacked branches). Re-running `dev new` for an already-registered task reports it instead of erroring. This also recovers partial multi-repo runs: an orphan branch in one repo is adopted while missing branches are created fresh in the others.
 
 Merges run sequentially and stop on the first failure. If the second repo conflicts, the first remains merged and the conflict must be resolved manually. If a worker fails partway through, earlier repos may be committed while later ones are incomplete. `dev diff` shows each repo's state.
 

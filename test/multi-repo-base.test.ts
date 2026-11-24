@@ -1,0 +1,267 @@
+import { test } from "node:test";
+import { strict as assert } from "node:assert";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  baseForRepo,
+  createMultiRepoTask,
+  createTask,
+  parseBaseEntries,
+} from "../src/lib/tasks.ts";
+import { cmdNew } from "../src/commands/new.ts";
+
+function git(cwd: string, args: string[]): string {
+  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+}
+
+/** Two sibling repos named core and web-app under a tmp parent. Returns the
+ *  REAL path (macOS tmpdir() is under /var, a symlink to /private/var — git
+ *  resolves it, and state keys must match what repoRootFrom() resolves). */
+function initRepo(parent: string, name: string): string {
+  const path = join(parent, name);
+  mkdirSync(path, { recursive: true });
+  const root = realpathSync(path);
+  git(root, ["init", "-q", "-b", "main"]);
+  execFileSync("touch", [join(root, "f.js")]);
+  git(root, ["add", "."]);
+  git(root, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"]);
+  return root;
+}
+
+test("parseBaseEntries: bare, scoped, mixed, and malformed input", () => {
+  assert.deepEqual(parseBaseEntries(undefined), { scoped: new Map() });
+
+  const bare = parseBaseEntries("dev/x");
+  assert.equal(bare.bare, "dev/x");
+  assert.equal(bare.scoped.size, 0);
+
+  const scoped = parseBaseEntries("core:dev/stack");
+  assert.equal(scoped.bare, undefined);
+  assert.equal(scoped.scoped.get("core"), "dev/stack");
+
+  const mixed = parseBaseEntries("core:dev/x,web-app:dev/y");
+  assert.deepEqual([...mixed.scoped.entries()].sort(), [["core", "dev/x"], ["web-app", "dev/y"]]);
+
+  const both = parseBaseEntries("dev/base,core:dev/x");
+  assert.equal(both.bare, "dev/base");
+  assert.equal(both.scoped.get("core"), "dev/x");
+
+  assert.throws(() => parseBaseEntries("dev/a,dev/b"), /multiple unscoped/);
+  assert.throws(() => parseBaseEntries("core:dev/a,core:dev/b"), /duplicate/);
+  assert.throws(() => parseBaseEntries("core:"), /empty ref/);
+  assert.throws(() => parseBaseEntries(":dev/a"), /empty repo name/);
+});
+
+test("baseForRepo: scoped beats bare, unmatched repo gets the bare ref", () => {
+  const parsed = parseBaseEntries("dev/base,core:dev/x");
+  assert.equal(baseForRepo("/tmp/x/core", parsed), "dev/x");
+  assert.equal(baseForRepo("/tmp/x/web-app", parsed), "dev/base");
+});
+
+test("createMultiRepoTask: scoped base applies per repo, others default", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "mr-base-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "mr-base-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+  const web = initRepo(parent, "web-app");
+  git(core, ["branch", "dev/stack", "main"]);
+
+  const task = await createMultiRepoTask([core, web], "mr-base-1", "core:dev/stack");
+  assert.equal(task.repos!.length, 2);
+  // core sits on dev/stack; web-app keeps its own default merge target.
+  assert.equal(git(task.repos![0]!.worktree, ["rev-parse", "HEAD"]), git(core, ["rev-parse", "dev/stack"]));
+  assert.equal(git(task.repos![1]!.worktree, ["rev-parse", "HEAD"]), git(web, ["rev-parse", "main"]));
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("createMultiRepoTask: invalid base fails ATOMICALLY (core-only stacked branch)", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "mr-miss-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "mr-miss-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+  const web = initRepo(parent, "web-app");
+  git(core, ["branch", "dev/stack", "main"]); // exists ONLY in core
+
+  await assert.rejects(
+    () => createMultiRepoTask([core, web], "mr-miss-1", "dev/stack"),
+    (err: Error) =>
+      /--base validation failed/.test(err.message) && /web-app: dev\/stack does not exist/.test(err.message),
+  );
+  // Nothing was created — no worktrees, no branches, no task record.
+  assert.equal(existsSync(join(parent, "core.worktrees", "mr-miss-1")), false);
+  assert.equal(existsSync(join(parent, "web-app.worktrees", "mr-miss-1")), false);
+  assert.equal(git(core, ["branch", "--list", "dev/mr-miss-1"]).trim(), "");
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("createMultiRepoTask: unknown --base scope fails before creation", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "mr-scope-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "mr-scope-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+  const web = initRepo(parent, "web-app");
+
+  await assert.rejects(
+    () => createMultiRepoTask([core, web], "mr-scope-1", "nosuch:dev/x"),
+    /matches no repo \(repos: core, web-app\)/,
+  );
+  assert.equal(existsSync(join(parent, "core.worktrees", "mr-scope-1")), false);
+  assert.equal(existsSync(join(parent, "web-app.worktrees", "mr-scope-1")), false);
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("createTask: missing base ref fails with a clear error before any mutation", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "sr-base-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "sr-base-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+
+  await assert.rejects(
+    () => createTask(core, "sr-base-1", "dev/nope"),
+    /base ref does not exist: dev\/nope/,
+  );
+  assert.equal(existsSync(join(parent, "core.worktrees", "sr-base-1")), false);
+
+  // Success path: an existing base is honored.
+  git(core, ["branch", "dev/stack", "main"]);
+  const task = await createTask(core, "sr-base-2", "dev/stack");
+  assert.equal(git(task.worktree, ["rev-parse", "HEAD"]), git(core, ["rev-parse", "dev/stack"]));
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("createTask: adopts an orphan branch — checks out a worktree, records the fork point", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "adopt-br-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "adopt-br-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+
+  // Branch created outside dev — one commit ahead of main.
+  git(core, ["branch", "dev/adopted", "main"]);
+  const wt = join(parent, "core.worktrees", "adopted");
+  git(core, ["worktree", "add", "-q", wt, "dev/adopted"]);
+  writeFileSync(join(wt, "w.txt"), "wip\n");
+  git(wt, ["add", "w.txt"]);
+  git(wt, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "wip"]);
+  rmSync(wt, { recursive: true, force: true });
+  git(core, ["worktree", "prune"]);
+
+  const task = await createTask(core, "adopted");
+  // Checked out the EXISTING branch — HEAD is its tip, not a fresh commit.
+  assert.equal(git(task.worktree, ["rev-parse", "HEAD"]), git(core, ["rev-parse", "dev/adopted"]));
+  // Recorded base is the fork point (parent of the branch's own commit).
+  assert.equal(task.base, git(core, ["rev-parse", "dev/adopted~1"]));
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("createTask: adopts branch + existing worktree at the standard path as-is", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "adopt-wt-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "adopt-wt-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+
+  git(core, ["branch", "dev/adopted", "main"]);
+  const wt = join(parent, "core.worktrees", "adopted");
+  git(core, ["worktree", "add", "-q", wt, "dev/adopted"]);
+  writeFileSync(join(wt, "wip.txt"), "uncommitted\n"); // user WIP must survive
+
+  const task = await createTask(core, "adopted");
+  assert.equal(realpathSync(task.worktree), realpathSync(wt));
+  assert.equal(git(task.worktree, ["rev-parse", "HEAD"]), git(core, ["rev-parse", "dev/adopted"]));
+  assert.ok(existsSync(join(wt, "wip.txt")), "uncommitted work untouched");
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("createTask: refuses a foreign worktree at the standard path", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "adopt-fn-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "adopt-fn-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+
+  const wt = join(parent, "core.worktrees", "adopted");
+  git(core, ["worktree", "add", "-q", "-b", "other/branch", wt, "main"]);
+
+  await assert.rejects(() => createTask(core, "adopted"), /worktree path already exists/);
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("createMultiRepoTask: mixed adopt/create — orphan in core, fresh in web-app", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "adopt-mr-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "adopt-mr-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+  const web = initRepo(parent, "web-app");
+
+  // Orphan branch only in core (like a partial previous run).
+  git(core, ["branch", "dev/adopt-mixed", "main"]);
+
+  const task = await createMultiRepoTask([core, web], "adopt-mixed");
+  assert.equal(task.repos!.length, 2);
+  // core: adopted — HEAD is the orphan branch tip.
+  assert.equal(git(task.repos![0]!.worktree, ["rev-parse", "HEAD"]), git(core, ["rev-parse", "dev/adopt-mixed"]));
+  // web-app: created fresh on its default merge target.
+  assert.equal(git(task.repos![1]!.worktree, ["rev-parse", "HEAD"]), git(web, ["rev-parse", "main"]));
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("createMultiRepoTask: invalid base still fails atomically when a repo has an orphan branch", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "adopt-atomic-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "adopt-atomic-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+  const web = initRepo(parent, "web-app");
+  git(core, ["branch", "dev/adopt-atomic", "main"]); // orphan in core
+
+  // web-app has no such branch — base validation must fail BEFORE the core
+  // checkout happens (mutations are deferred until all checks pass).
+  await assert.rejects(
+    () => createMultiRepoTask([core, web], "adopt-atomic", "dev/missing-base"),
+    /--base validation failed/,
+  );
+  assert.equal(existsSync(join(parent, "core.worktrees", "adopt-atomic")), false);
+  assert.equal(existsSync(join(parent, "web-app.worktrees", "adopt-atomic")), false);
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("cmdNew: an already-registered task is reported, not a branch conflict", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "cmdnew-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "cmdnew-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+  const prevCwd = process.cwd();
+  process.chdir(core);
+
+  await createTask(core, "cmdnew-1");
+  const logs: string[] = [];
+  const origLog = console.log;
+  console.log = (msg) => logs.push(String(msg));
+  try {
+    await cmdNew({ slug: "cmdnew-1" });
+  } finally {
+    console.log = origLog;
+    process.chdir(prevCwd);
+  }
+  assert.ok(logs.some((l) => /Task cmdnew-1 already exists/.test(l)), logs.join("\n"));
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});

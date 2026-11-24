@@ -1,9 +1,14 @@
+import { basename } from "node:path";
 import {
   branchExists,
   defaultMergeTarget,
+  mergeBase,
+  refExists,
   repoRootFrom,
   siblingWorktreePath,
   worktreeAdd,
+  worktreeBranchAt,
+  worktreeCheckout,
   worktreePathExists,
 } from "./git.ts";
 import { backendForTask } from "./backends/index.ts";
@@ -22,7 +27,70 @@ export interface CreateTaskOptions {
   base?: string;
 }
 
-/** Validate, create the worktree + branch, and persist a new task. */
+/**
+ * --base value syntax: a bare ref applies to every repo in the task; a
+ * `name:ref` entry scopes a ref to the repo whose directory basename is
+ * `name` (e.g. --base core:dev/stack — other repos keep their default merge
+ * target). Entries are comma-separated: --base core:dev/x,web-app:dev/y.
+ * Refs never contain colons (git forbids them), so the first colon always
+ * separates scope from ref.
+ */
+export interface BaseEntries {
+  /** Unscoped ref, applied to repos without a scoped match. */
+  bare?: string;
+  /** Repo basename → ref. */
+  scoped: Map<string, string>;
+}
+
+export function parseBaseEntries(base: string | undefined): BaseEntries {
+  const parsed: BaseEntries = { scoped: new Map() };
+  if (!base) return parsed;
+  for (const entry of base.split(",")) {
+    const value = entry.trim();
+    if (!value) continue;
+    const colon = value.indexOf(":");
+    if (colon === -1) {
+      if (parsed.bare !== undefined) {
+        throw new Error(`--base: multiple unscoped refs ("${parsed.bare}", "${value}") — scope one with <repo>:<ref>`);
+      }
+      parsed.bare = value;
+    } else {
+      const name = value.slice(0, colon);
+      const ref = value.slice(colon + 1);
+      if (!name) throw new Error(`--base "${value}": empty repo name before ":"`);
+      if (!ref) throw new Error(`--base "${value}": empty ref after "${name}:"`);
+      if (parsed.scoped.has(name)) throw new Error(`--base: duplicate entry for repo "${name}"`);
+      parsed.scoped.set(name, ref);
+    }
+  }
+  return parsed;
+}
+
+/** Base for one repo: scoped match for its basename, else the bare ref. */
+export function baseForRepo(repoRoot: string, parsed: BaseEntries): string | undefined {
+  return parsed.scoped.get(basename(repoRoot)) ?? parsed.bare;
+}
+
+/**
+ * Base for an ADOPTED branch — the fork point is unknowable from git alone
+ * (especially for stacked branches): the explicit --base wins; otherwise the
+ * merge base with the repo's default merge target is the best diff base.
+ */
+async function adoptedBase(repoRoot: string, branch: string, base: string | undefined): Promise<string> {
+  if (base) return base;
+  const target = await defaultMergeTarget(repoRoot);
+  return await mergeBase(repoRoot, branch, target).catch(() => target);
+}
+
+/**
+ * Validate, create the worktree + branch, and persist a new task.
+ *
+ * Existing dev/<slug> branches are ADOPTED, not rejected: a missing worktree
+ * is checked out from the branch; a worktree already at the standard path is
+ * registered as-is. The recorded base is the explicit --base when given, else
+ * the merge base with the default merge target. An already-registered task
+ * record still fails — callers (dev new) surface that as "already exists".
+ */
 export async function createTask(
   repoRoot: string,
   slug: string,
@@ -31,15 +99,27 @@ export async function createTask(
   validateSlug(slug);
   const branch = `dev/${slug}`;
   const worktree = siblingWorktreePath(repoRoot, slug);
-  const from = base ?? (await defaultMergeTarget(repoRoot));
 
   if (findTask(repoRoot, slug)) throw new Error(`task "${slug}" already exists (dev list to see tasks)`);
-  if (await branchExists(repoRoot, branch)) throw new Error(`branch ${branch} already exists`);
-  if (await worktreePathExists(repoRoot, worktree)) {
+
+  const branchTaken = await branchExists(repoRoot, branch);
+  const worktreeTaken = await worktreePathExists(repoRoot, worktree);
+  if (worktreeTaken && (await worktreeBranchAt(repoRoot, worktree)) !== branch) {
     throw new Error(`worktree path already exists: ${worktree}`);
   }
+  const adopt = branchTaken || worktreeTaken;
+  const from = adopt
+    ? await adoptedBase(repoRoot, branch, base)
+    : base ?? (await defaultMergeTarget(repoRoot));
 
-  await worktreeAdd(repoRoot, worktree, branch, from);
+  // Mutations only after every check (atomic failure).
+  if (!(await refExists(repoRoot, from))) {
+    throw new Error(`base ref does not exist: ${from} (in ${repoRoot})`);
+  }
+  if (!worktreeTaken) {
+    if (branchTaken) await worktreeCheckout(repoRoot, worktree, branch);
+    else await worktreeAdd(repoRoot, worktree, branch, from);
+  }
 
   // Propagate untracked .env* files (worktrees don't carry them) and
   // exclude from staging so agents can never commit secrets.
@@ -66,10 +146,23 @@ export async function createTask(
 
 /**
  * Multi-repo task: one branch + worktree per repo, one task record owned by
- * the primary (first) repo. All repos are validated before any worktree is
- * created, so partial failures are unlikely (not impossible — a mid-flight
- * failure leaves earlier worktrees in place; `dev clean` removes them).
+ * the primary (first) repo. Base refs may be scoped per repo via
+ * `--base <repo>:<ref>` (see parseBaseEntries). Existing dev/<slug> branches
+ * are adopted per repo (worktree checked out or registered as-is). Every
+ * repo's resolved base is validated before ANY mutation — a bad ref fails
+ * atomically with a per-repo report instead of leaving earlier repos
+ * half-created with no task record for `dev clean` to find. (Residual risk:
+ * a non-base mid-flight failure, e.g. disk full, still leaves earlier
+ * worktrees in place.)
  */
+interface RepoPlan {
+  repo: TaskRepo;
+  /** Branch or worktree already exists for this repo → adopt, don't create. */
+  adopt: boolean;
+  /** Adopted worktree already registered at the standard path. */
+  worktreeTaken: boolean;
+}
+
 export async function createMultiRepoTask(
   repoPaths: string[],
   slug: string,
@@ -77,26 +170,59 @@ export async function createMultiRepoTask(
 ): Promise<Task> {
   validateSlug(slug);
   const branch = `dev/${slug}`;
+  const baseSpecs = parseBaseEntries(base);
 
-  // Resolve and validate every repo first.
-  const repos: TaskRepo[] = [];
-  const bases: string[] = [];
+  // Resolve and validate every repo first — no mutations until all checks pass.
+  const plans: RepoPlan[] = [];
   for (const p of repoPaths) {
     const root = await repoRootFrom(p);
     if (!root) throw new Error(`not a git repository: ${p}`);
-    if (repos.some((r) => r.repoRoot === root)) continue; // dedupe
+    if (plans.some((pl) => pl.repo.repoRoot === root)) continue; // dedupe
     const worktree = siblingWorktreePath(root, slug);
-    if (await branchExists(root, branch)) throw new Error(`branch ${branch} already exists in ${root}`);
-    if (await worktreePathExists(root, worktree)) throw new Error(`worktree path already exists: ${worktree}`);
-    const from = base ?? (await defaultMergeTarget(root));
-    repos.push({ repoRoot: root, worktree, branch, base: from });
-    bases.push(from);
+    const branchTaken = await branchExists(root, branch);
+    let worktreeTaken = false;
+    if (await worktreePathExists(root, worktree)) {
+      if ((await worktreeBranchAt(root, worktree)) !== branch) {
+        throw new Error(`worktree path already exists: ${worktree}`);
+      }
+      worktreeTaken = true; // existing worktree on our branch: adopt in place
+    }
+    const adopt = branchTaken || worktreeTaken;
+    const scoped = baseForRepo(root, baseSpecs);
+    const from = adopt
+      ? await adoptedBase(root, branch, scoped)
+      : scoped ?? (await defaultMergeTarget(root));
+    plans.push({ repo: { repoRoot: root, worktree, branch, base: from }, adopt, worktreeTaken });
   }
-  if (repos.length === 0) throw new Error("no repositories resolved");
+  if (plans.length === 0) throw new Error("no repositories resolved");
+  const repos = plans.map((pl) => pl.repo);
 
-  for (let i = 0; i < repos.length; i++) {
-    const r = repos[i]!;
-    await worktreeAdd(r.repoRoot, r.worktree, r.branch, bases[i]);
+  // A scoped entry naming no repo is a typo — fail before creating anything.
+  const repoNames = repos.map((r) => basename(r.repoRoot));
+  for (const name of baseSpecs.scoped.keys()) {
+    if (!repoNames.includes(name)) {
+      throw new Error(`--base ${name}:… matches no repo (repos: ${repoNames.join(", ")})`);
+    }
+  }
+
+  // Atomic base validation (see doc comment above) — adopted bases too.
+  const missing: string[] = [];
+  for (const r of repos) {
+    // Every repo was just pushed with a resolved base — hence the assertion.
+    if (!(await refExists(r.repoRoot, r.base!))) {
+      missing.push(`  ${basename(r.repoRoot)}: ${r.base} does not exist`);
+    }
+  }
+  if (missing.length > 0) {
+    throw new Error(`--base validation failed; nothing was created:\n${missing.join("\n")}`);
+  }
+
+  for (const pl of plans) {
+    const r = pl.repo;
+    if (!pl.worktreeTaken) {
+      if (pl.adopt) await worktreeCheckout(r.repoRoot, r.worktree, r.branch);
+      else await worktreeAdd(r.repoRoot, r.worktree, r.branch, r.base!);
+    }
     await copyEnvFiles(r.repoRoot, r.worktree).catch(() => [] as string[]);
   }
 
@@ -105,7 +231,7 @@ export async function createMultiRepoTask(
     id: slug,
     branch: primary.branch,
     worktree: primary.worktree,
-    base: bases[0]!,
+    base: primary.base!,
     status: "new",
     createdAt: new Date().toISOString(),
     repos,

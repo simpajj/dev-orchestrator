@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { repoRootFrom, siblingWorktreePath, defaultMergeTarget, branchExists, worktreePathExists, parseRepoPaths } from "../lib/git.ts";
-import { createMultiRepoTask, createTask } from "../lib/tasks.ts";
+import { repoRootFrom, siblingWorktreePath, defaultMergeTarget, branchExists, worktreePathExists, parseRepoPaths, refExists } from "../lib/git.ts";
+import { createMultiRepoTask, createTask, parseBaseEntries, baseForRepo, type BaseEntries } from "../lib/tasks.ts";
+import { findTask } from "../lib/state.ts";
 import { fail, info } from "../lib/ui.ts";
 
 export interface NewOptions {
@@ -29,14 +31,38 @@ export async function cmdNew(opts: NewOptions): Promise<void> {
       info(`  git worktree add -b ${branch} ${worktree} ${opts.base ?? "<default merge target>"}`);
       info(`# worktree: ${worktree}`);
       info(`# branch:   ${branch}${opts.base ? "" : "  (from default merge target)"}`);
+      if (opts.base && !(await refExists(repoRoot!, opts.base))) {
+        info(`# CONFLICT: base ${opts.base} does not exist in ${repoRoot}`);
+      }
     }
     return;
   }
+
+  // An already-registered task is reported as-is, never a branch conflict —
+  // re-running `dev new` is idempotent for registered tasks. Returns true when
+  // the existing task was reported (caller returns without creating).
+  const reportExisting = async (primaryRoot: string | null): Promise<boolean> => {
+    const existing = primaryRoot ? findTask(primaryRoot, opts.slug) : undefined;
+    if (!existing) return false;
+    const repoList = existing.repos ?? [{ repoRoot: "", worktree: existing.worktree, branch: existing.branch }];
+    const missing = repoList.filter((r) => !existsSync(r.worktree));
+    if (missing.length > 0) {
+      fail(
+        `task ${opts.slug} is registered but worktree(s) are missing ` +
+          `(${missing.map((m) => m.worktree).join(", ")}) — dev clean ${opts.slug} first`,
+      );
+    }
+    info(`Task ${existing.id} already exists:`);
+    for (const r of existing.repos ?? []) info(`  ${basename(r.repoRoot)}: ${r.worktree} (${r.branch})`);
+    info(`Next: dev start ${existing.id} (interactive) or dev spawn ${existing.id} --prompt ... (headless)`);
+    return true;
+  };
 
   let task;
   if (opts.repos) {
     const repoPaths = parseRepoPaths(opts.repos);
     if (repoPaths.length < 2) fail("--repos expects two or more colon-separated repo paths");
+    if (await reportExisting(await repoRootFrom(repoPaths[0]!))) return;
     try {
       task = await createMultiRepoTask(repoPaths, opts.slug, opts.base);
     } catch (err) {
@@ -45,6 +71,7 @@ export async function cmdNew(opts: NewOptions): Promise<void> {
     info(`Created multi-repo task ${task.id}:`);
     for (const r of task.repos ?? []) info(`  ${basename(r.repoRoot)}: ${r.worktree} (${r.branch})`);
   } else {
+    if (await reportExisting(repoRoot)) return;
     try {
       task = await createTask(repoRoot!, opts.slug, opts.base);
     } catch (err) {
@@ -64,7 +91,14 @@ export async function cmdNew(opts: NewOptions): Promise<void> {
 async function multiRepoDryRun(opts: NewOptions): Promise<void> {
   const repoPaths = parseRepoPaths(opts.repos!);
   if (repoPaths.length < 2) fail("--repos expects two or more colon-separated repo paths");
+  let baseSpecs: BaseEntries;
+  try {
+    baseSpecs = parseBaseEntries(opts.base);
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
   const branch = `dev/${opts.slug}`;
+  const resolvedNames: string[] = [];
   info(`Would run (multi-repo, ${repoPaths.length} repos, primary first):`);
   for (const p of repoPaths) {
     const root = await repoRootFrom(p);
@@ -72,14 +106,23 @@ async function multiRepoDryRun(opts: NewOptions): Promise<void> {
       info(`  ${p}\n    NOT a git repository — creation would fail here`);
       continue;
     }
+    resolvedNames.push(basename(root));
     const worktree = siblingWorktreePath(root, opts.slug);
-    const target = opts.base ?? (await defaultMergeTarget(root).catch(() => "<default merge target>"));
+    const target = baseForRepo(root, baseSpecs!) ?? (await defaultMergeTarget(root).catch(() => "<default merge target>"));
     const conflicts: string[] = [];
     if (await branchExists(root, branch)) conflicts.push(`branch ${branch} already exists`);
     if (await worktreePathExists(root, worktree)) conflicts.push(`worktree path already exists: ${worktree}`);
+    if (target !== "<default merge target>" && !(await refExists(root, target))) {
+      conflicts.push(`base ${target} does not exist`);
+    }
     info(`  ${basename(root)} (${root})`);
     info(`    git worktree add -b ${branch} ${worktree} ${target}`);
     for (const c of conflicts) info(`    CONFLICT: ${c}`);
+  }
+  for (const name of baseSpecs!.scoped.keys()) {
+    if (!resolvedNames.includes(name)) {
+      info(`  CONFLICT: --base ${name}:… matches no repo (repos: ${resolvedNames.join(", ") || "none"})`);
+    }
   }
   info(`# one task record, owned by the primary (first) repo`);
 }
