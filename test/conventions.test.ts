@@ -46,6 +46,27 @@ test("default PR conventions: why-first, anti-LLMism", () => {
   assert.match(t, /AI footers/);
 });
 
+test("default PR conventions: risk verdict is explicit and auditable", () => {
+  const t = DEFAULT_PR_CONVENTIONS;
+  // the verdict section exists and is never omitted
+  assert.ok(t.includes("## Risk"), "missing ## Risk section");
+  assert.match(t, /never omitted/);
+  // fixed verdict vocabulary so labels are comparable across PRs
+  assert.match(t, /Human review required/);
+  assert.match(t, /No human review\s+needed/);
+  // the no-exception categories
+  assert.match(t, /trading/);
+  assert.match(t, /rebalancing/);
+  assert.match(t, /authn\/authz/);
+  assert.match(t, /access rights/);
+  assert.match(t, /data migrations/);
+  // schema-only migrations are NOT "actual data migrations"
+  assert.match(t, /schema-only structure changes do not count/);
+  // the audit rationale
+  assert.match(t, /audit trail/);
+  assert.match(t, /spelled out|unexplained/);
+});
+
 test("conventionsDocument: both sections, config overrides replace wholesale", () => {
   const doc = conventionsDocument();
   assert.match(doc, /# Commit and pull-request conventions/);

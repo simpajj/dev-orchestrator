@@ -9,6 +9,12 @@ import type { Config } from "./config.ts";
  * than adjectives ("concise, descriptive" is how runs drifted), and an
  * explicit anti-pattern list for the LLMisms models drift toward.
  *
+ * PR descriptions also carry a human-review risk verdict (## Risk). The
+ * org is moving to review-by-risk: low-risk changes may skip human
+ * review, but the verdict and its reasons must be stated in the PR
+ * itself so the decision is auditable later. Trading, authn/authz, and
+ * data-touching migrations always require human review, no exceptions.
+ *
  * Precedence: config override (prompts.commit / prompts.pullRequest in
  * ~/.dev/config.json, replaces the built-in section entirely) > built-in
  * defaults > repository AGENTS.md (wins where it specifies a DIFFERENT
@@ -35,13 +41,32 @@ export const DEFAULT_PR_CONVENTIONS = `Pull-request description rules — review
 - Lead with WHY: the problem, the context, what prompted the change. The
   diff already describes the WHAT in detail — do not restate it file by
   file or commit by commit.
-- Structure (omit sections that would be empty):
+- Structure (omit a section only if it would be empty — except ## Risk,
+  which is never omitted):
   ## Why    — the problem and context; link the Linear issue by task id.
   ## What   — at most a short paragraph or a few bullets; the interesting
               decisions, not the inventory.
   ## Testing — how you verified it (commands, cases); say "not tested"
               plainly if that is the truth.
-  ## Notes  — risks, follow-ups, rollout/rollback concerns.
+  ## Risk   — the human-review verdict and its audit trail. State the
+              verdict first — "Human review required" or "No human review
+              needed" — then justify it by the type of change (rules
+              below). Never omit this section.
+  ## Notes  — follow-ups, rollout/rollback concerns (the risk verdict
+              lives in ## Risk).
+- Risk rules — the verdict follows from the type of change:
+  - "Human review required" is mandatory, no exceptions, when the change
+    touches trading (trade orders, rebalancing — anything that places,
+    alters, or cancels orders or moves portfolio weights), authn/authz
+    (login, sessions, tokens, permission checks — including any change to
+    access rights on a resource), or data migrations (scripts that write,
+    transform, or delete data; schema-only structure changes do not count
+    as data migrations).
+  - Everything else is assessed on its own merits: "No human review
+    needed" is acceptable when the change is isolated, reversible, and
+    covered by tests — but the reasons must be spelled out. The ## Risk
+    section is the audit trail for these decisions; a missing or
+    unexplained verdict defeats the process.
 - Tone: plain and brief. No "This PR ...", no "seamlessly"/"robustly"-
   style adjectives, no emoji, no AI footers, no summary tables of files.
 - If the repository's AGENTS.md defines a PR format, it wins.`;
