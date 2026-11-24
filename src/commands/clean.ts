@@ -6,6 +6,7 @@ import {
   deleteBranch,
   hasUncommittedChanges,
   repoRootFrom,
+  pruneWorktrees,
   worktreePathExists,
   worktreeRemove,
 } from "../lib/git.ts";
@@ -15,6 +16,25 @@ const gitRun = promisify(execFile);
 async function gitWorktreeRemoveForce(repoRoot: string, path: string): Promise<void> {
   await gitRun("git", ["worktree", "remove", "--force", path], { cwd: repoRoot });
   await gitRun("git", ["worktree", "prune"], { cwd: repoRoot });
+}
+
+/**
+ * Repo root to run git operations against for a task repo. Normally the
+ * recorded repoRoot — but a task created from INSIDE another worktree records
+ * that worktree as its repoRoot, and it can be deleted out from under the
+ * task ("spawn git ENOENT": git was spawned with a nonexistent cwd). Fall
+ * back to the owning repo via dev's sibling layout
+ * (`<main>.worktrees/<slug>` → `<main>`, walking up through nesting).
+ */
+async function gitRootFor(repoRoot: string): Promise<string | null> {
+  if (existsSync(repoRoot) && (await repoRootFrom(repoRoot)) !== null) return repoRoot;
+  let cur = repoRoot;
+  for (;;) {
+    const m = cur.match(/^(.+)\.worktrees\/[^/]+$/);
+    if (!m) return null;
+    cur = m[1]!;
+    if (existsSync(cur) && (await repoRootFrom(cur)) !== null) return cur;
+  }
 }
 import { backendForTask, backendKindOfTask } from "../lib/backends/index.ts";
 import { findTask, findTaskAnywhere, removeTask, reposOf, type Task } from "../lib/state.ts";
@@ -67,15 +87,36 @@ export async function cmdClean(opts: CleanOptions): Promise<void> {
   }
 
   for (const r of repos) {
-    if (await worktreePathExists(r.repoRoot, r.worktree)) {
-      await worktreeRemove(r.repoRoot, r.worktree, dirtyRepos.includes(r.worktree) || force === true);
-      info(`Removed worktree ${r.worktree}`);
+    const root = await gitRootFor(r.repoRoot);
+    if (!root) {
+      info(
+        `Warning: repo root ${r.repoRoot} is gone and no owning repo found — ` +
+          "git state (branch/worktree registration) cannot be cleaned; record will still be removed",
+      );
+      continue;
+    }
+
+    if (await worktreePathExists(root, r.worktree)) {
+      try {
+        await worktreeRemove(root, r.worktree, dirtyRepos.includes(r.worktree) || force === true);
+        info(`Removed worktree ${r.worktree}`);
+      } catch {
+        // Registered-but-deleted, or an unregistered dir at the path: prune
+        // registrations and let the user handle any leftover directory.
+        await pruneWorktrees(root).catch(() => {});
+        info(
+          `Warning: could not git-remove worktree ${r.worktree} ` +
+            "(registrations pruned; remove the directory manually if it still exists)",
+        );
+      }
     } else {
+      await pruneWorktrees(root).catch(() => {});
       info(`Worktree already gone: ${r.worktree}`);
     }
-    if (await branchExists(r.repoRoot, r.branch)) {
+
+    if (await branchExists(root, r.branch)) {
       // -D: agent branches are usually unmerged by design; merge is explicit (dev merge).
-      await deleteBranch(r.repoRoot, r.branch, true);
+      await deleteBranch(root, r.branch, true);
       info(`Deleted branch ${r.branch}`);
     } else {
       info(`Branch already gone: ${r.branch}`);
@@ -85,7 +126,7 @@ export async function cmdClean(opts: CleanOptions): Promise<void> {
     const reviewWt = `${r.worktree}-review`;
     if (existsSync(reviewWt)) {
       try {
-        await gitWorktreeRemoveForce(r.repoRoot, reviewWt);
+        await gitWorktreeRemoveForce(root, reviewWt);
         info(`Removed review worktree ${reviewWt}`);
       } catch {
         info(`Warning: could not remove review worktree ${reviewWt} (remove manually)`);

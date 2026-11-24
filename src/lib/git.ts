@@ -153,6 +153,11 @@ export async function hasUncommittedChanges(worktree: string): Promise<boolean> 
   return status.length > 0;
 }
 
+/** Prune stale worktree registrations (directories deleted out from under git). */
+export async function pruneWorktrees(repoRoot: string): Promise<void> {
+  await git(repoRoot, ["worktree", "prune"]);
+}
+
 export async function worktreeRemove(repoRoot: string, worktree: string, force: boolean): Promise<void> {
   const args = ["worktree", "remove", ...(force ? ["--force"] : []), worktree];
   await git(repoRoot, args);
