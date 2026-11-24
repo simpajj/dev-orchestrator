@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { repoRootFrom, siblingWorktreePath, defaultMergeTarget, branchExists, worktreePathExists, parseRepoPaths, refExists } from "../lib/git.ts";
+import { repoRootFrom, siblingWorktreePath, defaultMergeTarget, branchExists, worktreePathExists, parseRepoPaths, refExists, resolveBaseRef } from "../lib/git.ts";
 import { createMultiRepoTask, createTask, parseBaseEntries, baseForRepo, type BaseEntries } from "../lib/tasks.ts";
 import { findTask } from "../lib/state.ts";
 import { fail, info } from "../lib/ui.ts";
@@ -27,12 +27,22 @@ export async function cmdNew(opts: NewOptions): Promise<void> {
     } else {
       const branch = `dev/${opts.slug}`;
       const worktree = siblingWorktreePath(repoRoot!, opts.slug);
+      // Show the resolved base (origin/-prefixed when local is missing).
+      let shownBase = opts.base ?? "<default merge target>";
+      if (repoRoot) {
+        const raw = opts.base ?? (await defaultMergeTarget(repoRoot));
+        try {
+          shownBase = (await resolveBaseRef(repoRoot, raw)) ?? raw;
+        } catch (err) {
+          fail(err instanceof Error ? err.message : String(err));
+        }
+      }
       info("Would run:");
-      info(`  git worktree add -b ${branch} ${worktree} ${opts.base ?? "<default merge target>"}`);
+      info(`  git worktree add -b ${branch} ${worktree} ${shownBase}`);
       info(`# worktree: ${worktree}`);
       info(`# branch:   ${branch}${opts.base ? "" : "  (from default merge target)"}`);
-      if (opts.base && !(await refExists(repoRoot!, opts.base))) {
-        info(`# CONFLICT: base ${opts.base} does not exist in ${repoRoot}`);
+      if (shownBase !== "<default merge target>" && !(await refExists(repoRoot!, shownBase))) {
+        info(`# CONFLICT: base ${opts.base} does not exist locally or on remotes (git fetch --all may help)`);
       }
     }
     return;
@@ -108,12 +118,14 @@ async function multiRepoDryRun(opts: NewOptions): Promise<void> {
     }
     resolvedNames.push(basename(root));
     const worktree = siblingWorktreePath(root, opts.slug);
-    const target = baseForRepo(root, baseSpecs!) ?? (await defaultMergeTarget(root).catch(() => "<default merge target>"));
+    const scoped = baseForRepo(root, baseSpecs!);
+    const raw = scoped ?? (await defaultMergeTarget(root).catch(() => "<default merge target>"));
+    const target = raw === "<default merge target>" ? raw : ((await resolveBaseRef(root, raw).catch(() => null)) ?? raw);
     const conflicts: string[] = [];
     if (await branchExists(root, branch)) conflicts.push(`branch ${branch} already exists`);
     if (await worktreePathExists(root, worktree)) conflicts.push(`worktree path already exists: ${worktree}`);
     if (target !== "<default merge target>" && !(await refExists(root, target))) {
-      conflicts.push(`base ${target} does not exist`);
+      conflicts.push(`base ${raw} does not exist locally or on remotes (git fetch --all may help)`);
     }
     info(`  ${basename(root)} (${root})`);
     info(`    git worktree add -b ${branch} ${worktree} ${target}`);

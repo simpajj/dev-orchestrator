@@ -126,7 +126,7 @@ test("createTask: missing base ref fails with a clear error before any mutation"
 
   await assert.rejects(
     () => createTask(core, "sr-base-1", "dev/nope"),
-    /base ref does not exist: dev\/nope/,
+    /base ref does not exist \(local or remote\): dev\/nope/,
   );
   assert.equal(existsSync(join(parent, "core.worktrees", "sr-base-1")), false);
 
@@ -237,6 +237,46 @@ test("createMultiRepoTask: invalid base still fails atomically when a repo has a
   );
   assert.equal(existsSync(join(parent, "core.worktrees", "adopt-atomic")), false);
   assert.equal(existsSync(join(parent, "web-app.worktrees", "adopt-atomic")), false);
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("createTask: base missing locally resolves to origin/<ref> automatically", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "remote-base-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "remote-base-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+
+  // A remote repo + core with it configured as origin.
+  const originRepo = initRepo(parent, "origin-core");
+  const core = initRepo(parent, "core");
+  git(core, ["remote", "add", "origin", originRepo]);
+  git(core, ["fetch", "-q", "origin"]);
+  git(core, ["branch", "--set-upstream-to=origin/main", "main"]);
+
+  // The stacked branch exists ONLY on the remote (teammate pushed it).
+  git(originRepo, ["branch", "dev/stack", "main"]);
+  git(core, ["fetch", "-q", "origin"]);
+  assert.equal(git(core, ["branch", "--list", "dev/stack"]), "", "no local dev/stack");
+
+  const task = await createTask(core, "remote-base-1", "dev/stack");
+  assert.equal(task.base, "origin/dev/stack");
+  assert.equal(git(task.worktree, ["rev-parse", "HEAD"]), git(core, ["rev-parse", "origin/dev/stack"]));
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("createTask: base missing everywhere fails with a fetch hint", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "no-base-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "no-base-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+
+  await assert.rejects(
+    () => createTask(core, "no-base-1", "dev/nowhere"),
+    /does not exist \(local or remote\)/,
+  );
 
   rmSync(parent, { recursive: true, force: true });
   rmSync(stateRoot, { recursive: true, force: true });

@@ -5,6 +5,7 @@ import {
   mergeBase,
   refExists,
   repoRootFrom,
+  resolveBaseRef,
   siblingWorktreePath,
   worktreeAdd,
   worktreeBranchAt,
@@ -111,14 +112,18 @@ export async function createTask(
   const from = adopt
     ? await adoptedBase(repoRoot, branch, base)
     : base ?? (await defaultMergeTarget(repoRoot));
+  // Local ref wins; fall back to <remote>/<ref> (branch deleted locally but
+  // alive on the remote). Unresolvable refs keep their name so the validation
+  // error below shows the user's original spelling.
+  const baseRef = (await resolveBaseRef(repoRoot, from)) ?? from;
 
   // Mutations only after every check (atomic failure).
-  if (!(await refExists(repoRoot, from))) {
-    throw new Error(`base ref does not exist: ${from} (in ${repoRoot})`);
+  if (!(await refExists(repoRoot, baseRef))) {
+    throw new Error(`base ref does not exist (local or remote): ${from} (in ${repoRoot}) — git fetch --all may help`);
   }
   if (!worktreeTaken) {
     if (branchTaken) await worktreeCheckout(repoRoot, worktree, branch);
-    else await worktreeAdd(repoRoot, worktree, branch, from);
+    else await worktreeAdd(repoRoot, worktree, branch, baseRef);
   }
 
   // Propagate untracked .env* files (worktrees don't carry them) and
@@ -129,7 +134,7 @@ export async function createTask(
     id: slug,
     branch,
     worktree,
-    base: from,
+    base: baseRef,
     status: "new",
     createdAt: new Date().toISOString(),
     // Normalized: single-repo tasks carry repos[0] too, so every consumer
@@ -189,9 +194,11 @@ export async function createMultiRepoTask(
     }
     const adopt = branchTaken || worktreeTaken;
     const scoped = baseForRepo(root, baseSpecs);
-    const from = adopt
+    const raw = adopt
       ? await adoptedBase(root, branch, scoped)
       : scoped ?? (await defaultMergeTarget(root));
+    // Fall back to <remote>/<ref> when the local ref is missing.
+    const from = (await resolveBaseRef(root, raw)) ?? raw;
     plans.push({ repo: { repoRoot: root, worktree, branch, base: from }, adopt, worktreeTaken });
   }
   if (plans.length === 0) throw new Error("no repositories resolved");
@@ -214,7 +221,10 @@ export async function createMultiRepoTask(
     }
   }
   if (missing.length > 0) {
-    throw new Error(`--base validation failed; nothing was created:\n${missing.join("\n")}`);
+    throw new Error(
+      `--base validation failed; nothing was created:\n${missing.join("\n")}\n` +
+        "  (a ref that only exists on a remote is used automatically as <remote>/<ref> — git fetch --all may help)",
+    );
   }
 
   for (const pl of plans) {

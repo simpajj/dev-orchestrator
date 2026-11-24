@@ -39,6 +39,27 @@ export async function refExists(repoRoot: string, ref: string): Promise<boolean>
   return gitOk(repoRoot, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
 }
 
+/**
+ * Resolve a base ref to something actually usable: the local ref wins; else
+ * `<remote>/<ref>` for each configured remote (a stacked branch deleted
+ * locally but alive on the remote). Returns null when nothing resolves.
+ * Throws when the ref lives on several remotes — ambiguous, let the user pick.
+ */
+export async function resolveBaseRef(repoRoot: string, ref: string): Promise<string | null> {
+  if (await refExists(repoRoot, ref)) return ref;
+  const remotes = (await git(repoRoot, ["remote"]).catch(() => "")).split("\n").filter(Boolean);
+  const matches: string[] = [];
+  for (const remote of remotes) {
+    const candidate = `${remote}/${ref}`;
+    if (await refExists(repoRoot, candidate)) matches.push(candidate);
+  }
+  if (matches.length === 1) return matches[0]!;
+  if (matches.length > 1) {
+    throw new Error(`base ref "${ref}" is ambiguous across remotes: ${matches.join(", ")}`);
+  }
+  return null;
+}
+
 export async function worktreePathExists(repoRoot: string, worktree: string): Promise<boolean> {
   if (existsSync(worktree)) return true;
   const listed = await git(repoRoot, ["worktree", "list", "--porcelain"]);
