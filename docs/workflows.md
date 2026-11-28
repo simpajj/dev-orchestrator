@@ -1,0 +1,191 @@
+# Workflows
+
+Delegate work to background workers, turn Linear issues into pull requests, run agents in parallel, and add automated review. For setup, see the [Quickstart](quickstart.md). For the security model behind these workflows, see [Security](security.md).
+
+## Headless workers
+
+`dev spawn` runs Pi in JSON mode, streams events into the pane, and exits when the run finishes. The default closing instruction asks the worker to commit with `git add -A && git commit` and stop; a profile's `closing: "pr"` pushes and opens draft pull requests instead. Whether a worker can push at all depends on the `gh` tool grant and the token's write access — workers never see credentials; pushes authenticate orchestrator-side.
+
+Workers branch from the default merge target, or from `--base` when supplied.
+
+```sh
+dev spawn fix-login --prompt-file prompts/login.md
+
+# Each worker gets its own worktree, branch, and session.
+dev spawn bug-1 --prompt "Fix the off-by-one in quota.ts and add a test."
+dev spawn bug-2 --prompt "Fix the stale cache in user.ts."
+
+dev status --deep
+dev wait bug-1
+dev diff bug-1
+dev merge bug-1 --yes
+```
+
+Workers can be merged independently when their changes do not overlap.
+
+## Profiles
+
+A profile is a named workflow preset in `~/.dev/config.json` that turns a
+repeatable headless flow into one command:
+
+```sh
+dev spawn --issue acme-123 --profile bug-fix
+```
+
+```jsonc
+// ~/.dev/config.json (profile shown with all fields; every field is
+// optional and explicit CLI flags win over profile values)
+{
+  "profiles": {
+    "bug-fix": {
+      "repos": ["~/projects/core", "~/projects/web-app"],
+      "promptFile": "~/.dev/profiles/bug-fix.md",
+      "closing": "pr",
+      "review": false,
+      "model": "z-ai/glm-5.3-flash",
+      "thinking": "max"
+    }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `repos` | Repo paths, primary first — equivalent to `--repos a:b`. Also works with a single repo (then no cwd repo is needed). |
+| `prompt` / `promptFile` | Prompt template; exactly one. `promptFile` is read fresh on every spawn. |
+| `closing` | Closing instruction appended after the conventions document: `commit` (default) commits and stops; `pr` commits, pushes and opens **draft** pull requests; `none` omits the closing (the profile's prompt handles closure itself). |
+| `review` | Opt into the implementation → review workflow (like `--review`). |
+| `model` / `thinking` | Defaults for tasks spawned with this profile. |
+
+## Linear integration
+
+`--issue <linear-id>` resolves a Linear issue with the host's `linear` CLI
+before the task exists: the task slug comes from the issue's **branch name**
+(what "copy branch name" yields — so PRs still auto-link to the issue), and
+the prompt template gets these placeholders substituted:
+
+| Placeholder | Value |
+|---|---|
+| `{{issue}}` | Canonical identifier (e.g. `ACME-123`) |
+| `{{title}}` | Issue title |
+| `{{slug}}` | Derived task slug |
+| `{{linearBranch}}` | Linear's own branch name |
+
+Unknown placeholders fail the spawn — typos in a prompt that runs headless
+must not silently change meaning. A slug passed explicitly always wins over
+the issue-derived one. The resolved identifier is stored on the task record.
+
+The issue lookup, the prompt, and the closing instruction are complementary:
+the profile's prompt file drives the WORK (look up the bug via the `linear`
+CLI — the sandbox grants workers brokered linear access — fix it, then update
+the Linear issue with a summary comment; treat that last step as best-effort
+and never fail the run over it), while `closing` handles the publish step.
+The `pr` closing requires the `gh` tool grant (push + api.github.com via the
+sandbox gateway); the draft state is deliberate — marking a PR ready for
+review is a human decision.
+
+## Parallel workers
+
+Create one task per repo. `--repo` selects the project where the task lives; it does not accept a list. Use `--context` to give a worker read-only access to another task's worktree through its prompt.
+
+```sh
+# Task 1: fix-api in core. Its worktree is ~/projects/core.worktrees/fix-api.
+dev --repo ~/projects/core spawn fix-api --prompt-file prompts/api.md
+
+# Task 2: fix-ui in web-app. --context adds the other worktree path to the
+# prompt as a read-only reference. This worker can read API shapes but cannot
+# modify the core worktree.
+dev --repo ~/projects/web-app spawn fix-ui --prompt-file prompts/ui.md \
+  --context ~/projects/core.worktrees/fix-api
+```
+
+Run the first task before the second so the referenced worktree exists. Review, merge, and clean each task separately.
+
+If a worker needs to build against an unreleased sibling (for example, with `npm install file:~/projects/core.worktrees/fix-api`), put the setup instructions in its prompt. It can install the dependency in its own worktree without modifying the other repo.
+
+Commands such as `dev diff`, `dev merge`, and `dev start` search all project state directories for a task. If a slug is ambiguous, specify `--repo`.
+
+## Multiple repositories
+
+Task state is stored per repo. Use the global `--repo` flag to target a project.
+
+### One agent across several repos
+
+Pass a colon-separated `--repos` list, with the primary repo first. One agent works through the repos in order and receives a workspace map and per-repo commit instructions.
+
+```sh
+dev spawn fix-login --repos ~/projects/core:~/projects/web-app \
+  --prompt-file prompts/login.md
+
+dev wait fix-login
+dev diff fix-login
+dev merge fix-login --yes
+dev clean fix-login --yes
+```
+
+The first repo is where the agent starts and the first one merged. Put dependencies first (for example, `core` before `web-app`).
+
+All repos are validated before any worktrees are created. In an interactive session, Pi occupies the right half of the window; the left half contains one unsandboxed shell pane per repo. Seatbelt applies only to the agent pane.
+
+### Per-repo base refs
+
+In a multi-repo task a stacked branch often exists in only one repo. Scope a `--base` ref to a repo by its directory basename; repos without a match keep their default merge target:
+
+```sh
+dev new acme-1234-move-totals-to-sql \
+  --repos ~/projects/core:~/projects/web-app \
+  --base core:dev/acme-1200-update-dashboard-values
+```
+
+Comma-separate entries to scope several repos (`--base core:dev/x,web-app:dev/y`). Every repo's resolved base is validated before any worktree is created — an invalid ref fails atomically with a per-repo report instead of leaving earlier worktrees half-created with no task record for `dev clean` to find.
+
+### Adopting existing branches
+
+`dev new` adopts an existing `dev/<slug>` branch instead of failing: a missing worktree is checked out from the branch, and a worktree already at the standard path is registered as-is. The recorded diff base is the explicit `--base` when given, otherwise the merge base with the default merge target (pass `--base` explicitly for stacked branches). Re-running `dev new` for an already-registered task reports it instead of erroring. This also recovers partial multi-repo runs: an orphan branch in one repo is adopted while missing branches are created fresh in the others.
+
+Merges run sequentially and stop on the first failure. If the second repo conflicts, the first remains merged and the conflict must be resolved manually. If a worker fails partway through, earlier repos may be committed while later ones are incomplete. `dev diff` shows each repo's state.
+
+## Review workflow
+
+Use `--review` with `dev spawn` or `dev start` to run implementation followed by automated review.
+
+- Review starts only when implementation is classified as `completed`. For `spawn`, that is when the worker exits; for `start`, it is when you exit Pi.
+- A detached supervisor launches the reviewer. An atomic compare-and-swap under the state lock prevents duplicate launches after repeated events, restarts, or `dev doctor --fix`.
+- Failed, interrupted, and unknown implementation runs are not reviewed.
+- The reviewer gets a frozen snapshot of each repo: committed state plus copies of uncommitted and untracked files as they were at launch. It can run read-only checks such as tests and typechecks, but can only modify `findings.md`.
+- Findings use one section per issue: `### [blocking | minor | info] <title>`. Cross-repo inconsistencies are blocking.
+- Findings are stored at `~/.dev/reviews/<task-id>/<run-start>/findings.md`. `dev review <slug>` shows the stage, status, and severity counts.
+- Review workers use the sandbox but receive no tool grants, gateway MITM, broker access, or tokens.
+- Failed reviews stay failed. Use `dev review <slug> --retry` to retry, or `--force` to start a review regardless of implementation state.
+- `dev wait` waits for both implementation and review unless `--impl-only` is supplied.
+
+Set `requireReview: true` in `~/.dev/policy.json` to prevent merges without a completed review workflow.
+
+## Context directories
+
+Give agents read-only reference to code outside the task's worktrees — a
+sibling change they depend on, API docs, generated schemas:
+
+```sh
+dev start fix-login --context ~/projects/core.worktrees/fix-api:~/docs/api
+dev edit fix-login --add-context ~/projects/core.worktrees/fix-api-2
+dev edit fix-login                # list
+dev edit fix-login --rm-context ~/docs/api
+```
+
+Context dirs are injected as a system-prompt appendix (READ-only reference —
+agents must not modify anything there; top-level `.env*` files inside them
+are unreadable to agents, same as in worktrees) and persist on the task
+record. Headless workers get the same note in their prompt.
+
+To apply `dev edit` changes to a live session:
+
+```sh
+dev restart fix-login
+```
+
+`dev restart` relaunches the agent pane in the SAME session and RESUMES the
+pi conversation — the chat survives (pi sessions are files; restart copies
+the session file into the new run's agent dir when sandboxing is on). Use
+`dev stop` + `dev start` only when you want a deliberately fresh
+conversation.

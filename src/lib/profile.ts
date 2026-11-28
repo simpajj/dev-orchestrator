@@ -35,7 +35,7 @@ export function resolveProfile(config: Config, name: string): ResolvedProfile {
     throw new Error(
       known.length > 0
         ? `no profile "${name}" in config (known: ${known.join(", ")})`
-        : `no profile "${name}" in config (no profiles configured — see README "Profiles")`,
+        : `no profile "${name}" in config (no profiles configured — see docs/workflows.md "Profiles")`,
     );
   }
   if (cfg.prompt !== undefined && cfg.promptFile !== undefined) {

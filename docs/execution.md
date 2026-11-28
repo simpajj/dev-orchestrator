@@ -1,0 +1,170 @@
+# Execution
+
+How headless workers run, how outcomes are classified, how usage and costs are tracked, and how unhealthy runs are monitored and recovered.
+
+## Run capture and outcome classification
+
+Each headless run is stored outside the worktree. Captures survive `dev clean` and support multi-repo tasks.
+
+```text
+~/.dev/projects/<primary-repo-key>/workers/<task-id>/<run-start>/
+  events.jsonl   Raw Pi JSON event stream
+  exit-code      Pi's exit code
+  run.sh         Generated launcher
+```
+
+The event stream is parsed on demand using Pi 1.5.2 semantics.
+
+| Outcome | Evidence |
+|---|---|
+| `completed` | Final `turn_end` has `stopReason: "stop"`, `agent_settled.aborted` is false, and exit code is 0 |
+| `interrupted` | `stopReason: "aborted"` or `agent_settled.aborted: true` |
+| `failed` | `stopReason: "error"` (including Pi's `errorMessage`) or `"length"` (truncated) |
+| `unknown` | Evidence is missing or contradictory: no `turn_end`, non-zero exit despite apparent completion, or empty/corrupt capture |
+
+The terminal `stopReason` is authoritative. Pi can exit 0 with `agent_settled.aborted: false` after a failure, such as a provider 400 response. Exit codes and settled flags alone are not enough to determine the outcome.
+
+Tool-level `isError` values are counted in `toolErrorCount` but do not affect classification. Malformed lines, incomplete final lines, and unknown event types are tolerated and counted.
+
+Limitations:
+
+- Classification happens on demand, not live.
+- A worker killed between events is classified as `unknown`.
+- Interactive `dev start` sessions do not capture the event stream; only the exit code is available.
+- A blocked worker is detected through a `dev wait` timeout, not event evidence — though `dev wait` timeouts and `dev status --deep` surface how long a live worker has been silent (see below).
+
+## Usage, cost, and liveness signals
+
+Headless runs capture the full Pi event stream, and every assistant message
+in it carries token counts and a provider-reported cost. `dev` aggregates
+that evidence per run, per role, and per task:
+
+- `dev diff <slug>` shows a `Usage:` line for the task (implementation and
+  review split).
+- `dev status <slug>` shows the same in single-task view.
+- `dev cost` totals spend across all projects, sorted by cost.
+
+Interactive sessions and runs captured by older pi versions record turns
+but no per-message usage. That is reported as `no usage data` — never as
+$0.00, because absence of evidence is not zero.
+
+While a worker is running, two live signals are derived from the same
+evidence:
+
+- **Stalled** — no writes to `events.jsonl` for 10 minutes (`dev status
+  --deep`, `dev watch`, and `dev wait` timeouts report it). A silent worker
+  is not always stuck (long tool runs produce no events); the flag means
+  "look", not "kill".
+- **Runaway** — 8 or more tool errors in the current run of a live worker.
+  Tool-error events carry no timestamps, so this is a cumulative count,
+  not a per-window rate.
+
+## Execution monitoring and recovery
+
+Headless workers are supervised by a detached process (spawned with the
+worker) that watches the run's event stream and enforces reliability rules
+independently of the model. The in-pane worker loads a Pi extension
+(`extensions/worker-monitor.ts`) that runs the same detection engine
+in-process, where it can intervene directly.
+
+What is monitored (all thresholds configurable in
+`~/.dev/config.json` under `execution`):
+
+- **Loops** — repeated identical tool calls (warn at 3, recover at 5),
+  repeated identical failing commands, repeated edits of the same file
+  without any verification between. Read-only inspection is never a loop.
+- **No progress** — turns without observable change (first-time file
+  reads, first-time successful commands, successful edits, test outcomes
+  count as progress; more text does not). A progress report is requested
+  at 5 turns (its answer is kept as a handoff); recovery triggers at 8.
+- **Language drift** — assistant prose substantially in an unexpected
+  language (default: anything non-Latin for `en`). Tool calls proposed by
+  a drifted response are blocked and one correction is requested;
+  persistent drift (2 messages) triggers recovery. Source code, terminal
+  output and legitimate multilingual content are never flagged — only
+  assistant prose is scanned, with code/URLs/paths stripped first.
+- **Repository conventions** — package.json scripts, the package manager
+  (lockfiles), Makefile targets and AGENTS.md are discovered at session
+  start. Direct runner invocations that bypass an established script
+  (`npx jest` when `npm test` exists) are noted once, then blocked when
+  repeated. Direct invocations are legal when the repo defines no
+  wrapping script.
+
+What the harness enforces OUTSIDE the agent (never model-dependent):
+
+- **Command deadlines** — every bash command the worker runs is executed
+  by a supervised executor in its own process group. The agent's timeout
+  is advisory (honored when shorter, capped when longer); the harness
+  deadline is authoritative. A stalled command tree is terminated
+  SIGTERM → SIGKILL with bounded cleanup; survivors are reported, never
+  hidden. A supervisor backstop kills stalled command subtrees the
+  extension cannot see (per-pid, never the agent process itself).
+- **Run limits** — optional max duration and estimated-cost budget per
+  run; exceeding either stops the worker and flags intervention.
+
+Recovery (bounded by `execution.recovery.maxAttempts`, default 1):
+
+When a run becomes unhealthy (persistent loop, persistent language drift,
+no-progress threshold, agent-side recovery markers), the supervisor
+stops the worker, verifies its process tree is gone, writes a
+checkpoint (`checkpoint.json` — observed evidence + live git state; a
+model-authored `handoff.md` when one was captured), and relaunches a
+FRESH pi conversation in the same session with a recovery prompt that
+instructs the agent to inspect the existing diff first and continue from
+current state. Worktrees and branches are never reset, cleaned or
+discarded. Recovery runs live inside the original run directory so the
+prepared sandbox stays valid.
+
+If a recovery run fails again, the ladder escalates to the fallback
+model (`execution.recovery.fallbackModel`, or per-task
+`dev spawn --fallback-model`); if the fallback also fails (or attempts
+are exhausted), the worker stops and the task is flagged
+INTERVENTION REQUIRED (`dev status` shows it; `dev watch` notifies).
+
+Every run records an execution summary (`execution.json` in the run
+dir): model, provider, turns, tool calls, command timeouts, recoveries,
+escalations, language anomalies, loop detections, convention
+deviations, token usage, estimated cost and final status.
+`dev status <slug>` shows the concise form. Estimated cost comes from
+provider-reported usage in the captured stream — it is an estimate, not
+billing data.
+
+```jsonc
+// ~/.dev/config.json — execution block (all optional, shown with defaults)
+{
+  "execution": {
+    "monitoring": { "enabled": true, "thresholds": { "identicalToolCallWarn": 3 } },
+    "recovery": { "enabled": true, "maxAttempts": 1, "fallbackModel": null },
+    "language": { "enabled": true, "expectedLanguage": "en" },
+    "process": { "commandTimeoutSeconds": 600, "terminationGraceSeconds": 5, "cleanupTimeoutSeconds": 10 },
+    "limits": { "maxDurationMinutes": null, "maxEstimatedCostUsd": null }
+  }
+}
+```
+
+`dev spawn --monitor=off` disables monitoring for one worker (outcomes
+are still recorded). Recovery metadata lives on the task record
+(`execution.recoveries` etc.) — `dev doctor` never mutates it.
+
+Worker completion triggers a terminal bell and a macOS notification from
+`dev watch`, `dev wait`, and the review supervisor (reviews only — watch
+and wait already cover implementation). Set `"notify": false` in
+`~/.dev/config.json` to disable both channels.
+
+## Retrying failed workers
+
+`dev retry <slug>` re-runs the implementation worker with the prompt
+recorded at spawn time, recomposed fresh: current commit conventions,
+current context dirs, current model defaults. When the previous run did
+not complete, the worker RESUMES the previous pi conversation — the agent
+remembers its partial work, which matches the worktree state it left
+behind. `--fresh` starts a clean conversation instead.
+
+Retry is for recovery: it refuses completed runs (use `dev spawn` for new
+work), merged tasks, active workers, and tasks whose review is running.
+Prompts are recorded since this feature; older runs are named in the error
+with the `dev spawn` command to re-issue.
+
+Headless `dev spawn` applies the same resume rule on its own: spawning onto
+a task whose last run failed resumes the conversation; spawning onto a
+task whose last run completed starts fresh.

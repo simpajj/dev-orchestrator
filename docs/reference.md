@@ -1,0 +1,340 @@
+# Reference
+
+Complete command and configuration reference. `dev --help` gives a one-screen overview; `dev help <command>` — or `dev <command> --help` — prints full options and behaviour for one command. This page mirrors that detailed level.
+
+## Commands
+
+### Create and delegate
+
+```text
+dev new <slug> [--base <ref>[,<repo>:<ref>…]] [--repos <path>[:<path>…]]
+            [--dry-run]
+    Create worktree(s), branch(es) named dev/<slug>, and a task.
+
+    --base <ref>[,<repo>:<ref>…]
+        Base ref to branch from. A bare ref applies to every repo; a
+        "name:ref" entry scopes a ref to the repo whose directory basename
+        matches "name".
+    --repos <path>[:<path>…]
+        Create a multi-repo task: one worktree per repo, primary repo first.
+        Works from anywhere (no cwd repo needed).
+    --dry-run
+        Print what would be created without creating anything; also reports
+        conflicts (missing base ref, taken worktree path).
+
+    Re-running for an already-registered task is idempotent — it reports the
+    existing task instead of failing. An existing dev/<slug> branch is
+    adopted rather than recreated.
+
+dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
+          [--profile <name>] [--base <ref>] [--model <id>] [--thinking <level>]
+          [--raw] [--context <path>] [--repos <path>[:<path>…]]
+          [--sandbox=off] [--review] [--backend auto|rex|tmux]
+          [--fallback-model <id>] [--fallback-thinking <level>] [--monitor=off]
+    Create the task if needed and start a headless worker. The run streams
+    into the session pane and is captured on disk. The default closing has
+    the agent commit and stop; a profile's closing: "pr" pushes and opens
+    draft pull requests instead — and whether a push is possible at all
+    depends on the gh tool grant. Workers never see credentials: pushes
+    authenticate orchestrator-side (per-use 1Password approval). The slug is
+    optional with --issue: the task id is then derived from the Linear
+    issue's branch name.
+
+    --prompt "..." / --prompt-file <path>
+        The task for the agent, inline or read from a file.
+    --issue <linear-id|url>
+        Resolve a Linear issue before the task exists: the task slug comes
+        from the issue's branch name, and the {{issue}}, {{title}},
+        {{slug}} and {{linearBranch}} placeholders in the prompt are
+        substituted. Unknown placeholders fail the spawn.
+    --profile <name>
+        Apply a workflow profile from ~/.dev/config.json: repos, prompt,
+        closing instruction, review opt-in, model, thinking. Explicit flags
+        win. See docs/workflows.md "Profiles".
+    --model <id> / --thinking <level>
+        off|minimal|low|medium|high|xhigh|max; overrides the profile's and
+        the config default.
+    --review
+        Opt into the implementation → review workflow: when the worker
+        completes, an agent review launches and dev wait covers both.
+    --base <ref>[,<repo>:<ref>…]
+        Branch from this ref instead of the repo's default merge target.
+    --repos <path>[:<path>…]
+        Multi-repo task: colon-separated repo paths, primary first (two or
+        more via this flag; a profile may also set a single repo).
+    --context <path>[:<path>…]
+        Read-only related work directories injected into the prompt;
+        replaces the task's context list.
+    --raw
+        Do not append the conventions document or the closing instruction.
+    --sandbox=off
+        Disable the OS sandbox (on by default; this is the only escape).
+    --backend auto|rex|tmux
+        Terminal backend for a NEW session (persisted on the task).
+    --fallback-model <id> / --fallback-thinking <level>
+        Model used when a worker needs a recovery relaunch with escalation
+        (second recovery failure). Overrides execution.recovery in config;
+        persisted on the task.
+    --monitor=off
+        Disable execution monitoring for this worker: no loop/language
+        detection, no automatic recovery, no command backstops. Outcomes
+        are still recorded. Monitoring is on by default (config:
+        execution.monitoring).
+
+    Runs are captured under ~/.dev/projects/<primary-repo-key>/workers/
+    <task-id>/<started-at>/ and classified on completion (completed, failed,
+    interrupted, unknown) — see docs/execution.md "Run capture". dev retry
+    re-runs a failed or interrupted run with its original prompt; a
+    completed run belongs to the task (dev spawn again for a new
+    assignment).
+
+    Every headless worker is supervised by a detached process that watches
+    the run's event stream: it detects loops, unexpected-language drift and
+    no-progress runs, enforces command and run deadlines, and — when a run
+    becomes unhealthy — recovers with a fresh session and a checkpoint
+    (bounded attempts, optional fallback model). See docs/execution.md
+    "Execution monitoring and recovery"; dev status <slug> shows the run
+    summary.
+
+dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
+    Re-run the last headless worker with its ORIGINAL prompt, recomposed
+    with current conventions/context/model. Resumes the previous pi
+    conversation when the last run did not complete; --fresh starts clean.
+    Refuses completed runs, merged tasks, active workers, and tasks whose
+    review is running.
+```
+
+### Sessions
+
+```text
+dev start <slug> [--model <id>] [--thinking <level>] [--review]
+            [--context <dir>[:<dir>…]] [--sandbox=off]
+            [--backend auto|rex|tmux] [--fresh]
+    Start an interactive Pi session in the task's session. Resumes the
+    previous pi conversation unless --fresh is given.
+
+    --model <id> / --thinking <level>
+        Override the defaults for this session. Defaults: config
+        defaultModel/defaultThinking.
+    --review
+        Opt into the implementation → review workflow: a second agent
+        reviews the work when the implementation finishes.
+    --context <dir>[:<dir>…]
+        Read-only directories injected into the agent; replaces the task's
+        context list (see dev edit).
+    --sandbox=off
+        Disable the OS sandbox (on by default).
+    --backend auto|rex|tmux
+        Terminal backend for a NEW session; decided at session creation and
+        persisted on the task (auto picks rex when its server runs, else
+        tmux).
+    --fresh
+        Start a new pi conversation instead of resuming the previous one.
+
+    A session from an earlier run keeps its identity: dev start reuses it
+    and resumes the previous pi conversation. dev detach ends the agent but
+    keeps the session; dev restart relaunches the agent inside the live
+    session.
+
+dev attach <slug> [--no-attach]
+    Focus the task. Rex: focus in the app. tmux: take over this terminal;
+    --no-attach focuses the pane without attaching.
+
+dev detach <slug>
+    End the agent but keep the session. A later dev start relaunches the
+    agent in the same session.
+
+dev stop <slug>
+    End the agent and destroy the session. The worktree, branch and task
+    record are kept — use dev clean to remove those.
+
+dev restart <slug> [--sandbox=off]
+    Relaunch the task's agent inside its EXISTING session — this applies
+    changes made with dev edit (context dirs). The pi conversation resumes,
+    so the agent keeps its memory. For a fresh conversation: dev retry
+    --fresh (headless) or dev stop + dev start (interactive).
+```
+
+### Observe and monitor
+
+```text
+dev status [slug] [--deep]
+    Show tasks; --deep also checks live state and flags stalled or
+    runaway workers; single-task view includes captured usage.
+
+dev logs <slug> [--lines <n>]
+    Show captured output from the agent pane (default 50 lines). Prefers
+    the live pane; falls back to the captured event stream — which also
+    works after the session or worktree is gone.
+
+dev diff <slug> [--stat]
+    Per repo: the task branch's commits, the committed diff against the
+    merge-base, and uncommitted changes — everything dev merge would bring
+    in. --stat shows a summary only. Includes captured token usage.
+
+dev wait <slug> [--timeout <s>] [--impl-only]
+    Wait for the worker, or for implementation and review. Blocks until
+    the worker exits; for --review tasks it waits for the implementation
+    AND the review; --impl-only stops after the implementation. On
+    timeout, reports how long the worker has been silent. Default
+    timeout: 1800 seconds.
+
+dev watch [slug]
+    Monitor task completion and session changes. Notifies on completion
+    (bell + macOS notification) and alerts on stalled/runaway workers.
+
+dev cost
+    Token/cost totals across all projects, from captured run evidence.
+
+dev list [pattern]
+    List tasks across projects; optional substring filter on the task id
+    (alias: dev ls).
+```
+
+### Review and merge
+
+```text
+dev review <slug> [--retry] [--force]
+    Show review status and findings (blocking/minor) from the last review
+    run. --retry relaunches a failed review; --force launches a review now,
+    bypassing implementation state.
+
+dev merge <slug> [--into <ref>] [--yes]
+    Merge locally. Confirmation is required unless --yes is used. Uses git
+    merge when the target is checked out in the main worktree; otherwise
+    attempts a fast-forward (git fetch . src:target) for stack-style
+    branches. Non-fast-forward merges into branches that are not checked
+    out are refused with instructions. Nothing is ever pushed. Every merge
+    is recorded in a tamper-evident audit log (dev audit).
+
+dev audit [--verify]
+    Verify the merge audit log. --verify exits non-zero when the log fails
+    verification (for scripting).
+```
+
+### Maintain
+
+```text
+dev edit <slug> [--add-context <dir>[:<dir>…]] [--rm-context <dir>…]
+          [--context <dir>[:<dir>…]]
+    Edit a task's read-only context directories. The bare form lists the
+    current context dirs. --add-context/--rm-context mutate the list;
+    --context replaces it entirely. Changes apply at the NEXT launch —
+    for a live session, run dev restart <slug> to apply them now.
+
+dev clean <slug> [--yes] [--force]
+    Remove the worktree, branch, and task. Refuses dirty worktrees unless
+    --force. Stops the task's session if one is running.
+
+dev doctor [slug] [--fix] [--kill-runners]
+    Diagnose lifecycle problems across all projects: missing worktrees,
+    dead sessions, orphaned state. --fix applies safe repairs only. Also
+    reports orphaned test-runner processes (jest/vitest left behind by
+    stopped or crashed agents); --kill-runners terminates those (opt-in —
+    never sessions).
+```
+
+### Global options
+
+```sh
+dev --repo ~/projects/core status
+```
+
+Use `--repo <path>` to target a project from anywhere.
+
+## Configuration
+
+Configuration lives in `~/.dev/`:
+
+| Path | Purpose |
+|---|---|
+| `config.json` | Models, thinking level, terminal backend, notifications, sandbox grants, workflow profiles, execution settings. |
+| `policy.json` | Merge approval requirements (`requireReview`, `forbidYes`). See [Security](security.md#merge-policy). |
+| `projects/<repo-key>/tasks.json` | Task state (source of truth). See [Architecture](architecture.md#task-state-and-persistence). |
+| `reviews/<task-id>/` | Automated review findings. |
+| `audit/` | Merge audit log and signing key. |
+
+### config.json
+
+```jsonc
+{
+  "defaultModel": "z-ai/glm-5.3-flash",
+  "defaultThinking": "max",
+  "notify": true,
+  "terminal": { "backend": "auto" },
+  "prompts": {
+    "commit": "...",
+    "pullRequest": "..."
+  },
+  "profiles": {
+    "bug-fix": {
+      "repos": ["~/projects/core", "~/projects/web-app"],
+      "promptFile": "~/.dev/profiles/bug-fix.md",
+      "closing": "pr",
+      "review": false,
+      "model": "z-ai/glm-5.3-flash",
+      "thinking": "max"
+    }
+  },
+  "sandbox": {
+    "allowedHosts": [],
+    "toolGrants": {
+      "gh": true,
+      "linear": true,
+      "onePasswordSigning": true,
+      "ghToken": "op://Dev/GitHub/orchestrator-pat",
+      "linearToken": "op://Dev/Linear/orchestrator-key"
+    }
+  },
+  "execution": {
+    "monitoring": { "enabled": true, "thresholds": { "identicalToolCallWarn": 3 } },
+    "recovery": { "enabled": true, "maxAttempts": 1, "fallbackModel": null },
+    "language": { "enabled": true, "expectedLanguage": "en" },
+    "process": { "commandTimeoutSeconds": 600, "terminationGraceSeconds": 5, "cleanupTimeoutSeconds": 10 },
+    "limits": { "maxDurationMinutes": null, "maxEstimatedCostUsd": null }
+  }
+}
+```
+
+- `defaultModel` / `defaultThinking` — defaults for agents (`thinking: off|minimal|low|medium|high|xhigh|max`).
+- `notify` — completion bell + macOS notification (default on). See [Execution](execution.md#execution-monitoring-and-recovery).
+- `terminal.backend` — `auto` (default), `rex`, or `tmux`.
+- `prompts.commit` / `prompts.pullRequest` — orchestrator-owned convention sections. See below.
+- `profiles` — named workflow presets. See [Workflows](workflows.md#profiles).
+- `sandbox.allowedHosts` — global allowlist for the network gateway. See [Security](security.md#network-sandbox).
+- `sandbox.toolGrants` — brokered capabilities for workers. See [Security](security.md#tool-grants).
+- `execution` — monitoring, recovery, language, process and limit settings. See [Execution](execution.md#execution-monitoring-and-recovery).
+
+### Commit and PR conventions
+
+Configure orchestrator-owned prompts in `~/.dev/config.json`:
+
+```json
+{
+  "prompts": {
+    "commit": "...",
+    "pullRequest": "..."
+  }
+}
+```
+
+Each configured key replaces its built-in section. Unset keys use the defaults in `lib/conventions.ts`:
+
+- Commit subjects are imperative, at most 50 characters, with no Conventional Commit prefix.
+- Bodies wrap at 72 characters and explain why rather than restating the diff.
+- Commits include `Refs: <task id>` and no tool or AI footers.
+- PR descriptions lead with why and use `## Why`, `## What`, `## Testing`, `## Risk`, and `## Notes`.
+- `## Testing` records what CI cannot show: significant test changes (new, changed, or deleted coverage and why) and manual verification outside the CI suites — never a tally of which suites ran, since CI already shows green/red.
+- `## Risk` is the audit trail for the risk assessment and the review decision: the verdict ("Human review required" or "No human review needed") first, then the substance — impact, affected state and systems, blast radius, reversibility, and uncertainty. The full rules live in the Risk assessment guidelines section of the conventions document, which is always appended — config overrides replace the commit/PR style sections only, never the risk assessment. Trading (trade orders, rebalancing, any change to portfolio state), authentication/authorization (including any change to access rights on a resource), and data migrations always require human review; schema-only changes are not data migrations but are still assessed.
+
+Repository `AGENTS.md` instructions take precedence when they specify a different format.
+
+## Shell completion
+
+Add this to `~/.zshrc` after `compinit`:
+
+```sh
+source ~/dev-orchestrator/completions/dev.zsh
+```
+
+Commands, flags, and task slugs (with status) complete on Tab. Slugs come from `dev __slugs`, a fast listing across projects sorted by most recent. Corrupt state files are skipped.

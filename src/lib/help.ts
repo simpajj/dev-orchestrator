@@ -1,11 +1,11 @@
 /**
- * CLI help — three levels (see README "Help"):
+ * CLI help — three levels (see docs/reference.md):
  *
  * 1. OVERVIEW_HELP  — naked `dev`, `dev --help`, `dev help`: mental model,
  *    quick start, categorised command index, global options, configuration.
  * 2. COMMAND_HELP   — `dev help <command>` and `dev <command> --help`:
  *    full syntax, every flag, behavioural details.
- * 3. README         — concepts, workflows, profiles, sandboxing, architecture.
+ * 3. docs/          — concepts, workflows, profiles, sandboxing, architecture.
  *
  * The overview index is RENDERED from COMMAND_SECTIONS so command names and
  * summaries cannot drift from the detailed help. Internal commands
@@ -167,7 +167,7 @@ Common options:
   --profile <name>
       Apply a workflow profile from ~/.dev/config.json: repos, prompt,
       closing instruction, review opt-in, model, thinking. Explicit flags
-      win. See README "Profiles".
+      win. See docs/workflows.md "Profiles".
   --model <id>
       Agent model; overrides the profile's and the config default.
   --thinking <level>
@@ -204,7 +204,7 @@ Advanced options:
 
 Runs are captured under ~/.dev/projects/<primary-repo-key>/workers/
 <task-id>/<started-at>/ and classified on completion (completed, failed,
-interrupted, unknown) — see README "Run capture". dev retry re-runs a
+interrupted, unknown) — see docs/execution.md "Run capture". dev retry re-runs a
 failed or interrupted run with its original prompt; a completed run
 belongs to the task (dev spawn again for a new assignment).
 
@@ -212,7 +212,7 @@ Every headless worker is supervised by a detached process that watches
 the run's event stream: it detects loops, unexpected-language drift and
 no-progress runs, enforces command and run deadlines, and — when a run
 becomes unhealthy — recovers with a fresh session and a checkpoint
-(bounded attempts, optional fallback model). See README "Execution
+(bounded attempts, optional fallback model). See docs/execution.md "Execution
 monitoring and recovery"; dev status <slug> shows the run summary.`,
 
   restart: `dev restart — relaunch the agent in the live session, resuming its conversation
@@ -444,9 +444,9 @@ State and configuration
                                            grants, workflow profiles
 
 Details per command:  dev help <command>    (dev help lists all commands)
-Further reading:      README.md and docs/quickstart.md in the
-                      dev-orchestrator repository — concepts, typical
-                      workflows, profiles, sandboxing, backends.
+Further reading:      README.md and docs/ in the dev-orchestrator
+                      repository — quickstart, workflows, security,
+                      execution, architecture, reference.
 `;
 }
 

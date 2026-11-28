@@ -1,6 +1,12 @@
 # Quickstart
 
-Get from clone to a first merged task. For the full model (sandbox, tool grants, review workflow), see the [README](../README.md).
+Get from clone to a first merged task. For the full model, see the [documentation index](../README.md) and these pages:
+
+- [Workflows](workflows.md) — profiles, Linear integration, reviews, parallel workers
+- [Security](security.md) — sandbox, gateway, credential brokers, audit
+- [Execution](execution.md) — monitoring, recovery, retries, cost tracking
+- [Architecture](architecture.md) — task state, backends, lifecycle
+- [Reference](reference.md) — complete command and configuration reference
 
 ## 1. Prerequisites
 
@@ -101,7 +107,7 @@ Notes:
   ```
 
   `requireReview` blocks merges without a completed automated review; `forbidYes` forces interactive confirmation on every merge.
-- Optional defaults — `defaultModel`, `defaultThinking`, `notify`, `prompts.commit`/`prompts.pullRequest`, `terminal.backend` (see README: Configuration and persistence).
+- Optional defaults — `defaultModel`, `defaultThinking`, `notify`, `prompts.commit`/`prompts.pullRequest`, `terminal.backend` (see [Reference](reference.md#configuration)).
 
 ## 4. Verify with a smoke test
 
@@ -137,3 +143,11 @@ If anything looks off, `dev doctor` reports lifecycle and backend problems (`--f
 - **GitHub remotes**: HTTPS remotes are redirected to SSH inside the sandbox; pushes are authenticated via the 1Password agent with per-use approval. Host keys are pinned from your `known_hosts`.
 - **Credentials stay out of workers**: workers see dummy tokens and port numbers only. The real PAT/key is attached server-side and never enters worker memory, env, or disk.
 - **Costs**: every headless run captures token/cost evidence. `dev cost` totals spend across projects.
+
+## Where to go next
+
+- Delegate a task: [`dev spawn`](workflows.md#headless-workers)
+- Turn Linear issues into PRs: [Linear integration](workflows.md#linear-integration)
+- Run agents in parallel: [Parallel workers](workflows.md#parallel-workers)
+- Automated review: [Review workflow](workflows.md#review-workflow)
+- Monitor and recover: [Execution](execution.md)

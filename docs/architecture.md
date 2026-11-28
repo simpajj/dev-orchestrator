@@ -1,0 +1,120 @@
+# Architecture
+
+How `dev` is built: the components, where task state lives, the terminal backends, and the lifecycle machinery that keeps everything recoverable.
+
+## Components
+
+```text
+dev CLI (zero runtime dependencies)
+ ├── Git worktrees       → task isolation
+ ├── Terminal backend    → Rex or tmux (src/lib/backends/)
+ └── Pi                  → agent runtime (src/lib/pi.ts + worker extension)
+      └── OpenRouter     → z-ai/glm-5.3-flash, thinking=max by default
+```
+
+- **Terminal backends:** All terminal operations use the interface in `src/lib/backends/types.ts`. Rex and tmux are adapters. The backend is selected at task creation (`--backend` or `terminal.backend` in config). `auto` selects Rex when its server is running, otherwise tmux. The choice is stored on the task and reused by later commands.
+- **Agent runtime:** Pi is isolated in `src/lib/pi.ts`, making it replaceable.
+- **Task state:** `~/.dev/projects/<repo-key>/tasks.json` is the source of truth. Terminal sessions are not.
+- **Runtime:** Node.js 26+ runs TypeScript directly. There is no build step or runtime dependency.
+- **Credentials:** Workers do not hold credentials. Network access and pushes go through orchestrator-side services. Merges require human approval. See [Security](security.md).
+
+## Task state and persistence
+
+Task state lives in `~/.dev/projects/<repo-key>/tasks.json` (schema v5). `<repo-key>` is `<repo-name>-<hash8>`, based on the repo root. Delete a project's state directory to remove its task history.
+
+### State-file safety
+
+State updates use a lock and atomic writes:
+
+- Every read-modify-write uses `tasks.json.lock`, created with exclusive file creation. State is re-read while holding the lock, which is released in `finally`.
+- Lock acquisition times out after five seconds and reports the lock path. Locks held by dead processes or older than 30 seconds are removed automatically.
+- Corrupt state files produce an error with the path and a recovery command. They are never treated as empty or overwritten.
+- Schema migrations run eagerly and create timestamped `.vN-*.bak` backups. Unsupported future versions cause an error.
+- Writes use a temporary file, `fsync`, and atomic rename. On failure, the previous file remains intact and temporary files and locks are cleaned up.
+
+## Event-driven lifecycle
+
+`dev wait` and `dev watch` use backend process-wait support and workspace events.
+
+- **Process wait:** One wait per running worker blocks until its child process exits. It is safe to attach late, so completion cannot be missed. Rex uses `rex wait`; tmux polls `pane_dead` on dead-but-persisted panes (`remain-on-exit`). `dev wait` classifies outcomes from the worker's Pi event log; the backend exit code is secondary evidence.
+- **Workspace events:** `rex events --json` reports session creation and destruction, not child-process exits. It does not determine worker completion. tmux has no event stream; when no running task uses Rex, `dev watch` polls state every two seconds.
+
+`dev watch` combines these signals and reports completion and session changes while filtering unrelated events. Rex reconnects use a 1–10 second backoff; failed waiters restart after five seconds.
+
+State updates are idempotent. Event processing is rate-limited to one reseed every five seconds because Rex emits frequent events.
+
+The watcher runs in the foreground; there is no daemon. `dev status` and `dev wait` work without it.
+
+## Lifecycle recovery
+
+Before creating backend resources, `dev` records the task as `starting` and saves each resource ID as it is created. This allows recovery after a crash during startup.
+
+`dev doctor` compares task state (schema v5) with backend sessions and worker event history. It checks each task against its configured backend: Rex tasks require the Rex server; tmux tasks require tmux on `PATH`.
+
+It reports:
+
+- Tasks marked running or starting whose session is gone. `--fix` resets them to `stopped` and records worker outcomes where available.
+- Workers whose event logs show completion or failure while the task still says running. `--fix` updates the task.
+- Tasks stuck in `starting` without a session. `--fix` resets them to `new` so they can be retried.
+- Missing or incomplete worker logs. Report only; there is no outcome evidence to repair.
+- Orphan `dev-*` sessions on either backend. Report only; inspection and kill commands are printed, but sessions are never killed automatically.
+- Corrupt state files. Report only, with recovery instructions.
+
+Backend unavailability is reported separately and is not treated as evidence that sessions are missing. Failed process inspection is treated as unknown, not stopped.
+
+`--fix` never changes worktrees or branches, never mutates merged tasks, and does not repair ambiguous cases.
+
+## Known limitations
+
+- Rex is preview software. Its adapter is in `src/lib/backends/rex.ts`; tmux uses `src/lib/backends/tmux.ts` and the same interface. Pure tmux command builders are unit-tested.
+- `dev logs` captures the pane with `rex capture` or `tmux capture-pane`. Output can be lossy for full-screen TUIs and is limited by the backend's scrollback buffer.
+- Selecting a session in the Rex app requires Remote Control in Settings. `rex focus` works without it. With tmux, `dev attach` focuses the pane inside tmux; use `tmux attach -t dev-<slug>` to attach a terminal.
+- Worktrees do not include untracked files such as `.env` or `node_modules`. Install dependencies in each worktree before building or testing. Developers can copy `.env` files into worktrees to start services, but the sandbox prevents agents from reading them. Agents test against services started by developers, not the environment values.
+- Available OpenRouter models depend on the API key's access.
+
+## Testing
+
+The lifecycle is tested manually in a scratch repo:
+
+```sh
+mkdir -p /tmp/dev-test && cd /tmp/dev-test
+git init -q -b main && git commit -q --allow-empty -m init
+
+dev new smoke --dry-run
+dev new smoke && dev list
+dev start smoke
+dev status smoke --deep
+dev logs smoke --lines 10
+
+# In the agent pane, ask Pi to create a file.
+dev diff smoke --stat
+dev merge smoke --yes
+dev stop smoke && dev clean smoke --yes
+git log --oneline
+```
+
+Test detach/relaunch and stack merges:
+
+```sh
+dev start smoke && dev detach smoke && dev start smoke
+
+git branch parent main
+dev new t2 --base parent
+# After committing in t2's worktree:
+dev merge t2 --into parent --yes
+```
+
+Cleanup:
+
+```sh
+dev stop <slug>
+dev clean <slug> --yes
+rm -rf /tmp/dev-test /tmp/dev-test.worktrees
+rm -rf ~/.dev/projects/dev-test-*
+```
+
+Run the typecheck:
+
+```sh
+npm run typecheck
+```

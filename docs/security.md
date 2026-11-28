@@ -1,0 +1,92 @@
+# Security
+
+How `dev` lets agents do useful work without handing them unrestricted access to your environment: sandboxing, the network gateway, credential brokers, and the audit trail.
+
+## The model
+
+Workers never hold credentials. Secrets are resolved by the orchestrator and passed to server-side services over a one-time stdin handshake; workers see only dummy tokens, port numbers, and certificate paths. Network access and pushes go through orchestrator-side services. Merges require human approval and stay local: `dev merge` never pushes.
+
+Workers can push when the `gh` tool grant is enabled and the token allows writes — or when you prompt an interactive agent to. What a worker can never do is read the token. Pushes use SSH through the audited sandbox gateway and require per-use 1Password approval.
+
+## Merge policy
+
+The default policy is permissive. Configure stricter merge rules in `~/.dev/policy.json`:
+
+```json
+{
+  "requireReview": true,
+  "forbidYes": true
+}
+```
+
+- `requireReview` blocks merges without a completed review workflow.
+- `forbidYes` blocks `dev merge --yes` and requires interactive confirmation.
+
+## Merge audit
+
+Each successful `dev merge` appends a signed, hash-chained entry to `~/.dev/audit/merges.jsonl`. Run `dev audit --verify` to verify the log.
+
+The signing key is stored at `~/.dev/audit/key`. This protects against casual tampering, not an attacker with full access to the user account.
+
+## Network sandbox
+
+Workers run under macOS Seatbelt by default. Use `--sandbox=off` to disable it.
+
+All network traffic goes through a task-scoped localhost proxy. Unknown destinations trigger a macOS approval dialog:
+
+- **Allow for this run** — allow in memory for the current run.
+- **Always (this task)** — save the decision in task state.
+- **Always (all tasks)** — add the host to `sandbox.allowedHosts` in `config.json`.
+- **Deny** — block the connection.
+
+The gateway displays the dialog outside the worker sandbox. If there is no response within 60 seconds, the connection is denied. A denied host is not prompted for again during that run.
+
+Decisions are recorded in `net-log.jsonl`, including cases where no approval UI is available during manual gateway runs.
+
+For HTTPS CONNECT, the dialog sees only the host and port. The request path stays inside the encrypted tunnel.
+
+## Keychain isolation
+
+The Seatbelt profile blocks reads of keychain databases and access to the `securityd` XPC service. File-read restrictions alone are insufficient because keychain access can use Mach RPC.
+
+Credential helpers such as `osxkeychain` therefore cannot read or store secrets from the worker. Allowing a host such as `github.com` does not expose credentials in the login keychain. TLS through the gateway is unaffected.
+
+## Tool grants
+
+Tool grants are configured in `~/.dev/config.json` and are enabled by default. Workers receive capability pointers, not credentials; secrets stay in orchestrator-side services.
+
+```json
+{
+  "sandbox": {
+    "toolGrants": {
+      "gh": true,
+      "linear": true,
+      "onePasswordSigning": true,
+      "ghToken": "op://Dev/GitHub/orchestrator-pat",
+      "linearToken": "op://Dev/Linear/orchestrator-key"
+    }
+  }
+}
+```
+
+- **`gh`** — The task gateway terminates TLS for `api.github.com` and `uploads.github.com` using a per-run CA with a two-day expiry, then adds the real `Authorization` header server-side. Workers receive a dummy `GH_TOKEN`; the PAT never enters worker memory. The public CA certificate is stored in the run directory and trusted through `SSL_CERT_FILE`. The leaf key is passed to the gateway over a one-time stdin handshake, never to disk or the environment.
+
+  Each run gets a private `GH_CONFIG_DIR` because the host `~/.config/gh` is inaccessible inside the sandbox. GitHub HTTPS remotes are redirected to SSH, and a per-run SSH config routes connections through the gateway's CONNECT proxy. Connections are logged. Host keys are pinned from the host's `known_hosts`; unpinnable hosts are rejected.
+
+  SSH authentication uses the 1Password agent socket through `IdentityAgent`, with per-use approval. No `~/.ssh` files or `SSH_AUTH_SOCK` are exposed.
+
+  The token comes from `DEV_GH_TOKEN` or `ghToken` (an op-read reference or literal; references are preferred). There is no fallback to `gh auth token`, which would expose the user's full CLI token to a compromised worker. Without a token, `gh` runs unauthenticated. SSH pushes can still work when the grant and agent socket are available.
+
+- **`linear`** — `LINEAR_GRAPHQL_ENDPOINT` points the CLI to a localhost credential broker. The broker forwards requests to `api.linear.app` with the real key; the worker receives a dummy `LINEAR_API_KEY`. A per-run `XDG_CONFIG_HOME` avoids startup failures caused by the inaccessible host `credentials.toml`. Forwarded calls are logged in `net-log.jsonl`. The key comes from `DEV_LINEAR_API_KEY` or `linearToken`.
+
+- **`onePasswordSigning`** — Allows access only to the 1Password agent socket, enabling `op-ssh-sign` commit signing without exposing the private key. Signing and SSH authentication follow the user's 1Password approval settings.
+
+A compromised worker can still make GitHub or Linear calls through the gateway or broker. That access is required by the granted tools. It cannot extract credentials for offline use or use them outside the sandbox. Access can be revoked at the gateway or broker.
+
+Secrets are resolved by the orchestrator and passed to those services over a one-time stdin handshake. Workers see only dummy tokens, port numbers, and certificate paths.
+
+Review workers receive no grants, brokers, MITM gateway, or dummy tokens. The sandbox also blocks reads of Linear's plaintext credentials at `~/.config/linear/credentials.toml`.
+
+## Log redaction
+
+Worker event logs (`events.jsonl`) and gateway audit logs (`net-log.jsonl`) redact common secret patterns, including API keys, tokens, passwords, and private keys. Redaction limits exposure; it does not replace the network gateway.

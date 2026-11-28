@@ -104,12 +104,12 @@ export interface Config {
   /**
    * Named workflow profiles for `dev spawn --profile <name>`: presets for
    * repos, prompt template, closing instruction, review opt-in and model.
-   * Explicit CLI flags override profile values. See README "Profiles".
+   * Explicit CLI flags override profile values. See docs/workflows.md "Profiles".
    */
   profiles?: Record<string, ProfileConfig>;
   /**
    * Execution reliability: monitoring, recovery, language checks, process
-   * supervision and limits. See README "Execution monitoring and recovery".
+   * supervision and limits. See docs/execution.md "Execution monitoring and recovery".
    */
   execution?: ExecutionConfig;
 }
