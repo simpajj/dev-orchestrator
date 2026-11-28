@@ -80,6 +80,8 @@ _dev() {
             '--sandbox[sandboxing]:mode:(off)' \
             '--review[enable implementation → review workflow]' \
             '--raw[do not append commit instructions]' \
+            '--profile[workflow profile from ~/.dev/config.json]:profile:' \
+            '--issue[Linear issue id — derives the task slug]:issue:' \
             '1:task id:_dev_slugs'
           ;;
         new)

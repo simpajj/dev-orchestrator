@@ -58,6 +58,8 @@ export const VALUE_FLAGS = new Set([
   "linear-port-file",
   "sandbox",
   "backend",
+  "profile",
+  "issue",
   "add-context",
   "rm-context",
 ]);

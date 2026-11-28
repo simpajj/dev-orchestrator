@@ -26,73 +26,7 @@ import { cmdSupervisor } from "./commands/_supervisor.ts";
 import { cmdGateway } from "./commands/_gateway.ts";
 import { parseArgs, str, bool } from "./lib/args.ts";
 import { expandTilde } from "./lib/git.ts";
-
-const HELP = `dev — composable developer orchestration (worktrees + Rex/tmux + Pi)
-
-Usage:
-
-Create:
-  dev new <slug> [--base <ref>[,<repo>:<ref>…]] [--dry-run] [--repos a:b]
-                                              Create isolated worktrees + task; adopts existing dev/<slug>
-                                              branches (multi-repo: one per repo; --base <repo>:<ref> scopes
-                                              a ref to one repo)
-  dev spawn <slug> --prompt "..." | --prompt-file <path>
-                 [--base <ref>[,<repo>:<ref>…]] [--model <id>] [--thinking <level>] [--raw]
-                 [--context <path>] [--repos a:b] [--sandbox=off] [--backend auto|rex|tmux]
-                 (a:b = multi-repo task; sandbox default-on, escape: --sandbox=off)
-                                              Create (if needed) + fire-and-forget headless worker (JSON mode)
-
-Session:
-  dev start <slug> [--model <id>] [--thinking <level>] [--review] [--sandbox=off]
-                 [--backend auto|rex|tmux] [--context <dir>[:<dir>…]] [--fresh]
-                                              Launch session + interactive Pi agent
-                                              (resumes the previous pi conversation when
-                                              one exists; --fresh starts a new chat)
-  dev restart <slug> [--sandbox=off]          Relaunch the agent in the live session, RESUMING the
-                                              pi conversation (applies dev edit changes)
-  dev edit <slug> [--add-context <dir>[:<dir>…]] [--rm-context <dir>…]
-                 [--context <dir>[:<dir>…]]   Edit task inputs (read-only context dirs); bare form
-                                              lists them. Applies at next launch — for a live
-                                              session: dev restart <slug>
-  dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
-                                              Re-run the last headless worker with its ORIGINAL prompt
-                                              (current conventions/context; resumes the previous pi
-                                              conversation — --fresh starts clean). For failed/interrupted
-                                              runs; completed runs belong to dev spawn.
-  dev attach <slug> [--no-attach]             Focus the task (Rex app) or attach this terminal (tmux)
-  dev detach <slug>                           End agent, keep the session
-  dev stop <slug>                             End agent + destroy session (worktree kept)
-
-Observe:
-  dev status [slug] [--deep]                  Show tasks; --deep probes live agent state
-  dev logs <slug> [--lines <n>]               Tail the agent pane output
-  dev diff <slug> [--stat]                    Review commits + working-tree changes
-  dev wait <slug> [--timeout <seconds>] [--impl-only]
-                                              Block until the worker exits (covers the whole
-                                              --review workflow unless --impl-only)
-  dev watch [slug]                            Live monitor (events + completion waiters; alerts on stalled
-                                              or runaway workers; bell + desktop notification on completion)
-  dev cost                                    Token/cost totals across all projects, from captured runs
-  dev list [pattern]                          All tasks, all projects (substring filter)
-
-Review & merge:
-  dev review <slug> [--retry] [--force]       Show review status + findings; --retry relaunches a
-                                              failed review; --force launches review now,
-                                              bypassing implementation state
-  dev merge <slug> [--into <ref>] [--yes]     Local merge; nothing is ever pushed
-  dev audit [--verify]                        Verify the tamper-evident merge audit log
-
-Maintain:
-  dev clean <slug> [--yes] [--force]          Remove worktree + branch + task
-  dev doctor [slug] [--fix]                   Diagnose lifecycle problems across all projects;
-                                              --fix applies safe repairs only
-
-Global state lives in ~/.dev/projects/<repo-key>/tasks.json.
-Global flag: --repo <path> targets a project directory from anywhere.
-Configuration: ~/.dev/config.json (defaultModel, defaultThinking,
-terminal.backend — auto|rex|tmux; decided at dev start/spawn and persisted
-per task; notify — bell + desktop notification on completion, default on).
-`;
+import { OVERVIEW_HELP, commandHelp, knownCommands } from "./lib/help.ts";
 
 async function main(): Promise<void> {
   // Parse the whole argv uniformly so global flags may appear anywhere,
@@ -100,6 +34,12 @@ async function main(): Promise<void> {
   const { positional: allPositional, flags } = parseArgs(process.argv.slice(2));
   const command = allPositional.shift();
   const positional = allPositional;
+
+  /** Missing required argument: show that command's help (when known) and exit. */
+  function usageExit(cmd: string): never {
+    console.error(commandHelp(cmd) ?? OVERVIEW_HELP);
+    process.exit(1);
+  }
 
   // Global --repo <path>: operate on a specific project directory instead of
   // the current working directory. All commands resolve the repo from cwd,
@@ -117,20 +57,44 @@ async function main(): Promise<void> {
     process.chdir(resolved);
   }
 
+  // Per-command help. Three entry points: `dev help <command>`, bare
+  // `dev help` (the overview), and `dev <command> --help` / `-h`.
+  if (command === "help") {
+    const topic = positional[0];
+    if (!topic) {
+      console.log(OVERVIEW_HELP);
+      return;
+    }
+    const detail = commandHelp(topic);
+    if (detail) {
+      console.log(detail);
+      return;
+    }
+    console.error(
+      `dev help: no help for "${topic}" — known commands:\n  ${knownCommands().join(", ")}\n`,
+    );
+    process.exit(1);
+  }
+  if (command && (flags.get("help") === true || positional[0] === "-h")) {
+    const detail = commandHelp(command);
+    if (detail) {
+      // `dev <command> --help` prints that command's help, exit 0.
+      console.log(detail);
+      return;
+    }
+  }
+
   switch (command) {
     case undefined:
     case "help":
     case "--help":
     case "-h": {
-      console.log(HELP);
+      console.log(OVERVIEW_HELP);
       return;
     }
     case "new": {
       const slug = positional[0];
-      if (!slug) {
-        console.error(HELP);
-        process.exit(1);
-      }
+      if (!slug) usageExit("new");
       const opts: NewOptions = {
         slug,
         base: str(flags, "base"),
@@ -142,10 +106,7 @@ async function main(): Promise<void> {
     }
     case "start": {
       const slug = positional[0];
-      if (!slug) {
-        console.error(HELP);
-        process.exit(1);
-      }
+      if (!slug) usageExit("start");
       const opts: StartOptions = {
         slug,
         model: str(flags, "model"),
@@ -161,10 +122,7 @@ async function main(): Promise<void> {
     }
     case "edit": {
       const slug = positional[0];
-      if (!slug) {
-        console.error(HELP);
-        process.exit(1);
-      }
+      if (!slug) usageExit("edit");
       const opts: EditOptions = {
         slug,
         addContext: str(flags, "add-context"),
@@ -176,19 +134,13 @@ async function main(): Promise<void> {
     }
     case "restart": {
       const slug = positional[0];
-      if (!slug) {
-        console.error(HELP);
-        process.exit(1);
-      }
+      if (!slug) usageExit("restart");
       await cmdRestart({ slug, sandbox: str(flags, "sandbox") } satisfies RestartOptions);
       return;
     }
     case "retry": {
       const slug = positional[0];
-      if (!slug) {
-        console.error(HELP);
-        process.exit(1);
-      }
+      if (!slug) usageExit("retry");
       const opts: RetryOptions = {
         slug,
         fresh: bool(flags, "fresh"),
@@ -220,10 +172,7 @@ async function main(): Promise<void> {
     }
     case "logs": {
       const slug = positional[0];
-      if (!slug) {
-        console.error(HELP);
-        process.exit(1);
-      }
+      if (!slug) usageExit("logs");
       const lines = str(flags, "lines");
       const opts: LogsOptions = {
         slug,
@@ -237,10 +186,7 @@ async function main(): Promise<void> {
     case "stop":
     case "detach": {
       const slug = positional[0];
-      if (!slug) {
-        console.error(HELP);
-        process.exit(1);
-      }
+      if (!slug) usageExit(command === "stop" ? "stop" : "detach");
       if (command === "attach") await cmdAttach({ slug, noAttach: bool(flags, "no-attach") });
       else if (command === "stop") await cmdStop({ slug } satisfies StopOptions);
       else await cmdDetach({ slug } satisfies DetachOptions);
@@ -248,8 +194,9 @@ async function main(): Promise<void> {
     }
     case "spawn": {
       const slug = positional[0];
-      if (!slug) {
-        console.error(HELP);
+      const issue = str(flags, "issue");
+      if (!slug && !issue) {
+        console.error("dev spawn: provide a task slug, or --issue <linear-id> to derive one");
         process.exit(1);
       }
       const opts: SpawnOptions = {
@@ -265,16 +212,15 @@ async function main(): Promise<void> {
         review: bool(flags, "review"),
         sandbox: str(flags, "sandbox"),
         backend: str(flags, "backend"),
+        profile: str(flags, "profile"),
+        issue,
       };
       await cmdSpawn(opts);
       return;
     }
     case "wait": {
       const slug = positional[0];
-      if (!slug) {
-        console.error(HELP);
-        process.exit(1);
-      }
+      if (!slug) usageExit("wait");
       const t = str(flags, "timeout");
       const timeoutSeconds = t !== undefined ? Number.parseInt(t, 10) : 1800;
       if (!Number.isFinite(timeoutSeconds) || timeoutSeconds < 1) process.exit(1);
@@ -328,10 +274,7 @@ async function main(): Promise<void> {
     }
     case "review": {
       const slug = positional[0];
-      if (!slug) {
-        console.error(HELP);
-        process.exit(1);
-      }
+      if (!slug) usageExit("review");
       await cmdReview({ slug, retry: bool(flags, "retry"), force: bool(flags, "force") } satisfies ReviewOptions);
       return;
     }
@@ -342,20 +285,14 @@ async function main(): Promise<void> {
     }
     case "diff": {
       const slug = positional[0];
-      if (!slug) {
-        console.error(HELP);
-        process.exit(1);
-      }
+      if (!slug) usageExit("diff");
       const opts: DiffOptions = { slug, statOnly: bool(flags, "stat") };
       await cmdDiff(opts);
       return;
     }
     case "merge": {
       const slug = positional[0];
-      if (!slug) {
-        console.error(HELP);
-        process.exit(1);
-      }
+      if (!slug) usageExit("merge");
       const opts: MergeOptions = {
         slug,
         into: str(flags, "into"),
@@ -372,10 +309,7 @@ async function main(): Promise<void> {
     }
     case "clean": {
       const slug = positional[0];
-      if (!slug) {
-        console.error(HELP);
-        process.exit(1);
-      }
+      if (!slug) usageExit("clean");
       const opts: CleanOptions = {
         slug,
         yes: bool(flags, "yes"),
@@ -385,7 +319,8 @@ async function main(): Promise<void> {
       return;
     }
     default:
-      console.error(HELP);
+      console.error(`dev: unknown command "${command}"\n`);
+      console.error(OVERVIEW_HELP);
       process.exit(1);
   }
 }

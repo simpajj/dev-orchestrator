@@ -56,6 +56,35 @@ export interface Config {
     /** Pull-request-description conventions. */
     pullRequest?: string;
   };
+  /**
+   * Named workflow profiles for `dev spawn --profile <name>`: presets for
+   * repos, prompt template, closing instruction, review opt-in and model.
+   * Explicit CLI flags override profile values. See README "Profiles".
+   */
+  profiles?: Record<string, ProfileConfig>;
+}
+
+/** One named workflow profile (see Config.profiles). */
+export interface ProfileConfig {
+  /** Repo paths, primary first (multi-repo tasks, like --repos a:b). */
+  repos?: string[];
+  /** Inline prompt template. Mutually exclusive with promptFile. */
+  prompt?: string;
+  /** Path to a prompt template file. Mutually exclusive with prompt. */
+  promptFile?: string;
+  /**
+   * Closing instruction appended after the conventions document:
+   * "commit" (default) commits and stops — the built-in behavior;
+   * "pr" commits, pushes, and opens a DRAFT pull request; "none" omits
+   * any closing instruction (profiles whose prompt handles closure itself).
+   */
+  closing?: "commit" | "pr" | "none";
+  /** Opt into the implementation → review workflow (like --review). */
+  review?: boolean;
+  /** Default model override for tasks spawned with this profile. */
+  model?: string;
+  /** Default thinking-level override for tasks spawned with this profile. */
+  thinking?: string;
 }
 
 const DEFAULTS: Config = {

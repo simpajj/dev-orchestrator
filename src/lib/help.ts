@@ -1,0 +1,432 @@
+/**
+ * CLI help — three levels (see README "Help"):
+ *
+ * 1. OVERVIEW_HELP  — naked `dev`, `dev --help`, `dev help`: mental model,
+ *    quick start, categorised command index, global options, configuration.
+ * 2. COMMAND_HELP   — `dev help <command>` and `dev <command> --help`:
+ *    full syntax, every flag, behavioural details.
+ * 3. README         — concepts, workflows, profiles, sandboxing, architecture.
+ *
+ * The overview index is RENDERED from COMMAND_SECTIONS so command names and
+ * summaries cannot drift from the detailed help. Internal commands
+ * (__slugs, _gateway, _workflow-supervisor) are deliberately absent.
+ */
+
+/** One command in the overview index. */
+export interface HelpCommand {
+  name: string;
+  /** Usage arguments after the name, e.g. "<slug>". */
+  args?: string;
+  /** One-line plain-language summary shown in the overview index. */
+  summary: string;
+}
+
+export interface HelpSection {
+  title: string;
+  commands: HelpCommand[];
+}
+
+const SECTIONS: HelpSection[] = [
+  {
+    title: "Create tasks",
+    commands: [
+      { name: "new", args: "<slug>", summary: "create a task with its own worktree and branch" },
+    ],
+  },
+  {
+    title: "Run agents",
+    commands: [
+      { name: "start", args: "<slug>", summary: "start an interactive agent, resuming its conversation" },
+      { name: "spawn", args: "[slug]", summary: "launch a background agent, no interactive session" },
+      { name: "restart", args: "<slug>", summary: "relaunch the agent in the live session" },
+      { name: "retry", args: "<slug>", summary: "re-run the last failed or interrupted headless worker" },
+      { name: "attach", args: "<slug>", summary: "focus the task's session (Rex app or terminal)" },
+      { name: "detach", args: "<slug>", summary: "end the agent but keep the session" },
+      { name: "stop", args: "<slug>", summary: "end the agent and destroy the session; worktree kept" },
+    ],
+  },
+  {
+    title: "Monitor & inspect",
+    commands: [
+      { name: "status", args: "[slug]", summary: "show tasks; --deep probes live agent state" },
+      { name: "logs", args: "<slug>", summary: "show captured agent output" },
+      { name: "diff", args: "<slug>", summary: "show commits and uncommitted changes" },
+      { name: "wait", args: "<slug>", summary: "wait for the agent to finish" },
+      { name: "watch", args: "[slug]", summary: "live monitor with completion notifications" },
+      { name: "cost", summary: "token and cost totals across all projects" },
+      { name: "list", args: "[pattern]", summary: "list all tasks across all projects (alias: ls)" },
+    ],
+  },
+  {
+    title: "Review & merge",
+    commands: [
+      { name: "review", args: "<slug>", summary: "show review status and findings" },
+      { name: "merge", args: "<slug>", summary: "merge the task locally; nothing is ever pushed" },
+      { name: "audit", summary: "verify the integrity of the merge audit log" },
+    ],
+  },
+  {
+    title: "Manage tasks",
+    commands: [
+      { name: "edit", args: "<slug>", summary: "edit a task's inputs (read-only context dirs)" },
+      { name: "clean", args: "<slug>", summary: "remove the worktree, branch and task" },
+      { name: "doctor", args: "[slug]", summary: "diagnose lifecycle problems" },
+    ],
+  },
+];
+
+/** Full syntax, flags and behaviour for one command. `dev help <name>`. */
+const COMMAND_HELP: Record<string, string> = {
+  new: `dev new — create a task with its own worktree and branch
+
+Usage:
+  dev new <slug> [--base <ref>[,<repo>:<ref>…]] [--repos <path>[:<path>…]]
+            [--dry-run]
+
+Creates branch dev/<slug> and a sibling worktree, forked from the repo's
+default merge target (or --base). An existing dev/<slug> branch is adopted
+rather than recreated.
+
+Options:
+  --base <ref>[,<repo>:<ref>…]
+      Base ref to branch from. A bare ref applies to every repo; a
+      "name:ref" entry scopes a ref to the repo whose directory basename
+      matches "name".
+  --repos <path>[:<path>…]
+      Create a multi-repo task: one worktree per repo, primary repo first.
+      Works from anywhere (no cwd repo needed).
+  --dry-run
+      Print what would be created without creating anything; also reports
+      conflicts (missing base ref, taken worktree path).
+
+Re-running for an already-registered task is idempotent — it reports the
+existing task instead of failing.
+
+Next: dev start <slug> (interactive) or dev spawn <slug> --prompt "..."
+(headless).`,
+
+  start: `dev start — start an interactive agent in the task's session
+
+Resumes the previous pi conversation unless --fresh is given.
+
+Usage:
+  dev start <slug> [--model <id>] [--thinking <level>] [--review]
+            [--context <dir>[:<dir>…]] [--sandbox=off]
+            [--backend auto|rex|tmux] [--fresh]
+
+Launches the task's session (Rex or tmux) with Pi attached, so you can work
+alongside the agent.
+
+Options:
+  --model <id> / --thinking <level>
+      Override the defaults for this session (thinking: off|minimal|low|
+      medium|high|xhigh|max). Defaults: config defaultModel/defaultThinking.
+  --review
+      Opt into the implementation → review workflow: a second agent reviews
+      the work when the implementation finishes.
+  --context <dir>[:<dir>…]
+      Read-only directories injected into the agent; replaces the task's
+      context list (see dev edit).
+  --sandbox=off
+      Disable the OS sandbox (on by default).
+  --backend auto|rex|tmux
+      Terminal backend for a NEW session; decided at session creation and
+      persisted on the task (auto picks rex when its server runs, else tmux).
+  --fresh
+      Start a new pi conversation instead of resuming the previous one.
+
+A session from an earlier run keeps its identity: dev start reuses it and
+resumes the previous pi conversation. dev detach ends the agent but keeps
+the session; dev restart relaunches the agent inside the live session.`,
+
+  spawn: `dev spawn — launch a background agent without an interactive session
+
+Usage:
+  dev spawn <slug> --prompt "..." | --prompt-file <path> [options]
+  dev spawn --issue <linear-id|url> --profile <name>
+
+Creates the task if needed, then runs Pi headlessly in the task's session.
+The run streams into the session pane and is captured on disk; the agent
+commits its work when done (unless --raw). Nothing is pushed. The slug is
+optional with --issue: the task id is then derived from the Linear issue's
+branch name.
+
+Common options:
+  --prompt "..."
+      The task for the agent, inline.
+  --prompt-file <path>
+      The task for the agent, read from a file.
+  --issue <linear-id|url>
+      Resolve a Linear issue before the task exists: the task slug comes
+      from the issue's branch name, and the {{issue}}, {{title}},
+      {{slug}} and {{linearBranch}} placeholders in the prompt are
+      substituted. Unknown placeholders fail the spawn.
+  --profile <name>
+      Apply a workflow profile from ~/.dev/config.json: repos, prompt,
+      closing instruction, review opt-in, model, thinking. Explicit flags
+      win. See README "Profiles".
+  --model <id>
+      Agent model; overrides the profile's and the config default.
+  --thinking <level>
+      off|minimal|low|medium|high|xhigh|max; overrides the profile's and
+      the config default.
+  --review
+      Opt into the implementation → review workflow: when the worker
+      completes, an agent review launches and dev wait covers both.
+
+Advanced options:
+  --base <ref>[,<repo>:<ref>…]
+      Branch from this ref instead of the repo's default merge target.
+  --repos <path>[:<path>…]
+      Multi-repo task: colon-separated repo paths, primary first (two or
+      more via this flag; a profile may also set a single repo).
+  --context <path>[:<path>…]
+      Read-only related work directories injected into the prompt;
+      replaces the task's context list.
+  --raw
+      Do not append the conventions document or the closing instruction.
+  --sandbox=off
+      Disable the OS sandbox (on by default; this is the only escape).
+  --backend auto|rex|tmux
+      Terminal backend for a NEW session (persisted on the task).
+
+Runs are captured under ~/.dev/projects/<primary-repo-key>/workers/
+<task-id>/<started-at>/ and classified on completion (completed, failed,
+interrupted, unknown) — see README "Run capture". dev retry re-runs a
+failed or interrupted run with its original prompt; a completed run
+belongs to the task (dev spawn again for a new assignment).`,
+
+  restart: `dev restart — relaunch the agent in the live session, resuming its conversation
+
+Usage:
+  dev restart <slug> [--sandbox=off]
+
+Relaunches the task's agent inside its EXISTING session — this applies
+changes made with dev edit (context dirs). The pi conversation resumes, so
+the agent keeps its memory. For a fresh conversation: dev retry --fresh
+(headless) or dev stop + dev start (interactive).`,
+
+  edit: `dev edit — edit a task's inputs (read-only context directories)
+
+Usage:
+  dev edit <slug> [--add-context <dir>[:<dir>…]] [--rm-context <dir>…]
+            [--context <dir>[:<dir>…]]
+  dev edit <slug>            (bare form lists the current context dirs)
+
+Read-only context directories are injected into every agent launch: the
+agent can read them but never write. --add-context/--rm-context mutate the
+list; --context replaces it entirely.
+
+Changes apply at the NEXT launch — for a live session, run
+dev restart <slug> to apply them now.`,
+
+  retry: `dev retry — re-run the last headless worker with its original prompt
+
+Usage:
+  dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
+
+Re-runs the task's last headless run with the SAME prompt, recomposed with
+the current conventions, context and model — intended for failed or
+interrupted runs. The previous pi conversation is resumed so the agent
+keeps its memory of partial work (--fresh starts clean). Completed runs
+belong to the task: use dev spawn for a new assignment.`,
+
+  attach: `dev attach — focus the task's session in this terminal or the Rex app
+
+Usage:
+  dev attach <slug> [--no-attach]
+
+Rex: focuses the task in the Rex app. tmux: attaches this terminal to the
+session. --no-attach focuses the pane without taking over the terminal.`,
+
+  detach: `dev detach — end the agent but keep the session
+
+Usage:
+  dev detach <slug>
+
+Ends the agent process; the session (Rex/tmux) and its shell pane stay
+alive. A later dev start relaunches the agent in the same session.`,
+
+  stop: `dev stop — end the agent and destroy its session (worktree and task kept)
+
+Usage:
+  dev stop <slug>
+
+Ends the agent and destroys the Rex/tmux session. The worktree, branch and
+task record are kept — use dev clean to remove those.`,
+
+  status: `dev status — show tasks; --deep also probes live agent state
+
+Usage:
+  dev status [slug] [--deep]
+
+Without a slug: all tasks in the current project (or --repo target). With
+--deep: checks the live session and agent state and flags stalled or
+runaway workers. A single-task view includes captured usage.`,
+
+  logs: `dev logs — show captured agent output
+
+Usage:
+  dev logs <slug> [--lines <n>]
+
+Prints the tail of the agent pane output (default 50 lines). Prefers the
+live pane; falls back to the captured event stream — which also works
+after the session or worktree is gone.`,
+
+  diff: `dev diff — show commits and uncommitted changes
+
+Usage:
+  dev diff <slug> [--stat]
+
+Per repo: the task branch's commits, the committed diff against the
+merge-base, and uncommitted changes — everything dev merge would bring
+in. --stat shows a summary only. Includes captured token usage.`,
+
+  wait: `dev wait — wait for the agent to finish
+
+Usage:
+  dev wait <slug> [--timeout <seconds>] [--impl-only]
+
+Blocks until the worker exits. For --review tasks it waits for the
+implementation AND the review; --impl-only stops after the implementation.
+On timeout it reports how long the worker has been silent. Default
+timeout: 1800 seconds.`,
+
+  watch: `dev watch — live monitor with completion notifications
+
+Usage:
+  dev watch [slug]
+
+Streams task events and waits for completions; alerts on stalled or
+runaway workers; rings the terminal bell and sends a desktop notification
+on completion (config notify).`,
+
+  cost: `dev cost — token and cost totals across all projects
+
+Usage:
+  dev cost
+
+Aggregates token usage and cost from captured worker runs.`,
+
+  list: `dev list — list all tasks across all projects
+
+Usage:
+  dev list [pattern]      (alias: dev ls)
+
+Optional substring filter on the task id.`,
+
+  review: `dev review — show review status and findings
+
+Usage:
+  dev review <slug> [--retry] [--force]
+
+Shows the implementation → review workflow's status and any findings
+(blocking/minor) from the last review run.
+
+  --retry     relaunch a failed review
+  --force     launch a review now, bypassing implementation state`,
+
+  merge: `dev merge — merge the task locally; nothing is ever pushed
+
+Usage:
+  dev merge <slug> [--into <ref>] [--yes]
+
+Merges the task's branch into its base (--into overrides the target);
+confirmation is required unless --yes is given. Uses git merge when the
+target is checked out in the main worktree; otherwise attempts a
+fast-forward (git fetch . src:target) for stack-style branches. Every
+merge is recorded in a tamper-evident audit log (dev audit).`,
+
+  audit: `dev audit — verify the integrity of the merge audit log
+
+Usage:
+  dev audit [--verify]
+
+Reports the merge audit log's state. --verify exits non-zero when the log
+fails verification (for scripting).`,
+
+  clean: `dev clean — remove the worktree, branch and task
+
+Usage:
+  dev clean <slug> [--yes] [--force]
+
+Removes the task's worktrees and branches and its record. Refuses dirty
+worktrees unless --force. Stops the task's session if one is running.`,
+
+  doctor: `dev doctor — diagnose lifecycle problems across all projects
+
+Usage:
+  dev doctor [slug] [--fix]
+
+Checks task records against reality: missing worktrees, dead sessions,
+orphaned state. --fix applies safe repairs only.`,
+};
+
+/** Command aliases (`ls` → `list`). */
+const ALIASES: Record<string, string> = { ls: "list" };
+
+/** Detailed help for one command, or undefined when there is none. */
+export function commandHelp(name: string): string | undefined {
+  return COMMAND_HELP[ALIASES[name] ?? name];
+}
+
+/** All public command names, in index order (aliases excluded). */
+export function knownCommands(): string[] {
+  return SECTIONS.flatMap((s) => s.commands.map((c) => c.name));
+}
+
+function renderOverview(): string {
+  const index = SECTIONS.map((section) => {
+    const rows = section.commands.map((c) => {
+      const left = `  dev ${c.name}${c.args ? ` ${c.args}` : ""}`;
+      return `${left}${" ".repeat(Math.max(2, 27 - left.length))}${c.summary}`;
+    });
+    return `\n${section.title}\n${rows.join("\n")}`;
+  });
+  return `dev — run multiple AI coding tasks in parallel
+
+Each task gets its own Git worktree, branch and Pi agent session. Run
+several tasks at once, watch them work, then review and merge locally —
+nothing is ever pushed without you.
+
+Concepts
+  task              the unit of work: worktree, branch and metadata,
+                    persisted across sessions
+  worktree          the task's isolated working directory, on branch
+                    dev/<slug>
+  session           persistent terminal environment (Rex or tmux) in which
+                    an agent runs
+  agent             a Pi process running inside a session
+  headless worker   an agent run launched without an interactive terminal
+  context           read-only directories made available to the agent
+  profile           named workflow defaults for dev spawn (--profile)
+
+Quick start
+  dev new my-feature                    # create an isolated task
+  dev start my-feature                  # work with an interactive agent ...
+  dev spawn my-feature --prompt "..."   # ... or headless — start and spawn are
+                                        # alternatives, not sequential steps
+  dev watch                             # monitor progress
+  dev diff my-feature                   # inspect the changes
+  dev review my-feature                 # optional second-agent review
+  dev merge my-feature                  # integrate locally; nothing pushes
+${index.join("\n")}
+
+Global options
+  --repo <path>     operate on a project directory from anywhere
+
+State and configuration
+  ~/.dev/projects/<repo-key>/tasks.json    task state (source of truth)
+  ~/.dev/config.json                       model, thinking level, terminal
+                                           backend, notifications, sandbox
+                                           grants, workflow profiles
+
+Details per command:  dev help <command>    (dev help lists all commands)
+Further reading:      README.md and docs/quickstart.md in the
+                      dev-orchestrator repository — concepts, typical
+                      workflows, profiles, sandboxing, backends.
+`;
+}
+
+/** The naked `dev` / `dev --help` entry point. */
+export const OVERVIEW_HELP: string = renderOverview();

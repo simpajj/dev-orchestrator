@@ -3,6 +3,8 @@ import { basename } from "node:path";
 import { join } from "node:path";
 import { repoRootFrom, parseRepoPaths } from "../lib/git.ts";
 import { loadConfig } from "../lib/config.ts";
+import { fetchIssue, slugFromIssue, substitutePlaceholders, type IssueRef } from "../lib/issue.ts";
+import { resolveProfile } from "../lib/profile.ts";
 import { openRouterKeyPresent, piInstalled } from "../lib/pi.ts";
 import { backendOfKind, configuredBackend, parseBackendFlag, resolveBackendKind } from "../lib/backends/index.ts";
 import { parseContextList, validateContextDirs, contextDocument } from "../lib/context.ts";
@@ -24,7 +26,8 @@ import { toolGrantsFromConfig } from "../lib/sandbox/grants.ts";
 import { fail, info } from "../lib/ui.ts";
 
 export interface SpawnOptions {
-  slug: string;
+  /** Task slug; optional when --issue is given (slug derives from the issue's branch name). */
+  slug?: string;
   prompt?: string;
   promptFile?: string;
   base?: string;
@@ -45,6 +48,10 @@ export interface SpawnOptions {
   backend?: string;
   /** Start a FRESH pi conversation even when the previous run warrants resume. */
   fresh?: boolean;
+  /** Named workflow profile from config (repos, prompt, closing, review, model). */
+  profile?: string;
+  /** Linear issue id/URL: derives the slug and substitutes prompt placeholders. */
+  issue?: string;
 }
 
 const COMMIT_INSTRUCTION = `
@@ -66,23 +73,102 @@ git add -A && git commit — follow your commit-message conventions (they are
 part of your instructions). Do not push.`;
 
 /**
+ * Closing instruction for profiles with closing: "pr" — commit, publish,
+ * open DRAFT pull requests. Draft on purpose: opening a PR publishes it to
+ * the team; turning it ready-for-review is a human decision. The body must
+ * carry the full ## Risk assessment (it is part of the conventions the
+ * worker already has).
+ */
+function prCloseInstruction(isMulti: boolean): string {
+  return `
+
+---
+
+When you have finished the task and committed your work, publish it:
+
+git push -u origin HEAD
+
+then create a DRAFT pull request ${
+    isMulti ? "in EACH worktree listed above" : "in the current worktree"
+  }:
+
+gh pr create --draft — a short imperative title; the body follows your
+pull-request conventions (## Why / ## What / ## Testing / ## Risk /
+## Notes — they are part of your instructions). Leave the PR as a draft:
+marking it ready for review is a human decision.`;
+}
+
+function readPromptFile(path: string): string {
+  try {
+    return readFileSync(path, "utf8").trim();
+  } catch (err) {
+    fail(`cannot read prompt file: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/**
  * Fire-and-forget headless worker: worktree + Rex session + pi in JSON mode.
  * The prompt runs to completion on its own; review with dev logs / dev diff.
  */
 export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   const config = loadConfig();
-  const model = opts.model ?? config.defaultModel;
-  const thinking = opts.thinking ?? config.defaultThinking;
+  const profile = opts.profile
+    ? (() => {
+        try {
+          return resolveProfile(config, opts.profile!);
+        } catch (err) {
+          fail(err instanceof Error ? err.message : String(err));
+        }
+      })()
+    : undefined;
+  const model = opts.model ?? profile?.model ?? config.defaultModel;
+  const thinking = opts.thinking ?? profile?.thinking ?? config.defaultThinking;
 
-  let prompt = opts.prompt;
+  // Prompt resolution: explicit CLI --prompt/--prompt-file, else the
+  // profile's template (promptFile wins over inline), else nothing.
+  let prompt: string | undefined = opts.prompt;
   if (opts.promptFile) {
+    prompt = readPromptFile(opts.promptFile);
+  } else if (!prompt && profile?.promptFile) {
+    prompt = readPromptFile(profile.promptFile);
+  } else if (!prompt && profile?.prompt !== undefined) {
+    prompt = profile.prompt;
+  }
+
+  // --issue: resolve the Linear issue orchestrator-side (the worker gets it
+  // via its own linear grant, but the SLUG must exist before the task does:
+  // it is derived from Linear's branch name — what the workflow copies today).
+  let slug = opts.slug;
+  let issueRef: IssueRef | undefined;
+  if (opts.issue) {
+    issueRef = await fetchIssue(opts.issue).catch((err: unknown) =>
+      fail(err instanceof Error ? err.message : String(err)),
+    );
+    if (!slug) slug = slugFromIssue(issueRef);
+  }
+  if (!slug) {
+    fail("provide a task slug, or --issue <linear-id> to derive one");
+  }
+  if (issueRef) {
     try {
-      prompt = readFileSync(opts.promptFile, "utf8").trim();
+      prompt = substitutePlaceholders(prompt ?? "", {
+        issue: issueRef.identifier,
+        title: issueRef.title,
+        slug,
+        linearBranch: issueRef.branchName ?? slugFromIssue(issueRef),
+      });
     } catch (err) {
-      fail(`cannot read prompt file: ${err instanceof Error ? err.message : String(err)}`);
+      fail(err instanceof Error ? err.message : String(err));
     }
   }
-  if (!prompt) fail("provide --prompt \"...\" or --prompt-file <path>");
+  if (!prompt) {
+    fail(
+      `provide --prompt "..." or --prompt-file <path>` +
+        (profile && !profile.promptFile && profile.prompt === undefined
+          ? ` — profile "${profile.name}" sets no prompt`
+          : ` or use --profile <name>`),
+    );
+  }
 
   const cwdRepoRoot = await repoRootFrom(process.cwd());
 
@@ -92,43 +178,56 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   }
 
   // Reuse an existing task (cwd repo first, then a global scan — spawn works
-  // from anywhere for existing tasks), or create one. Creation needs a repo:
-  // single-repo tasks use the cwd repo; multi-repo tasks take --repos paths.
-  const resolution = resolveTask(opts.slug, cwdRepoRoot);
+  // from anywhere for existing tasks), or create one. Creation needs repos:
+  // an explicit --repos flag or the profile's repos list (multi-repo tasks,
+  // any count — a single-repo profile therefore works from anywhere too),
+  // otherwise the cwd repo.
+  const repoList = opts.repos
+    ? parseRepoPaths(opts.repos)
+    : profile?.repos && profile.repos.length > 0
+      ? profile.repos
+      : undefined;
+  const resolution = resolveTask(slug, cwdRepoRoot);
   let task: Task | undefined;
   let repoRoot: string;
-  if (resolution.kind === "ambiguous") fail(resolutionError(opts.slug, resolution)!);
+  if (resolution.kind === "ambiguous") fail(resolutionError(slug, resolution)!);
   if (resolution.kind === "found") {
     task = resolution.task;
     repoRoot = resolution.repoRoot;
-    if (!existsSync(task.worktree)) fail(`worktree missing: ${task.worktree} (dev clean ${opts.slug} first)`);
+    if (!existsSync(task.worktree)) fail(`worktree missing: ${task.worktree} (dev clean ${slug} first)`);
     info(`Reusing task ${task.id} (worktree ${task.worktree})`);
+    if (issueRef && task.issue !== issueRef.identifier) {
+      task.issue = issueRef.identifier;
+      upsertTask(repoRoot, task);
+    }
   } else {
-    if (!cwdRepoRoot && !opts.repos) {
+    if (!cwdRepoRoot && !repoList) {
       fail(
         "not inside a git repository — creating a task needs a repo " +
-          "(run from your project, use --repo, or pass --repos for multi-repo)",
+          "(run from your project, or set repos via --repos or the profile)",
       );
     }
     repoRoot = cwdRepoRoot ?? "";
-    if (opts.repos) {
-    const repoPaths = parseRepoPaths(opts.repos);
-    if (repoPaths.length < 2) fail("--repos expects two or more colon-separated repo paths");
-    try {
-      task = await createMultiRepoTask(repoPaths, opts.slug, opts.base);
-    } catch (err) {
-      fail(err instanceof Error ? err.message : String(err));
-    }
-    info(`Created multi-repo task ${task.id}:`);
-    for (const r of task.repos ?? []) info(`  ${basename(r.repoRoot)}: ${r.worktree} (${r.branch})`);
+    if (repoList) {
+      if (opts.repos && repoList.length < 2) {
+        fail("--repos expects two or more colon-separated repo paths (single-repo: run from the repo, or set repos in the profile)");
+      }
+      try {
+        task = await createMultiRepoTask(repoList, slug, opts.base);
+      } catch (err) {
+        fail(err instanceof Error ? err.message : String(err));
+      }
+      info(`Created multi-repo task ${task.id}:`);
+      for (const r of task.repos ?? []) info(`  ${basename(r.repoRoot)}: ${r.worktree} (${r.branch})`);
     } else {
       try {
-        task = await createTask(repoRoot, opts.slug, opts.base);
+        task = await createTask(repoRoot, slug, opts.base);
       } catch (err) {
         fail(err instanceof Error ? err.message : String(err));
       }
       info(`Created task ${task.id} (branch ${task.branch} from ${task.base})`);
     }
+    if (issueRef) task.issue = issueRef.identifier;
   }
 
   // Context dirs: colon-separated (single path still works). Explicit
@@ -159,13 +258,23 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
 
   const taskRepos = reposOf(task, repoRoot);
   const isMulti = taskRepos.length > 1;
+  const review = opts.review === true || (profile?.review ?? false);
+  // Closing instruction: profiles may swap the built-in commit-and-stop for
+  // commit-push-draft-PR (closing: "pr") or omit it entirely (closing:
+  // "none"). --raw still skips conventions AND the closing instruction.
+  const closing = profile?.closing ?? "commit";
+  const closeText =
+    closing === "pr"
+      ? prCloseInstruction(isMulti)
+      : closing === "commit"
+        ? isMulti
+          ? MULTI_COMMIT_INSTRUCTION
+          : COMMIT_INSTRUCTION
+        : "";
   const fullPrompt =
     prompt +
     (isMulti ? workspaceMap(taskRepos) : "") +
-    (opts.raw === true
-      ? ""
-      : `\n\n---\n\n${conventionsDocument(config.prompts)}` +
-        (isMulti ? MULTI_COMMIT_INSTRUCTION : COMMIT_INSTRUCTION)) +
+    (opts.raw === true ? "" : `\n\n---\n\n${conventionsDocument(config.prompts)}` + closeText) +
     contextNote;
 
   // Worker run artifacts live OUTSIDE the worktree (survive dev clean) under
@@ -249,14 +358,14 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
         ...(task.workers ?? []),
         { dir: workerDir, startedAt, role: "implementation", prompt: prompt || undefined },
       ];
-      if (opts.review && !task.workflow) {
+      if (review && !task.workflow) {
         task.workflow = { review: true, stage: "implementation", reviewStatus: "pending" };
       }
       upsertTask(primaryRoot, task);
       info(`Relaunched worker in existing session ${task.sessionId} (pane ${relaunched}).`);
       if (resumeRef) info("  resuming the previous pi conversation");
       info(`  events file: ${eventsPath}`);
-      if (sandboxOn || opts.review) spawnSupervisorDetached(task.id);
+      if (sandboxOn || review) spawnSupervisorDetached(task.id);
       return;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -312,12 +421,12 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
     ...(task.workers ?? []),
     { dir: workerDir, startedAt, role: "implementation", prompt: prompt || undefined },
   ];
-  if (opts.review) {
+  if (review) {
     task.workflow = { review: true, stage: "implementation", reviewStatus: "pending" };
   }
   upsertTask(primaryRoot, task);
 
-  if (opts.review) {
+  if (review) {
     // Detached supervisor: survives terminal closure; launches the review
     // when implementation completes (idempotent, CAS-gated).
     spawnSupervisorDetached(task.id);

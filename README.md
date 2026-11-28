@@ -36,16 +36,20 @@ At session creation, either the Rex server or tmux must be available. tmux start
 
 ## Commands
 
+`dev --help` gives a one-screen overview (concepts, quick start, command index); `dev help <command>` — or `dev <command> --help` — prints full options and behaviour for one command. The reference below mirrors that detailed level:
+
 ```text
 Create
   dev new <slug> [--base <ref>[,<repo>:<ref>…]] [--dry-run] [--repos a:b]
       Create worktree(s), branch(es) named dev/<slug>, and a task.
 
-  dev spawn <slug> --prompt "..." | --prompt-file <path>
-      [--base <ref>] [--model <id>] [--thinking <level>] [--raw]
+  dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
+      [--profile <name>] [--base <ref>] [--model <id>] [--thinking <level>] [--raw]
       [--context <path>] [--repos a:b] [--sandbox=off] [--review]
       [--backend auto|rex|tmux]
-      Create the task if needed and start a headless worker.
+      Create the task if needed and start a headless worker. --issue resolves
+      a Linear issue (slug from its branch name, prompt placeholders);
+      --profile applies a named workflow profile from ~/.dev/config.json.
 
   dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
       Re-run the last headless worker with its ORIGINAL prompt, recomposed
@@ -140,6 +144,65 @@ dev merge bug-1 --yes
 ```
 
 Workers can be merged independently when their changes do not overlap.
+
+### Profiles
+
+A profile is a named workflow preset in `~/.dev/config.json` that turns a
+repeatable headless flow into one command:
+
+```sh
+dev spawn --issue acme-123 --profile bug-fix
+```
+
+```jsonc
+// ~/.dev/config.json (profile shown with all fields; every field is
+// optional and explicit CLI flags win over profile values)
+{
+  "profiles": {
+    "bug-fix": {
+      "repos": ["~/projects/core", "~/projects/web-app"],
+      "promptFile": "~/.dev/profiles/bug-fix.md",
+      "closing": "pr",
+      "review": false,
+      "model": "z-ai/glm-5.3-flash",
+      "thinking": "max"
+    }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `repos` | Repo paths, primary first — equivalent to `--repos a:b`. Also works with a single repo (then no cwd repo is needed). |
+| `prompt` / `promptFile` | Prompt template; exactly one. `promptFile` is read fresh on every spawn. |
+| `closing` | Closing instruction appended after the conventions document: `commit` (default) commits and stops; `pr` commits, pushes and opens **draft** pull requests; `none` omits the closing (the profile's prompt handles closure itself). |
+| `review` | Opt into the implementation → review workflow (like `--review`). |
+| `model` / `thinking` | Defaults for tasks spawned with this profile. |
+
+`--issue <linear-id>` resolves a Linear issue with the host's `linear` CLI
+before the task exists: the task slug comes from the issue's **branch name**
+(what "copy branch name" yields — so PRs still auto-link to the issue), and
+the prompt template gets these placeholders substituted:
+
+| Placeholder | Value |
+|---|---|
+| `{{issue}}` | Canonical identifier (e.g. `ACME-123`) |
+| `{{title}}` | Issue title |
+| `{{slug}}` | Derived task slug |
+| `{{linearBranch}}` | Linear's own branch name |
+
+Unknown placeholders fail the spawn — typos in a prompt that runs headless
+must not silently change meaning. A slug passed explicitly always wins over
+the issue-derived one. The resolved identifier is stored on the task record.
+
+The issue lookup, the prompt, and the closing instruction are complementary:
+the profile's prompt file drives the WORK (look up the bug via the `linear`
+CLI — the sandbox grants workers brokered linear access — fix it, then update
+the Linear issue with a summary comment; treat that last step as best-effort
+and never fail the run over it), while `closing` handles the publish step.
+The `pr` closing requires the `gh` tool grant (push + api.github.com via the
+sandbox gateway); the draft state is deliberate — marking a PR ready for
+review is a human decision.
 
 ### Run capture and outcome classification
 
@@ -350,7 +413,8 @@ Each configured key replaces its built-in section. Unset keys use the defaults i
 - Bodies wrap at 72 characters and explain why rather than restating the diff.
 - Commits include `Refs: <task id>` and no tool or AI footers.
 - PR descriptions lead with why and use `## Why`, `## What`, `## Testing`, `## Risk`, and `## Notes`.
-- `## Risk` states a human-review verdict ("Human review required" or "No human review needed") and justifies it by the type of change, whether the change mutates state (in our systems or a third party's), and how easily it can be reverted or hotfixed on error — the audit trail for review decisions. Trading (trade orders, rebalancing), authn/authz (including any change to access rights on a resource), and data-touching migrations always require human review; schema-only structure changes are assessed like any other change.
+- `## Testing` records what CI cannot show: significant test changes (new, changed, or deleted coverage and why) and manual verification outside the CI suites — never a tally of which suites ran, since CI already shows green/red.
+- `## Risk` is the audit trail for the risk assessment and the review decision: the verdict ("Human review required" or "No human review needed") first, then the substance — impact, affected state and systems, blast radius, reversibility, and uncertainty. The full rules live in the Risk assessment guidelines section of the conventions document, which is always appended — config overrides replace the commit/PR style sections only, never the risk assessment. Trading (trade orders, rebalancing, any change to portfolio state), authentication/authorization (including any change to access rights on a resource), and data migrations always require human review; schema-only changes are not data migrations but are still assessed.
 
 Repository `AGENTS.md` instructions take precedence when they specify a different format.
 

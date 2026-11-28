@@ -1,0 +1,123 @@
+import { test } from "node:test";
+import { strict as assert } from "node:assert";
+import { OVERVIEW_HELP, commandHelp, knownCommands } from "../src/lib/help.ts";
+
+test("overview: commands are complete and internal commands stay hidden", () => {
+  // every public command — pinned so an accidental removal fails loudly
+  assert.deepEqual(knownCommands(), [
+    "new",
+    "start", "spawn", "restart", "retry", "attach", "detach", "stop",
+    "status", "logs", "diff", "wait", "watch", "cost", "list",
+    "review", "merge", "audit",
+    "edit", "clean", "doctor",
+  ]);
+  for (const hidden of ["__slugs", "_gateway", "_workflow-supervisor"]) {
+    assert.equal(commandHelp(hidden), undefined, `${hidden} must have no public help`);
+    assert.ok(!OVERVIEW_HELP.includes(hidden), `${hidden} must not appear in the overview`);
+  }
+});
+
+test("overview: first-time user can answer what dev does and what a task is", () => {
+  assert.match(OVERVIEW_HELP, /^dev — run multiple AI coding tasks in parallel/);
+  // the glossary: every concept from the mental model, with a definition
+  for (const term of ["task", "worktree", "session", "agent", "headless worker", "context", "profile"]) {
+    assert.match(OVERVIEW_HELP, new RegExp(`^  ${term}\\s`, "m"), `missing glossary term: ${term}`);
+  }
+});
+
+test("overview: quick start shows the create → run → monitor → merge flow and start/spawn alternation", () => {
+  for (const cmd of ["dev new my-feature", "dev start my-feature", "dev spawn my-feature", "dev watch", "dev diff my-feature", "dev review my-feature", "dev merge my-feature"]) {
+    assert.ok(OVERVIEW_HELP.includes(cmd), `quick start missing: ${cmd}`);
+  }
+  // start and spawn are alternative ways of running an agent, not steps
+  assert.match(OVERVIEW_HELP, /alternatives, not sequential steps/);
+});
+
+test("overview: categorized index renders every command with its summary", () => {
+  // the five intent-based sections
+  for (const title of ["Create tasks", "Run agents", "Monitor & inspect", "Review & merge", "Manage tasks"]) {
+    assert.ok(OVERVIEW_HELP.includes(`\n${title}\n`), `missing section: ${title}`);
+  }
+  for (const name of knownCommands()) {
+    assert.match(OVERVIEW_HELP, new RegExp(`^  dev ${name}[^\\n]*`, "m"), `overview index missing: ${name}`);
+  }
+  // lifecycle distinctions live in the index summaries
+  assert.match(OVERVIEW_HELP, /dev stop .*end the agent and destroy the session; worktree kept/);
+  assert.match(OVERVIEW_HELP, /dev clean .*remove the worktree, branch and task/);
+  assert.match(OVERVIEW_HELP, /dev detach .*end the agent but keep the session/);
+});
+
+test("overview: global options, state and configuration locations, doc pointers", () => {
+  assert.match(OVERVIEW_HELP, /--repo <path>/);
+  assert.match(OVERVIEW_HELP, /~\/\.dev\/projects\/<repo-key>\/tasks\.json/);
+  assert.match(OVERVIEW_HELP, /~\/\.dev\/config\.json/);
+  assert.match(OVERVIEW_HELP, /dev help <command>/);
+  assert.match(OVERVIEW_HELP, /README\.md/);
+});
+
+test("overview and command help stay terminal-friendly (<= 80 columns)", () => {
+  for (const line of OVERVIEW_HELP.split("\n")) {
+    assert.ok(line.length <= 80, `overview line exceeds 80: ${JSON.stringify(line)}`);
+  }
+  for (const name of knownCommands()) {
+    for (const line of commandHelp(name)!.split("\n")) {
+      assert.ok(line.length <= 80, `${name} help line exceeds 80: ${JSON.stringify(line)}`);
+    }
+  }
+});
+
+test("command help: every command has detailed help with usage and flags", () => {
+  for (const name of knownCommands()) {
+    const detail = commandHelp(name);
+    assert.ok(detail, `no detailed help for ${name}`);
+    assert.ok(detail!.startsWith(`dev ${name} — `), `${name} help must open with its name`);
+    assert.match(detail!, /Usage:/);
+  }
+  // alias resolves
+  assert.equal(commandHelp("ls"), commandHelp("list"));
+});
+
+test("spawn help: common options separate from advanced options — nothing lost", () => {
+  const t = commandHelp("spawn")!;
+  assert.match(t, /Common options:/);
+  assert.match(t, /Advanced options:/);
+  // the common block
+  for (const flag of ["--prompt", "--prompt-file", "--issue", "--profile", "--model", "--thinking", "--review"]) {
+    assert.ok(new RegExp(`^  ${flag.replace("-", "\\-")}`, "m").test(t), `spawn common options missing: ${flag}`);
+  }
+  // the advanced block
+  for (const flag of ["--base", "--repos", "--context", "--raw", "--sandbox", "--backend"]) {
+    assert.ok(new RegExp(`^  ${flag.replace("-", "\\-")}`, "m").test(t), `spawn advanced options missing: ${flag}`);
+  }
+  // behavioural details preserved: draft placeholders, capture layout, outcome classes
+  assert.match(t, /\{\{linearBranch\}\}/);
+  assert.match(t, /Nothing is pushed/);
+  assert.match(t, /completed, failed,\s*\n?interrupted, unknown/s);
+});
+
+test("command help: lifecycle distinctions are explicit", () => {
+  // stop keeps the worktree and task — clean removes them
+  assert.match(commandHelp("stop")!, /worktree, branch and\s*\n?task record are kept/s);
+  assert.match(commandHelp("clean")!, /Removes the task's worktrees and branches and its record/);
+  // detach keeps the session; restart resumes inside it
+  assert.match(commandHelp("detach")!, /session \(Rex\/tmux\) and its shell pane stay/);
+  assert.match(commandHelp("restart")!, /resumes, so\s*\n?the agent keeps its memory/s);
+  // retry is for failed/interrupted runs; completed runs belong to spawn
+  assert.match(commandHelp("retry")!, /failed or\s*\n?interrupted runs/);
+  assert.match(commandHelp("retry")!, /Completed runs\s*\n?belong to the task/);
+  // start resumes the previous conversation unless --fresh
+  assert.match(commandHelp("start")!, /Resumes the previous pi conversation unless --fresh/);
+});
+
+test("command help: standardized descriptions from the UX convention", () => {
+  const expected: Record<string, string> = {
+    new: "create a task with its own worktree and branch",
+    spawn: "launch a background agent without an interactive session",
+    wait: "wait for the agent to finish",
+    diff: "show commits and uncommitted changes",
+    audit: "verify the integrity of the merge audit log",
+  };
+  for (const [name, phrase] of Object.entries(expected)) {
+    assert.match(commandHelp(name)!, new RegExp(phrase), `${name} description drifted`);
+  }
+});

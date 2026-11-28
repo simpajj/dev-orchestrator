@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { conventionsDocument, DEFAULT_COMMIT_CONVENTIONS, DEFAULT_PR_CONVENTIONS, DEFAULT_GH_ACCESS } from "../src/lib/conventions.ts";
+import { conventionsDocument, DEFAULT_COMMIT_CONVENTIONS, DEFAULT_PR_CONVENTIONS, DEFAULT_RISK_GUIDELINES, DEFAULT_GH_ACCESS } from "../src/lib/conventions.ts";
 
 test("default GitHub access section: the truth agents need (zero-secret model)", () => {
   const t = DEFAULT_GH_ACCESS;
@@ -44,6 +44,11 @@ test("default PR conventions: why-first, anti-LLMism", () => {
   }
   assert.match(t, /No "This PR \.\.\."/);
   assert.match(t, /AI footers/);
+  // ## Testing: what CI cannot see — never a tally of suites
+  assert.match(t, /what CI cannot see/);
+  assert.match(t, /green\/red/);
+  assert.match(t, /manual verification outside the CI suites/);
+  assert.match(t, /not tested/);
 });
 
 test("default PR conventions: risk verdict is explicit and auditable", () => {
@@ -54,24 +59,48 @@ test("default PR conventions: risk verdict is explicit and auditable", () => {
   // fixed verdict vocabulary so labels are comparable across PRs
   assert.match(t, /Human review required/);
   assert.match(t, /No human review\s+needed/);
-  // the no-exception categories
-  assert.match(t, /trading/);
-  assert.match(t, /rebalancing/);
-  assert.match(t, /authn\/authz/);
-  assert.match(t, /access rights/);
-  assert.match(t, /data migrations/);
-  // schema-only migrations are NOT "actual data migrations"
-  assert.match(t, /schema-only structure changes do not count/);
-  // the two assessment factors: state mutation and reversibility
-  assert.match(t, /mutates state/);
-  assert.match(t, /third-party system/);
-  assert.match(t, /read-only/);
-  assert.match(t, /revert/);
-  assert.match(t, /hotfix/);
-  assert.match(t, /exit path/);
+  // the risk rules live in their own always-on section, not here
+  assert.match(t, /Risk assessment guidelines section below/);
   // the audit rationale
   assert.match(t, /audit trail/);
-  assert.match(t, /spelled out|unexplained/);
+});
+
+test("risk assessment guidelines: five dimensions and a hard floor for review", () => {
+  const t = DEFAULT_RISK_GUIDELINES;
+  // purpose: assessment and review decision are related but separate
+  assert.match(t, /Purpose/);
+  assert.match(t, /related but separate\s*\n?\s*concerns/);
+  // the five risk dimensions, all present
+  for (const d of ["State mutation", "Reversibility", "Blast radius", "Impact", "Uncertainty"]) {
+    assert.ok(t.includes(d), `missing risk dimension ${d}`);
+  }
+  // state mutation: own systems vs third-party; indirect paths named
+  assert.match(t, /mutate state, directly or\s*\n?\s*indirectly/);
+  assert.match(t, /third-party\s*\n?\s*systems/);
+  assert.match(t, /read-only paths consumed by state-changing/);
+  // reversibility: code revert is not state recovery
+  assert.match(t, /revert commit or flag flip/);
+  assert.match(t, /affected state can actually be restored/);
+  // uncertainty is never silently treated as low risk
+  assert.match(t, /Lack of evidence is not evidence of low risk/);
+  assert.match(t, /Uncertainty must not be interpreted as low risk/);
+  // the no-exception categories
+  assert.match(t, /Mandatory human review/);
+  assert.match(t, /Trading/);
+  assert.match(t, /rebalancing/);
+  assert.match(t, /Authentication and authorization/);
+  assert.match(t, /access rights/);
+  assert.match(t, /Data migrations/);
+  // schema-only changes are not data migrations but are still assessed
+  assert.match(t, /Schema-only changes do not automatically count/);
+  assert.match(t, /data loss, locking, availability and\s*\n?\s*compatibility/);
+  // tests support evidence but never waive review
+  assert.match(t, /do not independently justify waiving human review/);
+  // ## Risk is the audit trail for BOTH assessment and verdict
+  assert.match(t, /`## Risk` section is the audit trail for both/);
+  assert.match(t, /Affected state and systems/);
+  assert.match(t, /Review verdict/);
+  assert.match(t, /unexplained/);
 });
 
 test("conventionsDocument: both sections, config overrides replace wholesale", () => {
@@ -79,6 +108,7 @@ test("conventionsDocument: both sections, config overrides replace wholesale", (
   assert.match(doc, /# Commit and pull-request conventions/);
   assert.match(doc, /## Commit messages/);
   assert.match(doc, /## Pull-request descriptions/);
+  assert.match(doc, /## Risk assessment guidelines/);
   assert.match(doc, /## GitHub access/);
   assert.match(doc, /imperative mood/);
 
@@ -90,6 +120,10 @@ test("conventionsDocument: both sections, config overrides replace wholesale", (
   assert.doesNotMatch(custom, /imperative mood/); // default fully replaced
   assert.match(custom, /One paragraph\. That's it\./);
   assert.doesNotMatch(custom, /reviewability is the goal/);
+  // governance is not a style preference: the risk guidelines survive
+  // a pullRequest override — only the commit/PR sections are replaced
+  assert.match(custom, /## Risk assessment guidelines/);
+  assert.match(custom, /Mandatory human review/);
 });
 
 test("conventionsDocument: empty-string overrides fall back to defaults", () => {
