@@ -318,3 +318,49 @@ test("generated run.sh preserves pi exit code through tee", () => {
   assert.match(RUN_SH, /-- "\$6"/);
   void existsSync;
 });
+
+// 13. orphaned test-runner processes: reported by default, killed only opt-in
+const ORPHAN_JEST = { pid: 4242, ppid: 1, command: "node ./node_modules/.bin/jest --runInBand" };
+const ORPHAN_WORKER = { pid: 4243, ppid: 4242, command: "node /repo/node_modules/jest-worker/build/processChild.js" };
+const OWNED_JEST = {
+  pid: 4244,
+  ppid: 10,
+  command: "node /repo/node_modules/.bin/jest --runInBand",
+};
+const PI_PROC = { pid: 10, ppid: 1, command: "node /opt/homebrew/bin/pi -e ext.ts --mode json" };
+
+function runnerSeap(killed: number[] = []) {
+  return {
+    list: async () => [ORPHAN_JEST, ORPHAN_WORKER, OWNED_JEST, PI_PROC],
+    kill: async (pids: number[]) => {
+      killed.push(...pids);
+      return { killed: pids.length, survived: [] };
+    },
+  };
+}
+
+test("doctor: orphaned runners reported (owned runner never flagged), kill is opt-in", async () => {
+  newStateRoot();
+  const killed: number[] = [];
+  const r = await reconcile({ fix: false, snapshot: snapshot(SERVER_UP), runners: runnerSeap(killed) });
+  const runnerProblems = r.problems.filter((p) => p.scope === "process");
+  assert.equal(runnerProblems.length, 2); // jest + its worker child; 4244 owned by pi
+  assert.ok(runnerProblems.every((p) => p.message.includes("no agent ancestor")));
+  assert.deepEqual(killed, []); // report-only: nothing was killed
+  assert.ok(runnerProblems.every((p) => !p.fixed));
+});
+
+test("doctor: --kill-runners terminates orphans and records the fix", async () => {
+  newStateRoot();
+  const killed: number[] = [];
+  const r = await reconcile({
+    fix: false,
+    killRunners: true,
+    snapshot: snapshot(SERVER_UP),
+    runners: runnerSeap(killed),
+  });
+  assert.deepEqual(killed.sort(), [4242, 4243]);
+  const fixed = r.problems.filter((p) => p.scope === "process" && p.fixed);
+  assert.equal(fixed.length, 2);
+  assert.equal(r.fixedCount, 2);
+});

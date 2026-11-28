@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { killRunnerPids, listRunnerProcesses, orphanedRunners } from "./runners.ts";
 import { latestWorkerRun, mutateTaskIf, stateRoot, upsertTask, StateFileError, type Task, type TaskStatus } from "./state.ts";
 import { attachPiSession, latestWorkerDir, readWorkerOutcome } from "./workers/store.ts";
 import type { WorkerStatus } from "./workers/classify.ts";
@@ -18,6 +19,9 @@ function isTerminalOutcome(s: WorkerStatus): s is TerminalOutcome {
  *
  * Safety rules:
  * - orphan sessions are identified, never killed
+ * - orphaned test-runner processes are identified; killed only with
+ *   killRunners=true (dev doctor --kill-runners) — runners own no durable
+ *   state, and only provably-detached ones (no agent ancestor) are touched
  * - worktrees and branches are never touched
  * - merged tasks are never mutated
  * - ambiguous evidence is reported, never repaired
@@ -36,7 +40,7 @@ export interface ReconcileSnapshot {
 }
 
 export interface DoctorProblem {
-  scope: "task" | "session" | "server" | "state";
+  scope: "task" | "session" | "server" | "state" | "process";
   taskId?: string;
   /** Human-readable explanation of the inconsistency. */
   message: string;
@@ -55,12 +59,22 @@ export interface ReconcileResult {
 
 export interface ReconcileOptions {
   fix: boolean;
+  /** Terminate orphaned test-runner processes (dev doctor --kill-runners). */
+  killRunners?: boolean;
   /** Only reconcile the task with this id. */
   slug?: string;
   /** Test seam; when absent, backends are probed live. */
   snapshot?: ReconcileSnapshot;
   /** Test seam for the workflow supervisor spawn. */
   spawnSupervisor?: (taskId: string) => void;
+  /**
+   * Test seam for the orphaned-runner check; when absent, the live process
+   * table is probed via lib/runners.ts.
+   */
+  runners?: {
+    list(): Promise<Array<{ pid: number; ppid: number; command: string }>>;
+    kill(pids: number[]): Promise<{ killed: number; survived: number[] }>;
+  };
 }
 
 function defaultSpawnSupervisor(taskId: string): void {
@@ -455,6 +469,38 @@ export async function reconcile(opts: ReconcileOptions): Promise<ReconcileResult
         `    inspect with: ${inspectHint(s.backend, s.sessionId)}\n` +
         `    remove manually if unwanted: ${killHint(s.backend, s.sessionId)}   (dev doctor never kills)`,
     });
+  }
+
+  // --- orphaned test-runner processes (report; kill only with killRunners) ---
+  // The jest/vitest children agents leave behind when a run outlives its
+  // session (stop, crash, missed kill on piped children). They reparent to
+  // launchd and burn CPU for days. ps failure is "unknown", never evidence.
+  try {
+    const runners = opts.runners ?? { list: listRunnerProcesses, kill: killRunnerPids };
+    const procs = await runners.list();
+    const orphans = orphanedRunners(procs);
+    let survived: number[] = [];
+    if (opts.killRunners && orphans.length > 0) {
+      survived = (await runners.kill(orphans.map((o) => o.pid))).survived;
+    }
+    for (const o of orphans) {
+      problems.push({
+        scope: "process",
+        message:
+          `orphaned test-runner process ${o.pid} (no agent ancestor): ${o.command.slice(0, 100)}` +
+          (o.ppid === 1 ? " [reparented to launchd]" : ""),
+        fix: opts.killRunners ? "terminate (SIGTERM → SIGKILL)" : "terminate manually: kill <pid> — or run: dev doctor --kill-runners",
+        fixed: opts.killRunners && !survived.includes(o.pid) ? true : undefined,
+      });
+    }
+    if (survived.length > 0) {
+      problems.push({
+        scope: "process",
+        message: `some orphaned runners survived SIGKILL: ${survived.join(", ")} — investigate manually`,
+      });
+    }
+  } catch {
+    // ps unavailable or failed — report nothing (never evidence of anything)
   }
 
   return {

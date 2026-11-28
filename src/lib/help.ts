@@ -70,7 +70,7 @@ const SECTIONS: HelpSection[] = [
     commands: [
       { name: "edit", args: "<slug>", summary: "edit a task's inputs (read-only context dirs)" },
       { name: "clean", args: "<slug>", summary: "remove the worktree, branch and task" },
-      { name: "doctor", args: "[slug]", summary: "diagnose lifecycle problems" },
+      { name: "doctor", args: "[slug] [--kill-runners]", summary: "diagnose lifecycle problems" },
     ],
   },
 ];
@@ -359,10 +359,12 @@ worktrees unless --force. Stops the task's session if one is running.`,
   doctor: `dev doctor — diagnose lifecycle problems across all projects
 
 Usage:
-  dev doctor [slug] [--fix]
+  dev doctor [slug] [--fix] [--kill-runners]
 
 Checks task records against reality: missing worktrees, dead sessions,
-orphaned state. --fix applies safe repairs only.`,
+orphaned state. --fix applies safe repairs only. Also reports orphaned
+test-runner processes (jest/vitest left behind by stopped or crashed
+agents); --kill-runners terminates those (opt-in — never sessions).`,
 };
 
 /** Command aliases (`ls` → `list`). */

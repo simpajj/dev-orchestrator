@@ -161,7 +161,7 @@ async function main(): Promise<void> {
       return;
     }
     case "doctor": {
-      const opts: DoctorOptions = { slug: positional[0], fix: bool(flags, "fix") };
+      const opts: DoctorOptions = { slug: positional[0], fix: bool(flags, "fix"), killRunners: bool(flags, "kill-runners") };
       await cmdDoctor(opts);
       return;
     }
