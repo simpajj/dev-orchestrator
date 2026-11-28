@@ -146,8 +146,11 @@ Usage:
   dev spawn --issue <linear-id|url> --profile <name>
 
 Creates the task if needed, then runs Pi headlessly in the task's session.
-The run streams into the session pane and is captured on disk; the agent
-commits its work when done (unless --raw). Nothing is pushed. The slug is
+The run streams into the session pane and is captured on disk. The default
+closing has the agent commit and stop; a profile's closing: "pr" pushes
+and opens draft pull requests instead — and whether a push is possible at
+all depends on the gh tool grant. Workers never see credentials: pushes
+authenticate orchestrator-side (per-use 1Password approval). The slug is
 optional with --issue: the task id is then derived from the Linear issue's
 branch name.
 
@@ -386,8 +389,9 @@ function renderOverview(): string {
   return `dev — run multiple AI coding tasks in parallel
 
 Each task gets its own Git worktree, branch and Pi agent session. Run
-several tasks at once, watch them work, then review and merge locally —
-nothing is ever pushed without you.
+several tasks at once, watch them work, then review and merge locally.
+Workers hold no credentials — pushes require the gh grant and are
+authenticated orchestrator-side with per-use approval.
 
 Concepts
   task              the unit of work: worktree, branch and metadata,
@@ -409,7 +413,7 @@ Quick start
   dev watch                             # monitor progress
   dev diff my-feature                   # inspect the changes
   dev review my-feature                 # optional second-agent review
-  dev merge my-feature                  # integrate locally; nothing pushes
+  dev merge my-feature                  # integrate locally — merge never pushes
 ${index.join("\n")}
 
 Global options

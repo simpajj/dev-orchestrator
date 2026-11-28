@@ -91,7 +91,11 @@ test("spawn help: common options separate from advanced options — nothing lost
   }
   // behavioural details preserved: draft placeholders, capture layout, outcome classes
   assert.match(t, /\{\{linearBranch\}\}/);
-  assert.match(t, /Nothing is pushed/);
+  // push is conditional, never absolute: closing/"pr" pushes, grants gate it,
+  // and the worker never reads credentials
+  assert.match(t, /closing: "pr" pushes/);
+  assert.match(t, /depends on the gh tool grant/);
+  assert.match(t, /never see credentials/);
   assert.match(t, /completed, failed,\s*\n?interrupted, unknown/s);
 });
 

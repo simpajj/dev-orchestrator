@@ -2,7 +2,7 @@
 
 A local-first CLI for isolated AI coding tasks. Each task gets a Git worktree, a terminal session (Rex or tmux), and a Pi agent backed by OpenRouter.
 
-Workers commit by default. Merges require human approval and stay local: `dev merge` never pushes. Workers can push when the `gh` tool grant is enabled. Pushes use SSH through the audited sandbox gateway and require per-use 1Password approval.
+Workers commit by default. Merges require human approval and stay local: `dev merge` never pushes. Workers can push when the `gh` tool grant is enabled and the token allows writes — or when you prompt an interactive agent to; what a worker can never do is read the token. Pushes use SSH through the audited sandbox gateway and require per-use 1Password approval.
 
 **New here?** Follow the [Quickstart](docs/quickstart.md) to install dependencies, set up credentials, and run a first smoke test.
 
@@ -126,7 +126,7 @@ dev clean fix-login
 
 ## Headless workers
 
-`dev spawn` runs Pi in JSON mode, streams events into the pane, and exits when the run finishes. Unless `--raw` is set, it asks the worker to commit its changes with `git add -A && git commit`. It does not push.
+`dev spawn` runs Pi in JSON mode, streams events into the pane, and exits when the run finishes. The default closing instruction asks the worker to commit with `git add -A && git commit` and stop; a profile's `closing: "pr"` pushes and opens draft pull requests instead. Whether a worker can push at all depends on the `gh` tool grant and the token's write access — workers never see credentials; pushes authenticate orchestrator-side.
 
 Workers branch from the default merge target, or from `--base` when supplied.
 
