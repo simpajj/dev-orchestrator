@@ -214,6 +214,9 @@ async function main(): Promise<void> {
         backend: str(flags, "backend"),
         profile: str(flags, "profile"),
         issue,
+        fallbackModel: str(flags, "fallback-model"),
+        fallbackThinking: str(flags, "fallback-thinking"),
+        monitor: str(flags, "monitor"),
       };
       await cmdSpawn(opts);
       return;

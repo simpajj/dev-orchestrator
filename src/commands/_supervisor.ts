@@ -1,41 +1,40 @@
 import { backendForTask } from "../lib/backends/index.ts";
 import { findTaskAnywhere, upsertTask } from "../lib/state.ts";
+import { loadConfig } from "../lib/config.ts";
 import { notifyCompletion } from "../lib/notify.ts";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import {
-  owningRootOf,
   awaitWorkerOutcome,
   runWorkflow,
+  owningRootOf as workflowOwningRootOf,
   type WorkflowDeps,
   type WorkflowResult,
 } from "../lib/review/workflow.ts";
 import { launchReviewWorker } from "../lib/review/launch.ts";
 import { killGatewayForTask } from "../lib/sandbox/gateway-proc.ts";
+import {
+  superviseImplRun,
+  owningRootOf,
+  type SuperviseDeps,
+  type SuperviseResult,
+} from "../lib/execution/supervise.ts";
+import { descendantsOf, killPids, listProcessTable, pidsMatching } from "../lib/proctree.ts";
+import type { GitEvidence } from "../lib/monitor/handoff.ts";
+
+const run = promisify(execFile);
 
 /**
  * Internal: detached workflow supervisor (spawned by dev spawn/start when
- * --review or sandboxing is active). Survives terminal closure and
- * orchestrator exit. Owns the task's gateway lifetime; exits when the
- * workflow reaches a terminal state (or, without a workflow, when the
- * implementation worker does).
+ * --review or sandboxing is active — and, since execution monitoring, for
+ * every headless worker). Survives terminal closure and orchestrator exit.
+ * Owns the task's gateway lifetime, records worker outcomes, and — since
+ * execution monitoring — watches the worker's event stream for loops,
+ * language drift and stalled commands, enforcing the recovery ladder
+ * (lib/execution/supervise.ts) OUTSIDE the agent.
  */
 export async function cmdSupervisor(taskId: string): Promise<void> {
-  const deps: WorkflowDeps = {
-    now: () => Date.now(),
-    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-    log: (line) => console.error(line), // stderr: invisible when detached, visible when run manually
-    loadTask: (id) => findTaskAnywhere(id),
-    save: (task) => upsertTask(owningRootOf(task), task),
-    awaitWorkerExit: async (sessionId, paneId) => {
-      const task = deps.loadTask(taskId);
-      const backend = task ? backendForTask(task) : null;
-      if (!backend) return { ok: false, exitCode: null };
-      const r = await backend.wait(sessionId, paneId);
-      if (r.kind === "exited") return { ok: true, exitCode: r.exitCode };
-      if (r.kind === "timeout") return { ok: false, exitCode: null, timedOut: true };
-      return { ok: false, exitCode: null };
-    },
-    launchReview: (task) => launchReviewWorker(task),
-  };
+  const deps = await buildSuperviseDeps(taskId);
 
   const task = findTaskAnywhere(taskId);
   if (!task) {
@@ -45,29 +44,14 @@ export async function cmdSupervisor(taskId: string): Promise<void> {
 
   let result: WorkflowResult;
   if (!task.workflow) {
-    // No workflow (plain sandboxed worker): watch the impl worker, record
-    // its outcome, stop the gateway, exit.
-    const outcome = await awaitWorkerOutcome(task, "implementation", deps);
-    const fresh = findTaskAnywhere(taskId);
-    if (fresh && outcome) {
-      const runs = fresh.workers ?? [];
-      for (let i = runs.length - 1; i >= 0; i--) {
-        const w = runs[i]!;
-        if ((w.role ?? "implementation") === "implementation") {
-          if (outcome.status === "completed" || outcome.status === "failed" || outcome.status === "interrupted") {
-            w.outcome = outcome.status;
-            w.endedAt = new Date().toISOString();
-          }
-          break;
-        }
-      }
-      fresh.workers = runs;
-      if (fresh.status === "running" || fresh.status === "starting") fresh.status = "stopped";
-      upsertTask(owningRootOf(fresh), fresh);
-    }
-    result = { stage: "implementation", implOutcome: outcome?.status ?? null, reviewOutcome: null, stopped: true };
+    // No workflow (plain worker): supervise the implementation run —
+    // monitoring, backstops, recovery — then record the outcome and stop
+    // the gateway.
+    const outcome = await superviseImplRun(taskId, deps);
+    recordOutcome(taskId, outcome, deps);
+    result = { stage: "implementation", implOutcome: outcome.status, reviewOutcome: null, stopped: true };
   } else {
-    result = await runWorkflow(taskId, deps);
+    result = await runWorkflow(taskId, await buildWorkflowDeps(taskId));
   }
 
   const final = findTaskAnywhere(taskId);
@@ -82,4 +66,137 @@ export async function cmdSupervisor(taskId: string): Promise<void> {
   if (result.reviewOutcome) {
     notifyCompletion(taskId, `review ${result.reviewOutcome}`);
   }
+}
+
+/** Record a supervise outcome on the latest implementation run (idempotent). */
+function recordOutcome(taskId: string, outcome: SuperviseResult, deps: SuperviseDeps): void {
+  const task = findTaskAnywhere(taskId);
+  if (!task) return;
+  const runs = task.workers ?? [];
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const w = runs[i]!;
+    if ((w.role ?? "implementation") === "implementation") {
+      if (outcome.status === "completed" || outcome.status === "failed" || outcome.status === "interrupted") {
+        w.outcome = outcome.status;
+        w.endedAt = new Date().toISOString();
+      }
+      break;
+    }
+  }
+  task.workers = runs;
+  if (task.status === "running" || task.status === "starting") task.status = "stopped";
+  upsertTask(workflowOwningRootOf(task), task);
+  void deps;
+}
+
+/** Build the injected dependency set for the execution supervisor. */
+export async function buildSuperviseDeps(taskId: string): Promise<SuperviseDeps> {
+  const deps: SuperviseDeps = {
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    log: (line) => console.error(line),
+    loadTask: (id) => findTaskAnywhere(id),
+    save: (task) => upsertTask(owningRootOf(task), task),
+    awaitWorkerExit: async (sessionId, paneId, seconds) => {
+      const task = deps.loadTask(taskId);
+      const backend = task ? backendForTask(task) : null;
+      if (!backend) return { kind: "failed", exitCode: null };
+      const r = await backend.wait(sessionId, paneId, seconds);
+      if (r.kind === "exited") return { kind: "exited", exitCode: r.exitCode };
+      if (r.kind === "timeout") return { kind: "timeout", exitCode: null };
+      return { kind: "failed", exitCode: null };
+    },
+    closePane: async (sessionId, paneId) => {
+      const task = deps.loadTask(taskId);
+      if (!task) return;
+      const backend = backendForTask(task);
+      await backend.close(sessionId, paneId);
+    },
+    relaunchInSession: async (task, fallbackRepoRoot, args, label) => {
+      const { relaunchInSession } = await import("../lib/tasks.ts");
+      return relaunchInSession(task, fallbackRepoRoot, args, label);
+    },
+    loadConfig: () => loadConfig(),
+    gitEvidence: async (worktree, base): Promise<GitEvidence> => {
+      // Read-only git evidence, bounded; a missing worktree or failed git
+      // is "no evidence", never a recovery blocker.
+      let status = "";
+      let diffStat = "";
+      try {
+        status = (await run("git", ["-C", worktree, "status", "--porcelain"], { timeout: 10_000 })).stdout;
+      } catch {
+        status = "";
+      }
+      try {
+        const args = ["-C", worktree, "diff", "--stat"];
+        if (base) args.push(base);
+        const out = await run("git", args, { timeout: 15_000 });
+        const lines = out.stdout.split("\n");
+        diffStat = lines.slice(-12).join("\n");
+      } catch {
+        diffStat = "";
+      }
+      return { status, diffStat, hasUncommittedChanges: status.trim().length > 0 };
+    },
+    findRunPid: async (runDir) => {
+      try {
+        const table = await listProcessTable();
+        const marker = `${runDir}/run.sh`;
+        const pids = pidsMatching(marker, table).filter((pid) => pid !== process.pid);
+        return pids.length > 0 ? pids[0]! : null;
+      } catch {
+        return null;
+      }
+    },
+    findPiPid: async (runShPid) => {
+      try {
+        const table = await listProcessTable();
+        const candidates = descendantsOf(runShPid, table).filter((pid) => {
+          const row = table.find((r) => r.pid === pid);
+          return row !== undefined && row.command.includes("--mode json");
+        });
+        return candidates.length > 0 ? candidates[0]! : null;
+      } catch {
+        return null;
+      }
+    },
+    killPids: (pids) => killPids(pids, { graceMs: 2_000, cleanupMs: 5_000 }),
+    listDescendants: async (pid) => {
+      try {
+        const table = await listProcessTable();
+        return descendantsOf(pid, table);
+      } catch {
+        return [];
+      }
+    },
+    notify: (id, message) => notifyCompletion(id, message),
+  };
+  return deps;
+}
+
+/** WorkflowDeps with execution monitoring wired into the impl stage. */
+export async function buildWorkflowDeps(taskId: string): Promise<WorkflowDeps> {
+  const supervise = await buildSuperviseDeps(taskId);
+  return {
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    log: (line) => console.error(line),
+    loadTask: (id) => findTaskAnywhere(id),
+    save: (task) => upsertTask(owningRootOf(task), task),
+    awaitWorkerExit: async (sessionId, paneId) => {
+      const task = findTaskAnywhere(taskId);
+      const backend = task ? backendForTask(task) : null;
+      if (!backend) return { ok: false, exitCode: null };
+      const r = await backend.wait(sessionId, paneId);
+      if (r.kind === "exited") return { ok: true, exitCode: r.exitCode };
+      if (r.kind === "timeout") return { ok: false, exitCode: null, timedOut: true };
+      return { ok: false, exitCode: null };
+    },
+    launchReview: (task) => launchReviewWorker(task),
+    monitorImpl: async (id) => {
+      const result = await superviseImplRun(id, supervise);
+      if (result.status === "unknown" && !result.summary) return null;
+      return { status: result.status, reason: result.reason };
+    },
+  };
 }

@@ -12,7 +12,7 @@ Workers commit by default. Merges require human approval and stay local: `dev me
 dev CLI (zero runtime dependencies)
  ├── Git worktrees       → task isolation
  ├── Terminal backend    → Rex or tmux (src/lib/backends/)
- └── Pi                  → agent runtime (src/lib/pi.ts)
+ └── Pi                  → agent runtime (src/lib/pi.ts + worker extension)
       └── OpenRouter     → z-ai/glm-5.3-flash, thinking=max by default
 ```
 
@@ -260,6 +260,93 @@ evidence:
 - **Runaway** — 8 or more tool errors in the current run of a live worker.
   Tool-error events carry no timestamps, so this is a cumulative count,
   not a per-window rate.
+
+## Execution monitoring and recovery
+
+Headless workers are supervised by a detached process (spawned with the
+worker) that watches the run's event stream and enforces reliability rules
+independently of the model. The in-pane worker loads a Pi extension
+(`extensions/worker-monitor.ts`) that runs the same detection engine
+in-process, where it can intervene directly.
+
+What is monitored (all thresholds configurable in
+`~/.dev/config.json` under `execution`):
+
+- **Loops** — repeated identical tool calls (warn at 3, recover at 5),
+  repeated identical failing commands, repeated edits of the same file
+  without any verification between. Read-only inspection is never a loop.
+- **No progress** — turns without observable change (first-time file
+  reads, first-time successful commands, successful edits, test outcomes
+  count as progress; more text does not). A progress report is requested
+  at 5 turns (its answer is kept as a handoff); recovery triggers at 8.
+- **Language drift** — assistant prose substantially in an unexpected
+  language (default: anything non-Latin for `en`). Tool calls proposed by
+  a drifted response are blocked and one correction is requested;
+  persistent drift (2 messages) triggers recovery. Source code, terminal
+  output and legitimate multilingual content are never flagged — only
+  assistant prose is scanned, with code/URLs/paths stripped first.
+- **Repository conventions** — package.json scripts, the package manager
+  (lockfiles), Makefile targets and AGENTS.md are discovered at session
+  start. Direct runner invocations that bypass an established script
+  (`npx jest` when `npm test` exists) are noted once, then blocked when
+  repeated. Direct invocations are legal when the repo defines no
+  wrapping script.
+
+What the harness enforces OUTSIDE the agent (never model-dependent):
+
+- **Command deadlines** — every bash command the worker runs is executed
+  by a supervised executor in its own process group. The agent's timeout
+  is advisory (honored when shorter, capped when longer); the harness
+  deadline is authoritative. A stalled command tree is terminated
+  SIGTERM → SIGKILL with bounded cleanup; survivors are reported, never
+  hidden. A supervisor backstop kills stalled command subtrees the
+  extension cannot see (per-pid, never the agent process itself).
+- **Run limits** — optional max duration and estimated-cost budget per
+  run; exceeding either stops the worker and flags intervention.
+
+Recovery (bounded by `execution.recovery.maxAttempts`, default 1):
+
+When a run becomes unhealthy (persistent loop, persistent language drift,
+no-progress threshold, agent-side recovery markers), the supervisor
+stops the worker, verifies its process tree is gone, writes a
+checkpoint (`checkpoint.json` — observed evidence + live git state; a
+model-authored `handoff.md` when one was captured), and relaunches a
+FRESH pi conversation in the same session with a recovery prompt that
+instructs the agent to inspect the existing diff first and continue from
+current state. Worktrees and branches are never reset, cleaned or
+discarded. Recovery runs live inside the original run directory so the
+prepared sandbox stays valid.
+
+If a recovery run fails again, the ladder escalates to the fallback
+model (`execution.recovery.fallbackModel`, or per-task
+`dev spawn --fallback-model`); if the fallback also fails (or attempts
+are exhausted), the worker stops and the task is flagged
+INTERVENTION REQUIRED (`dev status` shows it; `dev watch` notifies).
+
+Every run records an execution summary (`execution.json` in the run
+dir): model, provider, turns, tool calls, command timeouts, recoveries,
+escalations, language anomalies, loop detections, convention
+deviations, token usage, estimated cost and final status.
+`dev status <slug>` shows the concise form. Estimated cost comes from
+provider-reported usage in the captured stream — it is an estimate, not
+billing data.
+
+```jsonc
+// ~/.dev/config.json — execution block (all optional, shown with defaults)
+{
+  "execution": {
+    "monitoring": { "enabled": true, "thresholds": { "identicalToolCallWarn": 3 } },
+    "recovery": { "enabled": true, "maxAttempts": 1, "fallbackModel": null },
+    "language": { "enabled": true, "expectedLanguage": "en" },
+    "process": { "commandTimeoutSeconds": 600, "terminationGraceSeconds": 5, "cleanupTimeoutSeconds": 10 },
+    "limits": { "maxDurationMinutes": null, "maxEstimatedCostUsd": null }
+  }
+}
+```
+
+`dev spawn --monitor=off` disables monitoring for one worker (outcomes
+are still recorded). Recovery metadata lives on the task record
+(`execution.recoveries` etc.) — `dev doctor` never mutates it.
 
 Worker completion triggers a terminal bell and a macOS notification from
 `dev watch`, `dev wait`, and the review supervisor (reviews only — watch

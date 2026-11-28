@@ -12,6 +12,49 @@ import {
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ToolGrants } from "./sandbox/grants.ts";
+import { DEFAULT_THRESHOLDS, type MonitorThresholds } from "./monitor/types.ts";
+import { DEFAULT_LANGUAGE_CONFIG, type LanguageConfig } from "./monitor/lang.ts";
+import { DEFAULT_RECOVERY_CONFIG, type RecoveryConfig } from "./recovery.ts";
+
+/** Process-supervision timeouts (spec §4). All in seconds in the file. */
+export interface ProcessTimeouts {
+  /**
+   * Authoritative per-command deadline (seconds). The agent's own timeout
+   * is advisory: honored when SHORTER, capped by this when longer or
+   * absent. null disables the harness deadline (the agent's timeout, if
+   * any, still applies — but an absent one means unbounded). Default 600.
+   */
+  commandTimeoutSeconds: number | null;
+  /** SIGTERM grace before SIGKILL (seconds). Default 5. */
+  terminationGraceSeconds: number;
+  /** Hard bound on the whole cleanup phase (seconds). Default 10. */
+  cleanupTimeoutSeconds: number;
+}
+
+/** Worker execution limits enforced OUTSIDE the agent (supervisor). */
+export interface ExecutionLimits {
+  /** Overall worker deadline per run (minutes). null = unbounded. */
+  maxDurationMinutes: number | null;
+  /**
+   * Estimated-cost budget per run (USD), from provider-reported usage.
+   * This is an ESTIMATE from captured events, not billing data — enforced
+   * only as far as evidence exists, and recorded separately.
+   */
+  maxEstimatedCostUsd: number | null;
+}
+
+/** The `execution` config block: monitoring, recovery, language, process
+ *  supervision and budget limits. Every field optional; defaults below. */
+export interface ExecutionConfig {
+  monitoring?: {
+    enabled?: boolean;
+    thresholds?: Partial<MonitorThresholds>;
+  };
+  recovery?: Partial<RecoveryConfig>;
+  language?: Partial<LanguageConfig>;
+  process?: Partial<ProcessTimeouts>;
+  limits?: Partial<ExecutionLimits>;
+}
 
 export interface Config {
   /** Default OpenRouter model for launched agents. */
@@ -64,6 +107,11 @@ export interface Config {
    * Explicit CLI flags override profile values. See README "Profiles".
    */
   profiles?: Record<string, ProfileConfig>;
+  /**
+   * Execution reliability: monitoring, recovery, language checks, process
+   * supervision and limits. See README "Execution monitoring and recovery".
+   */
+  execution?: ExecutionConfig;
 }
 
 /** One named workflow profile (see Config.profiles). */
@@ -93,6 +141,41 @@ const DEFAULTS: Config = {
   defaultModel: "z-ai/glm-5.3-flash",
   defaultThinking: "max",
 };
+
+// --- execution defaults ------------------------------------------------------
+
+export const DEFAULT_PROCESS_TIMEOUTS: ProcessTimeouts = {
+  commandTimeoutSeconds: 600,
+  terminationGraceSeconds: 5,
+  cleanupTimeoutSeconds: 10,
+};
+
+export const DEFAULT_EXECUTION_LIMITS: ExecutionLimits = {
+  maxDurationMinutes: null,
+  maxEstimatedCostUsd: null,
+};
+
+/** Fully-resolved execution config (defaults + file overrides). */
+export interface ResolvedExecution {
+  monitoring: { enabled: boolean; thresholds: MonitorThresholds };
+  recovery: RecoveryConfig;
+  language: LanguageConfig;
+  process: ProcessTimeouts;
+  limits: ExecutionLimits;
+}
+
+export function resolveExecution(exec: ExecutionConfig | undefined): ResolvedExecution {
+  return {
+    monitoring: {
+      enabled: exec?.monitoring?.enabled ?? true,
+      thresholds: { ...DEFAULT_THRESHOLDS, ...exec?.monitoring?.thresholds },
+    },
+    recovery: { ...DEFAULT_RECOVERY_CONFIG, ...exec?.recovery },
+    language: { ...DEFAULT_LANGUAGE_CONFIG, ...exec?.language },
+    process: { ...DEFAULT_PROCESS_TIMEOUTS, ...exec?.process },
+    limits: { ...DEFAULT_EXECUTION_LIMITS, ...exec?.limits },
+  };
+}
 
 function globalConfigPath(): string {
   return join(process.env.DEV_STATE_ROOT ?? join(homedir(), ".dev"), "config.json");

@@ -5,6 +5,7 @@ import { backendForTask, backendKindOfTask } from "../lib/backends/index.ts";
 import { resolveTask, resolutionError, latestWorkerRun, loadTasks, reposOf, upsertTask, type Task } from "../lib/state.ts";
 import { attachPiSession, latestWorkerDir, readWorkerOutcome, taskUsage, usageForRole } from "../lib/workers/store.ts";
 import { liveSignals, describeSignals } from "../lib/workers/live.ts";
+import { readExecutionSummary, describeExecution } from "../lib/execution.ts";
 import { formatCost, formatUsage } from "../lib/workers/usage.ts";
 import { fail, info } from "../lib/ui.ts";
 import { table } from "../lib/table.ts";
@@ -139,6 +140,13 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
     // long time, or one flailing through tool errors.
     if (live.signals && (live.signals.stalled || live.signals.runaway)) {
       info(`  Worker          ${describeSignals(live.signals)}`);
+    }
+    // Execution evidence (monitoring/recovery summary) — concise by design;
+    // the full record is execution.json in the run dir.
+    const execDir = latestWorkerDir(task);
+    const execution = execDir ? readExecutionSummary(execDir) : null;
+    if (execution && (execution.turns > 0 || execution.recoveries > 0 || execution.interventionRequired)) {
+      info(`  Execution       ${describeExecution(execution)}`);
     }
     // Usage line in single-task mode: cheap (a few file reads), and this is
     // where a human decides whether to keep, merge, or kill a task.

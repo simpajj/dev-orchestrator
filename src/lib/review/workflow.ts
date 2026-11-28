@@ -51,6 +51,13 @@ export interface WorkflowDeps {
   launchReview(task: Task): Promise<void>;
   /** Blocking wait for a worker process to exit. */
   awaitWorkerExit(sessionId: string, paneId: string): Promise<WorkerExitResult>;
+  /**
+   * Execution-monitored implementation wait (lib/execution/supervise.ts):
+   * watches the run's event stream, backstops stalled commands, enforces
+   * limits, and runs the recovery ladder. Returns the terminal outcome of
+   * the CURRENT run lineage. Absent → plain awaitWorkerOutcome polling.
+   */
+  monitorImpl?(taskId: string): Promise<{ status: string; reason?: string } | null>;
 }
 
 /** Owning state-file repo root (normalised tasks carry repos[0]). */
@@ -211,14 +218,20 @@ export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<W
     }
 
     if (wf.stage === "implementation") {
-      const outcome = await awaitWorkerOutcome(task, "implementation", deps);
-      if (outcome?.status === "timeout") {
+      const outcome = deps.monitorImpl
+        ? await deps.monitorImpl(taskId)
+        : await awaitWorkerOutcome(task, "implementation", deps);
+      if (outcome === null) {
+        deps.log(`[workflow] ${taskId}: implementation outcome unknown — review NOT launched`);
+        return { stage: "implementation", implOutcome: null, reviewOutcome: null, stopped: true };
+      }
+      if (outcome.status === "timeout") {
         deps.log(`[workflow] ${taskId}: wait timed out; implementation still running`);
         return { stage: "implementation", implOutcome: null, reviewOutcome: null, stopped: false, timedOut: true };
       }
-      if (!outcome || outcome.status === "unknown") {
+      if (outcome.status === "unknown") {
         deps.log(`[workflow] ${taskId}: implementation outcome unknown — review NOT launched`);
-        return { stage: "implementation", implOutcome: outcome?.status ?? null, reviewOutcome: null, stopped: true };
+        return { stage: "implementation", implOutcome: outcome.status, reviewOutcome: null, stopped: true };
       }
       if (outcome.status !== "completed") {
         deps.log(`[workflow] ${taskId}: implementation ${outcome.status}${outcome.reason ? ` — ${outcome.reason}` : ""} — review NOT launched`);

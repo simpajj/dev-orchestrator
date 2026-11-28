@@ -62,6 +62,27 @@ export interface Task {
   contextDirs?: string[];
   /** Implementation → review workflow, present when opted in via --review. */
   workflow?: TaskWorkflow;
+  /**
+   * Execution-reliability bookkeeping (monitoring/recovery), owned by the
+   * detached supervisor. Additive-optional: older records read as absent.
+   * `recoveryInProgress` is a short-lived CAS guard against double recovery.
+   */
+  execution?: {
+    /** Fresh-context recoveries performed for this task (all lineages). */
+    recoveries?: number;
+    /** Model escalations performed. */
+    escalations?: number;
+    /** Reason of the most recent recovery/intervention. */
+    lastRecoveryReason?: string;
+    recoveryInProgress?: boolean;
+    /** Human attention needed: recovery exhausted or limits hit. */
+    interventionRequired?: boolean;
+    /** Task-level model override for escalated recoveries (--fallback-model). */
+    fallbackModel?: string;
+    fallbackThinking?: string;
+    /** Monitoring disabled for this task (dev spawn --monitor=off). */
+    monitoring?: false;
+  };
   /** Task-scoped network grants approved via the gateway dialog. */
   sandboxGrants?: string[];
   /** Detached gateway process pid (task lifetime). */
@@ -85,6 +106,14 @@ export interface Task {
      * runs from older versions and on interactive/review runs.
      */
     prompt?: string;
+    /** Model + thinking level this run launched with (recovery relaunches
+     *  reuse them; absent on runs from older versions). */
+    model?: string;
+    thinking?: string;
+    /** Set when this run is a fresh-context recovery from an earlier run. */
+    recoveredFrom?: string;
+    /** Set when this run launched with the escalation fallback model. */
+    escalated?: boolean;
   }>;
 }
 

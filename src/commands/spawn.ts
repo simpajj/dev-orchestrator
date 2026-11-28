@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { join } from "node:path";
 import { repoRootFrom, parseRepoPaths } from "../lib/git.ts";
-import { loadConfig } from "../lib/config.ts";
+import { loadConfig, resolveExecution } from "../lib/config.ts";
 import { fetchIssue, slugFromIssue, substitutePlaceholders, type IssueRef } from "../lib/issue.ts";
 import { resolveProfile } from "../lib/profile.ts";
 import { openRouterKeyPresent, piInstalled } from "../lib/pi.ts";
@@ -52,6 +52,12 @@ export interface SpawnOptions {
   profile?: string;
   /** Linear issue id/URL: derives the slug and substitutes prompt placeholders. */
   issue?: string;
+  /** Model for escalated recoveries (overrides config execution.recovery). */
+  fallbackModel?: string;
+  /** Thinking level for escalated recoveries. */
+  fallbackThinking?: string;
+  /** Disable execution monitoring + recovery for this worker (default on). */
+  monitor?: string; // "off" | undefined
 }
 
 const COMMIT_INSTRUCTION = `
@@ -288,6 +294,32 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   const eventsPath = join(workerDir, "events.jsonl");
   const exitCodePath = join(workerDir, "exit-code");
 
+  // Execution monitoring: the worker extension observes the run in-process
+  // (loops, language drift, repo-convention bypasses, supervised command
+  // execution) and the detached supervisor tails the same evidence. Both
+  // run the same engine; thresholds come from config.
+  const exec = resolveExecution(config.execution);
+  const monitorOn = opts.monitor !== "off" && exec.monitoring.enabled;
+  const monitorEnv: Record<string, string> = monitorOn
+    ? {
+        DEV_MONITOR_EXTENSION: join(import.meta.dirname, "..", "..", "extensions", "worker-monitor.ts"),
+        DEV_MONITOR_LOG: join(workerDir, "monitor.jsonl"),
+        DEV_RUN_DIR: workerDir,
+        DEV_TASK_ID: task.id,
+        DEV_MONITOR_CONFIG: JSON.stringify({
+          thresholds: exec.monitoring.thresholds,
+          language: exec.language,
+          process: {
+            commandTimeoutMs: exec.process.commandTimeoutSeconds !== null ? exec.process.commandTimeoutSeconds * 1_000 : null,
+            terminationGraceMs: exec.process.terminationGraceSeconds * 1_000,
+            cleanupTimeoutMs: exec.process.cleanupTimeoutSeconds * 1_000,
+          },
+          conventions: true,
+        }),
+      }
+    : {};
+  if (!monitorOn) info("  monitoring: OFF");
+
   // Sandbox (default ON; --sandbox=off disables): OS-enforced filesystem +
   // network policy around the whole worker process tree.
   const sandboxOn = opts.sandbox !== "off";
@@ -311,17 +343,17 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
             // sb.env is the same launcherEnv object (sb.grants.env aliases
             // it); use the top-level field so the env applies even when a
             // task has no grants (telemetry/version-check disable).
-            env: sb.env,
+            env: { ...sb.env, ...monitorEnv },
             signCommits: sb.grants.signCommits,
             gitConfig: sb.grants.gitConfig,
           }
-        : undefined,
+        : { env: monitorEnv },
     );
     sandboxAgentDir = sb.agentDir;
     for (const note of sb.grants?.notes ?? []) info(`  sandbox grant: ${note}`);
     info(`  sandbox: seatbelt (gateway [::1]:${sb.gatewayPort})`);
   } else {
-    runShPath = writeRunSh(workerDir);
+    runShPath = writeRunSh(workerDir, undefined, undefined, undefined, { env: monitorEnv });
     info("  sandbox: OFF (--sandbox=off)");
   }
   // Resume the previous pi conversation when recovering from a run that did
@@ -356,8 +388,9 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
       const relaunched = await relaunchInSession(task, primaryRoot, workerArgs, "Worker");
       task.workers = [
         ...(task.workers ?? []),
-        { dir: workerDir, startedAt, role: "implementation", prompt: prompt || undefined },
+        { dir: workerDir, startedAt, role: "implementation", prompt: prompt || undefined, model, thinking },
       ];
+      applyExecutionOverrides(task, opts, review);
       if (review && !task.workflow) {
         task.workflow = { review: true, stage: "implementation", reviewStatus: "pending" };
       }
@@ -365,7 +398,9 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
       info(`Relaunched worker in existing session ${task.sessionId} (pane ${relaunched}).`);
       if (resumeRef) info("  resuming the previous pi conversation");
       info(`  events file: ${eventsPath}`);
-      if (sandboxOn || review) spawnSupervisorDetached(task.id);
+      // The supervisor now owns outcome recording AND execution monitoring
+      // for every headless worker (not only sandboxed/reviewed ones).
+      spawnSupervisorDetached(task.id);
       return;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -419,18 +454,25 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   task.status = "running";
   task.workers = [
     ...(task.workers ?? []),
-    { dir: workerDir, startedAt, role: "implementation", prompt: prompt || undefined },
+    { dir: workerDir, startedAt, role: "implementation", prompt: prompt || undefined, model, thinking },
   ];
+  applyExecutionOverrides(task, opts, review);
   if (review) {
     task.workflow = { review: true, stage: "implementation", reviewStatus: "pending" };
   }
   upsertTask(primaryRoot, task);
 
+  // Detached supervisor: survives terminal closure. Owns outcome recording
+  // for every headless worker, plus execution monitoring (loop/language
+  // recovery, command backstops, limits) and the review launch when
+  // --review is on (idempotent, CAS-gated).
+  spawnSupervisorDetached(task.id);
+
   if (review) {
-    // Detached supervisor: survives terminal closure; launches the review
-    // when implementation completes (idempotent, CAS-gated).
-    spawnSupervisorDetached(task.id);
     info("  review: enabled (launches automatically when implementation completes)");
+  }
+  if (monitorOn) {
+    info(`  monitoring: on (recovery max ${exec.recovery.maxAttempts}, fallback ${exec.recovery.fallbackModel ?? "none"})`);
   }
 
   info(`Worker launched (model ${model}, thinking ${thinking})`);
@@ -438,4 +480,24 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   info(`  worker pane: ${workerPaneId}`);
   info(`  events file: ${eventsPath}`);
   info(`Next: dev wait ${task.id}  ·  dev logs ${task.id}  ·  dev diff ${task.id}`);
+}
+
+/**
+ * Persist task-level execution overrides from spawn flags (fallback model
+ * for escalated recoveries, monitoring opt-out). Idempotent: flags only
+ * overwrite when explicitly provided; --monitor=off always wins.
+ */
+function applyExecutionOverrides(task: Task, opts: SpawnOptions, review: boolean): void {
+  const wantsExecutionState =
+    opts.fallbackModel !== undefined ||
+    opts.fallbackThinking !== undefined ||
+    opts.monitor === "off" ||
+    review;
+  if (!wantsExecutionState) return;
+  task.execution = {
+    ...task.execution,
+    ...(opts.fallbackModel !== undefined ? { fallbackModel: opts.fallbackModel } : {}),
+    ...(opts.fallbackThinking !== undefined ? { fallbackThinking: opts.fallbackThinking } : {}),
+    ...(opts.monitor === "off" ? { monitoring: false as const } : {}),
+  };
 }

@@ -1,7 +1,8 @@
 import { repoRootFrom } from "../lib/git.ts";
 import { stopAgent } from "../lib/agent.ts";
 import { backendForTask, backendKindOfTask } from "../lib/backends/index.ts";
-import { resolveTask, resolutionError, upsertTask } from "../lib/state.ts";
+import { resolveTask, resolutionError, upsertTask, latestWorkerRun } from "../lib/state.ts";
+import { killTreeLive } from "../lib/proctree.ts";
 import { fail, info } from "../lib/ui.ts";
 
 export interface StopOptions {
@@ -20,6 +21,42 @@ export async function cmdStop(opts: StopOptions): Promise<void> {
     ? await stopAgent(task)
     : false;
   info(wasRunning ? "Agent interrupted." : "Agent pane was not running.");
+
+  // Orphan guard: killing the pane does not reliably kill its descendants
+  // (piped children, detached grandchildren reparent to launchd). Sweep the
+  // worker's process tree (run.sh → pi → children) before the session dies.
+  // Best-effort and bounded: failures never block the stop.
+  const run = latestWorkerRun(task, "implementation");
+  if (run) {
+    try {
+      const { listProcessTable, pidsMatching, descendantsOf } = await import("../lib/proctree.ts");
+      const table = await listProcessTable();
+      const runShPids = pidsMatching(`${run.dir}/run.sh`, table).filter((p) => p !== process.pid);
+      const targets = new Set<number>();
+      for (const pid of runShPids) {
+        targets.add(pid);
+        for (const d of descendantsOf(pid, table)) targets.add(d);
+      }
+      if (targets.size > 0) {
+        let survivors = 0;
+        let sweepFailed = false;
+        for (const root of runShPids) {
+          const result = await killTreeLive(root, { graceMs: 1_000, cleanupMs: 3_000 });
+          if (!result) sweepFailed = true;
+          else survivors += result.survived.length;
+        }
+        info(
+          sweepFailed
+            ? "Worker process sweep failed (process table unreadable) — check for orphaned processes."
+            : survivors === 0
+              ? `Worker process tree terminated (${targets.size} process${targets.size === 1 ? "" : "es"}).`
+              : `Warning: ${survivors} worker process(es) survived termination — see dev doctor --kill-runners.`,
+        );
+      }
+    } catch {
+      // never block the stop over the sweep
+    }
+  }
 
   if (await backend.sessionAlive(task.sessionId)) {
     await backend.killSession(task.sessionId);

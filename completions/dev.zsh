@@ -82,6 +82,9 @@ _dev() {
             '--raw[do not append commit instructions]' \
             '--profile[workflow profile from ~/.dev/config.json]:profile:' \
             '--issue[Linear issue id — derives the task slug]:issue:' \
+            '--fallback-model[model for escalated recoveries]:model:' \
+            '--fallback-thinking[thinking level for escalated recoveries]:level:(off minimal low medium high xhigh max)' \
+            '--monitor[execution monitoring]:mode:(off)' \
             '1:task id:_dev_slugs'
           ;;
         new)

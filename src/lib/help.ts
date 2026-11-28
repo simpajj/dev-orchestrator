@@ -192,12 +192,28 @@ Advanced options:
       Disable the OS sandbox (on by default; this is the only escape).
   --backend auto|rex|tmux
       Terminal backend for a NEW session (persisted on the task).
+  --fallback-model <id> / --fallback-thinking <level>
+      Model used when a worker needs a recovery relaunch with escalation
+      (second recovery failure). Overrides execution.recovery in config;
+      persisted on the task.
+  --monitor=off
+      Disable execution monitoring for this worker: no loop/language
+      detection, no automatic recovery, no command backstops. Outcomes
+      are still recorded. Monitoring is on by default (config:
+      execution.monitoring).
 
 Runs are captured under ~/.dev/projects/<primary-repo-key>/workers/
 <task-id>/<started-at>/ and classified on completion (completed, failed,
 interrupted, unknown) — see README "Run capture". dev retry re-runs a
 failed or interrupted run with its original prompt; a completed run
-belongs to the task (dev spawn again for a new assignment).`,
+belongs to the task (dev spawn again for a new assignment).
+
+Every headless worker is supervised by a detached process that watches
+the run's event stream: it detects loops, unexpected-language drift and
+no-progress runs, enforces command and run deadlines, and — when a run
+becomes unhealthy — recovers with a fresh session and a checkpoint
+(bounded attempts, optional fallback model). See README "Execution
+monitoring and recovery"; dev status <slug> shows the run summary.`,
 
   restart: `dev restart — relaunch the agent in the live session, resuming its conversation
 
