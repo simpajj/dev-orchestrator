@@ -49,15 +49,25 @@ export interface CleanOptions {
 export async function cmdClean(opts: CleanOptions): Promise<void> {
   const { slug, yes, force } = opts;
 
+  // Optional: the cwd repo root is only used to scope the lookup and as a
+  // fallback for legacy tasks without repos metadata. Tasks with full repos
+  // metadata are cleanable from anywhere.
   const repoRoot = await repoRootFrom(process.cwd());
-  if (!repoRoot) fail("not inside a git repository (run from your project)");
 
   // Cross-project lookup: tasks live in their primary repo's state file,
   // and orphaned test/leftover tasks must be cleanable from anywhere.
-  const task: Task | undefined = findTask(repoRoot, slug) ?? findTaskAnywhere(slug);
+  const task: Task | undefined =
+    (repoRoot ? findTask(repoRoot, slug) : undefined) ?? findTaskAnywhere(slug);
   if (!task) fail(`no task "${slug}" (dev list to see tasks)`);
 
-  const repos = reposOf(task, repoRoot);
+  if (!repoRoot && (!task.repos || task.repos.length === 0)) {
+    fail(
+      `task "${slug}" has no repos metadata and you are not inside its project repo; ` +
+        "run from inside the repo so the worktree and branch can be resolved",
+    );
+  }
+
+  const repos = reposOf(task, repoRoot ?? task.repos?.[0]?.repoRoot ?? "");
 
   const dirtyRepos: string[] = [];
   for (const r of repos) {
