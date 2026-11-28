@@ -21,12 +21,13 @@ import type { Config } from "./config.ts";
  * section: a config override may restyle descriptions, but cannot waive
  * the risk assessment or its hard floor for human review.
  *
- * Precedence: config override (prompts.commit / prompts.pullRequest in
- * ~/.dev/config.json, replaces the built-in section entirely) > built-in
- * defaults > repository AGENTS.md (wins where it specifies a DIFFERENT
- * format — a repo's history is still the repo's). This applies to the
- * commit and PR sections only; the risk guidelines and GitHub access
- * sections are always appended.
+ * Precedence: config override (prompts.commit / prompts.pullRequest /
+ * prompts.verification in ~/.dev/config.json, replaces the built-in
+ * section entirely) > built-in defaults > repository AGENTS.md (wins
+ * where it specifies a DIFFERENT format — a repo's history is still the
+ * repo's). This applies to the commit, PR and verification sections
+ * only; the risk guidelines and GitHub access sections are always
+ * appended.
  */
 
 export const DEFAULT_COMMIT_CONVENTIONS = `Commit message rules — apply to every commit you make:
@@ -70,6 +71,13 @@ export const DEFAULT_PR_CONVENTIONS = `Pull-request description rules — review
               lives in ## Risk).
 - Tone: plain and brief. No "This PR ...", no "seamlessly"/"robustly"-
   style adjectives, no emoji, no AI footers, no summary tables of files.
+- Line width: NEVER hard-wrap PR prose. Write each paragraph as a single
+  line and let the renderer wrap it to the window — GitHub renders every
+  newline inside a paragraph as a line break, so commit-style wrapping
+  produces ragged right edges and orphaned words mid-sentence. The
+  72-column wrap belongs to COMMIT MESSAGES only. Exception: lists,
+  tables and code fences keep one item/row per line; keep table rows
+  short enough to stay readable (roughly under 100 characters).
 - If the repository's AGENTS.md defines a PR format, it wins.`;
 
 /**
@@ -180,6 +188,36 @@ export const DEFAULT_RISK_GUIDELINES = `## Risk assessment guidelines
   enough to be useful. A missing or unexplained assessment or verdict
   defeats the process.`;
 
+export const DEFAULT_VERIFICATION_CONVENTIONS = `Verification conventions — how to run tests and checks in our repos:
+
+- Discover the repo's own entry points first: package.json scripts,
+  AGENTS.md, Makefile. Run them as written ("npm test",
+  "npm run test:unit") — they encode the runner and flags the repo wants.
+- NEVER invoke test runners directly ("npx jest", "jest",
+  "node --test", "npx vitest", "pytest") and never add tuning flags on
+  top of a repo command ("--runInBand", "--maxWorkers", "--watch",
+  "--silent"). If the repo has no script for what you need, say so in
+  your final answer instead of improvising an invocation.
+- "npx <tool>" is not a substitute for an installed dependency: it may
+  prompt for install confirmation, silently install into a throwaway
+  cache, or hang under the sandbox. If node_modules is missing, run the
+  repo's install command first, then use its scripts.
+- Scope verification to the change. If your work is additive, run the
+  narrowest suite that covers the files you touched — a specific test
+  file or directory passed through the repo's script (e.g.
+  "npm test -- src/sync"). The full suite belongs to CI; do not run it
+  to "make sure". Widen the scope only when you changed shared code,
+  configuration, or interfaces that other suites consume.
+- Stream test output: never pipe a test run into tail/head/less — you
+  will see nothing while it runs and a hung run will look alive. If
+  output must be captured, redirect it to a file and inspect the file
+  afterwards.
+- Every long-running command gets an explicit timeout on the tool call.
+  A verification command with no deadline can hang the whole session.
+- If tests need services (databases, brokers) that are not running,
+  stop and report what is missing — never fake passing results.
+- If the repository's AGENTS.md specifies how to run its tests, it wins.`;
+
 export const DEFAULT_GH_ACCESS = `GitHub access — how authentication works in your sandbox:
 
 - gh is authenticated server-side: the GH_TOKEN in your env is a placeholder
@@ -196,5 +234,6 @@ export const DEFAULT_GH_ACCESS = `GitHub access — how authentication works in 
 export function conventionsDocument(prompts?: Config["prompts"]): string {
   const commit = prompts?.commit?.trim() || DEFAULT_COMMIT_CONVENTIONS;
   const pr = prompts?.pullRequest?.trim() || DEFAULT_PR_CONVENTIONS;
-  return `# Commit and pull-request conventions\n\n## Commit messages\n\n${commit}\n\n## Pull-request descriptions\n\n${pr}\n\n${DEFAULT_RISK_GUIDELINES}\n\n## GitHub access\n\n${DEFAULT_GH_ACCESS}\n`;
+  const verification = prompts?.verification?.trim() || DEFAULT_VERIFICATION_CONVENTIONS;
+  return `# Commit and pull-request conventions\n\n## Commit messages\n\n${commit}\n\n## Pull-request descriptions\n\n${pr}\n\n# Verification conventions\n\n${verification}\n\n${DEFAULT_RISK_GUIDELINES}\n\n## GitHub access\n\n${DEFAULT_GH_ACCESS}\n`;
 }

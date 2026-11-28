@@ -69,6 +69,16 @@ export function interactiveRunSh(
           ]),
         ].join("\n");
   const envSource = `_env="$(dirname "$0")/env.sh"; [ -f "$_env" ] && . "$_env"; unset _env`;
+  // Anti-hang defaults for the agent's tool-driven commands, AFTER env.sh
+  // so a per-task env override wins. CI=true stops test runners from
+  // auto-entering watch mode (jest/vitest hang forever waiting for
+  // keystrokes no one will send); npm_config_yes stops npx's interactive
+  // install prompt, which blocks forever on closed stdin. See the same
+  // block in lib/workers/store.ts (worker run.sh) — keep them in sync.
+  const antiHangLines = [
+    `export CI="true"`,
+    `export npm_config_yes="true"`,
+  ].join("\n");
   const prefix =
     opts.sandboxPrefix && opts.sandboxPrefix.length > 0
       ? `PREFIX=(${opts.sandboxPrefix.map((a) => JSON.stringify(a)).join(" ")})`
@@ -92,6 +102,7 @@ cd "${opts.worktree}" || exit 127
 export DEV_LIFECYCLE_LOG="$1"
 ${agentDirLine}
 ${envSource}
+${antiHangLines}
 ${gitLines}
 ${proxyLines}
 ${cacheLines}

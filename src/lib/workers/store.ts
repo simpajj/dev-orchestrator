@@ -102,6 +102,15 @@ export function runShContent(
   const prefixLine = sandboxPrefix && sandboxPrefix.length > 0 ? `PREFIX=(${sandboxPrefix.map((a) => JSON.stringify(a)).join(" ")})` : `PREFIX=()`;
   const agentDirLine = agentDir ? `export PI_CODING_AGENT_DIR="${agentDir}"` : "";
   const envSource = `_env="$(dirname "$0")/env.sh"; [ -f "$_env" ] && . "$_env"; unset _env`;
+  // Anti-hang defaults for tool-driven runs, AFTER env.sh so a per-task
+  // env override wins. CI=true stops test runners from auto-entering
+  // watch mode on a TTY (jest/vitest hang forever waiting for keystrokes
+  // no one will send); npm_config_yes stops npx's interactive "Ok to
+  // proceed?" install prompt, which blocks forever on closed stdin.
+  const antiHangLines = [
+    `export CI="true"`,
+    `export npm_config_yes="true"`,
+  ].join("\n");
   const redactPipe = filterPath
     ? `| "${process.execPath}" ${JSON.stringify(filterPath)}`
     : "";
@@ -113,6 +122,7 @@ set -u
 cd "$1" || exit 127
 ${agentDirLine}
 ${envSource}
+${antiHangLines}
 ${gitSignOff}
 ${proxyLines}
 ${cacheLines}

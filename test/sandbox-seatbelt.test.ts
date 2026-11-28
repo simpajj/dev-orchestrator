@@ -499,6 +499,16 @@ test("run.sh: zero-secret model — env.sh sourced, insteadOf git config, NO_PRO
   assert.match(gh, /env\.sh/);
 });
 
+test("run.sh: anti-hang env — CI + npm_config_yes after env.sh so per-task env can override", () => {
+  const base = runShContent(7777, undefined, undefined, undefined, {});
+  assert.match(base, /export CI="true"/);
+  assert.match(base, /export npm_config_yes="true"/);
+  // ordering: env.sh sourced BEFORE the defaults, so env.sh wins on conflict
+  const envPos = base.indexOf("env.sh");
+  const ciPos = base.indexOf('export CI="true"');
+  assert.ok(envPos !== -1 && ciPos > envPos, "anti-hang defaults must come after env.sh");
+});
+
 test("run.sh: agentDir → PI_CODING_AGENT_DIR (session store must be the run dir — pi's default ~/.pi/agent/sessions is sandbox-denied)", () => {
   const withAgent = runShContent(7777, undefined, "/run/dir/pi-agent", undefined, {});
   assert.match(withAgent, /export PI_CODING_AGENT_DIR="\/run\/dir\/pi-agent"/);

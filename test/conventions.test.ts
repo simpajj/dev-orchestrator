@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { conventionsDocument, DEFAULT_COMMIT_CONVENTIONS, DEFAULT_PR_CONVENTIONS, DEFAULT_RISK_GUIDELINES, DEFAULT_GH_ACCESS } from "../src/lib/conventions.ts";
+import { conventionsDocument, DEFAULT_COMMIT_CONVENTIONS, DEFAULT_PR_CONVENTIONS, DEFAULT_RISK_GUIDELINES, DEFAULT_GH_ACCESS, DEFAULT_VERIFICATION_CONVENTIONS } from "../src/lib/conventions.ts";
 
 test("default GitHub access section: the truth agents need (zero-secret model)", () => {
   const t = DEFAULT_GH_ACCESS;
@@ -126,8 +126,50 @@ test("conventionsDocument: both sections, config overrides replace wholesale", (
   assert.match(custom, /Mandatory human review/);
 });
 
+test("default PR conventions: prose is never hard-wrapped (GitHub renders newlines as breaks)", () => {
+  const t = DEFAULT_PR_CONVENTIONS;
+  assert.match(t, /NEVER hard-wrap PR prose/);
+  assert.match(t, /single\s+line/);
+  // the 72-column wrap is scoped to commit messages so it cannot leak
+  assert.match(t, /72-column wrap belongs to COMMIT MESSAGES only/);
+  // lists/tables keep line structure, but stay short
+  assert.match(t, /code fences keep one item\/row per line/);
+  assert.match(t, /under 100 characters/);
+});
+
 test("conventionsDocument: empty-string overrides fall back to defaults", () => {
   const doc = conventionsDocument({ commit: "   ", pullRequest: "" });
   assert.match(doc, /imperative mood/);
   assert.match(doc, /Lead with WHY/);
+});
+
+test("default verification conventions: repo scripts over direct runner invocations, narrow scope", () => {
+  const t = DEFAULT_VERIFICATION_CONVENTIONS;
+  // use the repo's own entry points, never raw runner invocations
+  assert.match(t, /package\.json scripts/);
+  assert.match(t, /NEVER invoke test runners directly/);
+  assert.match(t, /npx jest/);
+  assert.match(t, /--runInBand/);
+  // additive work → narrowest suite; full suite belongs to CI
+  assert.match(t, /narrowest suite/);
+  assert.match(t, /full suite belongs to CI/);
+  // anti-hang hygiene: stream output, explicit deadlines, npx caveat
+  assert.match(t, /never pipe a test run into tail\/head\/less/);
+  assert.match(t, /explicit timeout/);
+  assert.match(t, /throwaway\s+cache/);
+  // AGENTS.md still wins where it specifies how to run tests
+  assert.match(t, /AGENTS\.md specifies how to run its tests, it wins/);
+});
+
+test("conventionsDocument: verification section present and overridable", () => {
+  const doc = conventionsDocument();
+  assert.match(doc, /# Verification conventions/);
+  assert.match(doc, /NEVER invoke test runners directly/);
+
+  const custom = conventionsDocument({ verification: "Run make check. Nothing else." });
+  assert.match(custom, /Run make check\. Nothing else\./);
+  assert.doesNotMatch(custom, /NEVER invoke test runners directly/); // replaced wholesale
+  // non-overridable sections survive
+  assert.match(custom, /## Risk assessment guidelines/);
+  assert.match(custom, /## GitHub access/);
 });

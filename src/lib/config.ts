@@ -45,7 +45,7 @@ export interface Config {
    */
   notify?: boolean;
   /**
-   * Instruction-text overrides for launched agents. Both replace the
+   * Instruction-text overrides for launched agents. Each replaces the
    * built-in section entirely when set; see lib/conventions.ts for the
    * defaults and precedence (repo AGENTS.md still wins where it defines a
    * different format).
@@ -55,6 +55,8 @@ export interface Config {
     commit?: string;
     /** Pull-request-description conventions. */
     pullRequest?: string;
+    /** Verification (test-running) conventions. */
+    verification?: string;
   };
   /**
    * Named workflow profiles for `dev spawn --profile <name>`: presets for
