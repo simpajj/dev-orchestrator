@@ -324,3 +324,34 @@ test("recovery repoints DEV_MONITOR_LOG/DEV_RUN_DIR at the recovery dir", async 
   // The OLD env.sh is not modified.
   assert.match(readFileSync(join(fx.runDir, "env.sh"), "utf8"), envRe(fx.runDir));
 });
+
+// --- interactive runs are never monitored ---------------------------------------
+
+const PROSE_TURN = JSON.stringify({ type: "turn_end", message: { role: "assistant", content: [], stopReason: "stop" } });
+
+test("interactive runs are never monitored: Q&A turns without file changes never trigger recovery", async () => {
+  const fx = new Fixture();
+  // dev start/restart record this flag on the run entry.
+  const task = findTask(fx.repoRoot, fx.task.id)!;
+  task.workers![0]!.mode = "interactive";
+  upsertTask(fx.repoRoot, task);
+
+  // Eight no-progress turns (the recover threshold) while the session is
+  // still alive, then the user exits pi normally. In a headless run this
+  // would fire no-progress-recover and replace the worker.
+  fx.script = [
+    { lines: Array(8).fill(PROSE_TURN).join("\n"), result: "timeout" },
+    { lines: COMPLETION_EVENTS, result: "exited", exitCode: 0 },
+  ];
+  const result = await superviseImplRun(fx.task.id, fx.deps());
+
+  assert.equal(result.status, "completed");
+  assert.equal(result.interventionRequired, false);
+  assert.equal(result.summary, null);
+  // The human owns the kill switch: no kill, no pane close, no headless
+  // relaunch, no intervention notice.
+  assert.equal(fx.kills.length, 0);
+  assert.equal(fx.closedPanes.length, 0);
+  assert.equal(fx.relaunches.length, 0);
+  assert.equal(fx.notifications.length, 0);
+});

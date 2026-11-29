@@ -142,7 +142,7 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
     ...(task.workers ?? []).filter(
       (w) => (w.role ?? "implementation") !== "implementation" || w.dir !== prevRunDir || w.outcome !== undefined,
     ),
-    { dir: runDir, startedAt, role: "implementation", piSessionId: prevPiSessionId },
+    { dir: runDir, startedAt, role: "implementation", piSessionId: prevPiSessionId, mode: "interactive" },
   ];
 
   const agentPaneId = await relaunchInSession(task, repoRoot, agentArgs).catch((err: unknown) =>

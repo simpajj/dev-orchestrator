@@ -63,7 +63,11 @@ evidence:
 
 Headless workers are supervised by a detached process (spawned with the
 worker) that watches the run's event stream and enforces reliability rules
-independently of the model. The in-pane worker loads a Pi extension
+independently of the model. Interactive sessions (`dev start`, `dev
+restart`) are never monitored: a human-driven conversation legitimately
+spends turns on reading and discussion (no observable change), and the
+human owns the kill switch — no recovery, backstops, or run limits apply.
+The in-pane worker loads a Pi extension
 (`extensions/worker-monitor.ts`) that runs the same detection engine
 in-process, where it can intervene directly.
 

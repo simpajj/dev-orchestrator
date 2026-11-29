@@ -100,6 +100,17 @@ export interface Task {
     outcome?: "completed" | "failed" | "interrupted" | "unknown";
     endedAt?: string;
     /**
+     * How this run was launched: "headless" (dev spawn — an unattended
+     * worker executing a task) or "interactive" (dev start/restart — a
+     * user-driven pi TUI session in the task's session). Execution
+     * monitoring/recovery applies to headless runs ONLY: a human-driven
+     * session legitimately spends turns without observable progress, and
+     * the human owns the kill switch. Absent on legacy entries → treated
+     * as headless (pre-flag behavior). Review runs are headless workers
+     * and are monitored.
+     */
+    mode?: "headless" | "interactive";
+    /**
      * Raw user prompt for headless spawn runs, BEFORE composition
      * (conventions, commit instruction, workspace map, context note are
      * re-generated fresh on each launch). Enables `dev retry`; absent on

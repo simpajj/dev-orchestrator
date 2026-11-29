@@ -132,6 +132,26 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
       return { status: "unknown", reason: "no live session for the worker", interventionRequired: false, recoveries: 0, escalations: 0, summary: null };
     }
 
+    // Interactive runs are NEVER execution-monitored. The monitor's health
+    // model — observable progress per turn (file changes, new commands,
+    // first-time reads) — is built for an unattended headless worker. A
+    // user-driven session legitimately spends turns on reading, thinking
+    // and discussion; a no-progress "recovery" there kills the user's
+    // session and relaunches a headless replacement. When a human is
+    // present they own the kill switch: plainWait (outcome evidence +
+    // gateway lifetime only), same exemption as --monitor=off.
+    if (run.mode === "interactive") {
+      const outcome = await plainWait(task, run, deps);
+      return {
+        status: outcome.status,
+        reason: outcome.reason,
+        interventionRequired: false,
+        recoveries: task.execution?.recoveries ?? 0,
+        escalations: task.execution?.escalations ?? 0,
+        summary: null,
+      };
+    }
+
     // Task-level overrides: --fallback-model/--fallback-thinking win over
     // config; --monitor=off disables monitoring (outcomes still recorded).
     const recoveryCfg: RecoveryConfig = {

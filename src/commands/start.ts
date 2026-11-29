@@ -164,7 +164,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   if (opts.review) {
     task.workers = [
       ...(task.workers ?? []).filter((w) => (w.role ?? "implementation") === "implementation"),
-      { dir: runDir, startedAt, role: "implementation" },
+      { dir: runDir, startedAt, role: "implementation", mode: "interactive" },
     ];
     task.workflow = { review: true, stage: "implementation", reviewStatus: "pending" };
   }
@@ -180,7 +180,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
       if (!task.workers?.some((w) => w.dir === runDir)) {
         task.workers = [
           ...(task.workers ?? []),
-          { dir: runDir, startedAt, role: "implementation", piSessionId: resume.piSessionId },
+          { dir: runDir, startedAt, role: "implementation", piSessionId: resume.piSessionId, mode: "interactive" },
         ];
       }
       upsertTask(repoRoot, task);
@@ -277,7 +277,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   if (!task.workers?.some((w) => (w.role ?? "implementation") === "implementation" && w.dir === runDir)) {
     task.workers = [
       ...(task.workers ?? []),
-      { dir: runDir, startedAt, role: "implementation", piSessionId: resume.piSessionId },
+      { dir: runDir, startedAt, role: "implementation", piSessionId: resume.piSessionId, mode: "interactive" },
     ];
   }
   upsertTask(repoRoot, task);
