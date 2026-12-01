@@ -139,6 +139,10 @@ dev new acme-1234-move-totals-to-sql \
 
 Comma-separate entries to scope several repos (`--base core:dev/x,web-app:dev/y`). Every repo's resolved base is validated before any worktree is created — an invalid ref fails atomically with a per-repo report instead of leaving earlier worktrees half-created with no task record for `dev clean` to find.
 
+### Empty (no-commit) repos
+
+A repo with no commits (`git init` only — unborn HEAD, no refs) has nothing to base a branch on, so `dev new` creates its worktree as an orphan: the `dev/<slug>` branch starts empty and gets its history from the first commit made in the worktree. The task record marks the repo `unborn` and its base names the not-yet-existing default branch. An explicit `--base` targeting an empty repo is rejected atomically — no ref can exist in it.
+
 ### Adopting existing branches
 
 `dev new` adopts an existing `dev/<slug>` branch instead of failing: a missing worktree is checked out from the branch, and a worktree already at the standard path is registered as-is. The recorded diff base is the explicit `--base` when given, otherwise the merge base with the default merge target (pass `--base` explicitly for stacked branches). Re-running `dev new` for an already-registered task reports it instead of erroring. This also recovers partial multi-repo runs: an orphan branch in one repo is adopted while missing branches are created fresh in the others.

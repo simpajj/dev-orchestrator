@@ -190,6 +190,27 @@ export async function deleteBranch(repoRoot: string, branch: string, force: bool
   await git(repoRoot, ["branch", flag, branch]);
 }
 
+/** True when HEAD resolves to a commit; false for an empty (unborn) repo. */
+export async function hasCommits(repoRoot: string): Promise<boolean> {
+  return gitOk(repoRoot, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+}
+
+/** Current branch name via symbolic-ref — works on an unborn HEAD (where
+ *  rev-parse --abbrev-ref fails). Null on a detached HEAD. */
+export async function headBranch(repoRoot: string): Promise<string | null> {
+  const name = await git(repoRoot, ["symbolic-ref", "--short", "HEAD"]).catch(() => null);
+  return name || null;
+}
+
+/**
+ * Create a worktree on a branch with no commits (unborn repo): the task
+ * branch starts empty and gets its history from the first commit made in
+ * it. Requires the explicit --orphan switch (git >= 2.42).
+ */
+export async function worktreeAddOrphan(repoRoot: string, worktree: string, branch: string): Promise<void> {
+  await git(repoRoot, ["worktree", "add", "--orphan", "-b", branch, worktree]);
+}
+
 /**
  * Default merge target: the upstream of the current branch if set,
  * otherwise origin/HEAD's target, otherwise "main".

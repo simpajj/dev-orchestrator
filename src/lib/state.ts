@@ -25,6 +25,9 @@ export interface TaskRepo {
   /** Base ref this repo's branch forked from (reviews diff against it).
    *  Multi-repo tasks may have independent bases; absent on legacy records. */
   base?: string;
+  /** Repo has no commits (unborn HEAD): the task branch starts empty and
+   *  `base` names the not-yet-existing default branch. Absent on legacy. */
+  unborn?: boolean;
 }
 
 export type WorkerRole = "implementation" | "review";

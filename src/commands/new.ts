@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { repoRootFrom, siblingWorktreePath, defaultMergeTarget, branchExists, worktreePathExists, parseRepoPaths, refExists, resolveBaseRef } from "../lib/git.ts";
+import { repoRootFrom, siblingWorktreePath, defaultMergeTarget, branchExists, hasCommits, headBranch, worktreePathExists, parseRepoPaths, refExists, resolveBaseRef } from "../lib/git.ts";
 import { createMultiRepoTask, createTask, parseBaseEntries, baseForRepo, type BaseEntries } from "../lib/tasks.ts";
 import { findTask } from "../lib/state.ts";
 import { fail, info } from "../lib/ui.ts";
@@ -27,21 +27,35 @@ export async function cmdNew(opts: NewOptions): Promise<void> {
     } else {
       const branch = `dev/${opts.slug}`;
       const worktree = siblingWorktreePath(repoRoot!, opts.slug);
-      // Show the resolved base (origin/-prefixed when local is missing).
+      // A repo with no commits (unborn HEAD) has no refs: the branch starts
+      // empty via an orphan worktree, and any explicit --base is a conflict.
+      const unborn = repoRoot ? !(await hasCommits(repoRoot)) : false;
       let shownBase = opts.base ?? "<default merge target>";
       if (repoRoot) {
-        const raw = opts.base ?? (await defaultMergeTarget(repoRoot));
-        try {
-          shownBase = (await resolveBaseRef(repoRoot, raw)) ?? raw;
-        } catch (err) {
-          fail(err instanceof Error ? err.message : String(err));
+        if (unborn) {
+          shownBase = opts.base ?? ((await headBranch(repoRoot)) ?? "main");
+        } else {
+          const raw = opts.base ?? (await defaultMergeTarget(repoRoot));
+          try {
+            shownBase = (await resolveBaseRef(repoRoot, raw)) ?? raw;
+          } catch (err) {
+            fail(err instanceof Error ? err.message : String(err));
+          }
         }
       }
       info("Would run:");
-      info(`  git worktree add -b ${branch} ${worktree} ${shownBase}`);
+      if (unborn) {
+        info(`  git worktree add --orphan -b ${branch} ${worktree}   # no commits yet — branch starts empty`);
+      } else {
+        info(`  git worktree add -b ${branch} ${worktree} ${shownBase}`);
+      }
       info(`# worktree: ${worktree}`);
-      info(`# branch:   ${branch}${opts.base ? "" : "  (from default merge target)"}`);
-      if (shownBase !== "<default merge target>" && !(await refExists(repoRoot!, shownBase))) {
+      info(`# branch:   ${branch}${opts.base ? "" : unborn ? "  (starts empty — repo has no commits)" : "  (from default merge target)"}`);
+      if (unborn) {
+        if (opts.base) {
+          info(`# CONFLICT: --base ${opts.base}: repo has no commits yet — omit --base; the branch starts empty`);
+        }
+      } else if (shownBase !== "<default merge target>" && !(await refExists(repoRoot!, shownBase))) {
         info(`# CONFLICT: base ${opts.base} does not exist locally or on remotes (git fetch --all may help)`);
       }
     }
@@ -119,16 +133,29 @@ async function multiRepoDryRun(opts: NewOptions): Promise<void> {
     resolvedNames.push(basename(root));
     const worktree = siblingWorktreePath(root, opts.slug);
     const scoped = baseForRepo(root, baseSpecs!);
-    const raw = scoped ?? (await defaultMergeTarget(root).catch(() => "<default merge target>"));
-    const target = raw === "<default merge target>" ? raw : ((await resolveBaseRef(root, raw).catch(() => null)) ?? raw);
+    const unborn = !(await hasCommits(root));
+    let target: string;
+    let raw: string | undefined;
+    if (unborn) {
+      target = (await headBranch(root)) ?? "main";
+    } else {
+      raw = scoped ?? (await defaultMergeTarget(root).catch(() => "<default merge target>"));
+      target = raw === "<default merge target>" ? raw : ((await resolveBaseRef(root, raw).catch(() => null)) ?? raw);
+    }
     const conflicts: string[] = [];
     if (await branchExists(root, branch)) conflicts.push(`branch ${branch} already exists`);
     if (await worktreePathExists(root, worktree)) conflicts.push(`worktree path already exists: ${worktree}`);
-    if (target !== "<default merge target>" && !(await refExists(root, target))) {
+    if (unborn) {
+      if (scoped) conflicts.push(`--base ${scoped}: repo has no commits yet — omit --base for it; the branch starts empty`);
+    } else if (target !== "<default merge target>" && !(await refExists(root, target))) {
       conflicts.push(`base ${raw} does not exist locally or on remotes (git fetch --all may help)`);
     }
     info(`  ${basename(root)} (${root})`);
-    info(`    git worktree add -b ${branch} ${worktree} ${target}`);
+    if (unborn) {
+      info(`    git worktree add --orphan -b ${branch} ${worktree}   # no commits yet — branch starts empty`);
+    } else {
+      info(`    git worktree add -b ${branch} ${worktree} ${target}`);
+    }
     for (const c of conflicts) info(`    CONFLICT: ${c}`);
   }
   for (const name of baseSpecs!.scoped.keys()) {

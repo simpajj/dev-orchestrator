@@ -30,6 +30,15 @@ function initRepo(parent: string, name: string): string {
   return root;
 }
 
+/** Freshly `git init`-ed repo: unborn HEAD, no commits, no refs. */
+function initEmptyRepo(parent: string, name: string): string {
+  const path = join(parent, name);
+  mkdirSync(path, { recursive: true });
+  const root = realpathSync(path);
+  git(root, ["init", "-q", "-b", "main"]);
+  return root;
+}
+
 test("parseBaseEntries: bare, scoped, mixed, and malformed input", () => {
   assert.deepEqual(parseBaseEntries(undefined), { scoped: new Map() });
 
@@ -237,6 +246,72 @@ test("createMultiRepoTask: invalid base still fails atomically when a repo has a
   );
   assert.equal(existsSync(join(parent, "core.worktrees", "adopt-atomic")), false);
   assert.equal(existsSync(join(parent, "web-app.worktrees", "adopt-atomic")), false);
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("createMultiRepoTask: empty repo (no commits) gets an orphan worktree", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "mr-empty-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "mr-empty-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+  const fresh = initEmptyRepo(parent, "data-extractors");
+
+  const task = await createMultiRepoTask([core, fresh], "mr-empty-1");
+  assert.equal(task.repos!.length, 2);
+  // core: created fresh on its default merge target.
+  assert.equal(git(task.repos![0]!.worktree, ["rev-parse", "HEAD"]), git(core, ["rev-parse", "main"]));
+  // data-extractors: no commits — task branch starts empty (unborn).
+  assert.equal(task.repos![1]!.unborn, true);
+  assert.match(git(task.repos![1]!.worktree, ["status", "--porcelain", "--branch"]), /^## No commits yet on dev\/mr-empty-1/);
+  assert.equal(git(task.repos![1]!.worktree, ["symbolic-ref", "--short", "HEAD"]), "dev/mr-empty-1");
+  // First commit in the orphan worktree creates the branch's history.
+  const wt = task.repos![1]!.worktree;
+  execFileSync("touch", [join(wt, "a.txt")]);
+  git(wt, ["add", "."]);
+  git(wt, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"]);
+  assert.equal(git(wt, ["rev-parse", "--abbrev-ref", "HEAD"]), "dev/mr-empty-1");
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("createMultiRepoTask: explicit --base on an empty repo fails atomically", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "mr-empty-base-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "mr-empty-base-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+  const fresh = initEmptyRepo(parent, "data-extractors");
+
+  await assert.rejects(
+    () => createMultiRepoTask([core, fresh], "mr-empty-2", "main"),
+    /--base main \(data-extractors\): repo has no commits yet/,
+  );
+  // Nothing was created.
+  assert.equal(existsSync(join(parent, "core.worktrees", "mr-empty-2")), false);
+  assert.equal(existsSync(join(parent, "data-extractors.worktrees", "mr-empty-2")), false);
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("createTask: empty repo creates an orphan worktree; explicit --base fails", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "sr-empty-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "sr-empty-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const fresh = initEmptyRepo(parent, "fresh");
+
+  const task = await createTask(fresh, "sr-empty-1");
+  assert.equal(task.base, "main");
+  assert.equal(task.repos![0]!.unborn, true);
+  assert.equal(git(task.worktree, ["symbolic-ref", "--short", "HEAD"]), "dev/sr-empty-1");
+  assert.match(git(task.worktree, ["status", "--porcelain", "--branch"]), /^## No commits yet on dev\/sr-empty-1/);
+
+  await assert.rejects(
+    () => createTask(fresh, "sr-empty-2", "dev/anything"),
+    /--base dev\/anything: repo has no commits yet/,
+  );
 
   rmSync(parent, { recursive: true, force: true });
   rmSync(stateRoot, { recursive: true, force: true });

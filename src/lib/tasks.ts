@@ -2,12 +2,15 @@ import { basename } from "node:path";
 import {
   branchExists,
   defaultMergeTarget,
+  hasCommits,
+  headBranch,
   mergeBase,
   refExists,
   repoRootFrom,
   resolveBaseRef,
   siblingWorktreePath,
   worktreeAdd,
+  worktreeAddOrphan,
   worktreeBranchAt,
   worktreeCheckout,
   worktreePathExists,
@@ -109,20 +112,34 @@ export async function createTask(
     throw new Error(`worktree path already exists: ${worktree}`);
   }
   const adopt = branchTaken || worktreeTaken;
-  const from = adopt
-    ? await adoptedBase(repoRoot, branch, base)
-    : base ?? (await defaultMergeTarget(repoRoot));
+  const unborn = !(await hasCommits(repoRoot));
+  let from: string;
+  if (unborn) {
+    if (base) {
+      throw new Error(
+        `--base ${base}: repo has no commits yet (${repoRoot}) — omit --base; the task branch starts empty`,
+      );
+    }
+    from = (await headBranch(repoRoot)) ?? "main";
+  } else {
+    from = adopt
+      ? await adoptedBase(repoRoot, branch, base)
+      : base ?? (await defaultMergeTarget(repoRoot));
+  }
   // Local ref wins; fall back to <remote>/<ref> (branch deleted locally but
   // alive on the remote). Unresolvable refs keep their name so the validation
-  // error below shows the user's original spelling.
-  const baseRef = (await resolveBaseRef(repoRoot, from)) ?? from;
+  // error below shows the user's original spelling. Unborn repos have no refs
+  // to resolve — their base names the (unborn) default branch.
+  const baseRef = unborn ? from : ((await resolveBaseRef(repoRoot, from)) ?? from);
 
-  // Mutations only after every check (atomic failure).
-  if (!(await refExists(repoRoot, baseRef))) {
+  // Mutations only after every check (atomic failure). Unborn repos have no
+  // refs to validate — their base names the unborn default branch.
+  if (!unborn && !(await refExists(repoRoot, baseRef))) {
     throw new Error(`base ref does not exist (local or remote): ${from} (in ${repoRoot}) — git fetch --all may help`);
   }
   if (!worktreeTaken) {
     if (branchTaken) await worktreeCheckout(repoRoot, worktree, branch);
+    else if (unborn) await worktreeAddOrphan(repoRoot, worktree, branch);
     else await worktreeAdd(repoRoot, worktree, branch, baseRef);
   }
 
@@ -139,7 +156,7 @@ export async function createTask(
     createdAt: new Date().toISOString(),
     // Normalized: single-repo tasks carry repos[0] too, so every consumer
     // (supervisor, watch, doctor) can persist via repos[0].repoRoot.
-    repos: [{ repoRoot, worktree, branch, base: from }],
+    repos: [{ repoRoot, worktree, branch, base: from, ...(unborn ? { unborn: true } : {}) }],
   };
   upsertTask(repoRoot, task);
   if (envCopied.length > 0) {
@@ -166,6 +183,9 @@ interface RepoPlan {
   adopt: boolean;
   /** Adopted worktree already registered at the standard path. */
   worktreeTaken: boolean;
+  /** Repo has no commits (unborn HEAD) — no base exists; the task branch
+   *  starts empty via an orphan worktree. */
+  unborn: boolean;
 }
 
 export async function createMultiRepoTask(
@@ -194,12 +214,32 @@ export async function createMultiRepoTask(
     }
     const adopt = branchTaken || worktreeTaken;
     const scoped = baseForRepo(root, baseSpecs);
-    const raw = adopt
-      ? await adoptedBase(root, branch, scoped)
-      : scoped ?? (await defaultMergeTarget(root));
-    // Fall back to <remote>/<ref> when the local ref is missing.
-    const from = (await resolveBaseRef(root, raw)) ?? raw;
-    plans.push({ repo: { repoRoot: root, worktree, branch, base: from }, adopt, worktreeTaken });
+    // A repo with no commits (freshly `git init`-ed) has no refs at all:
+    // no base can exist, so the task branch starts empty (orphan worktree).
+    const unborn = !(await hasCommits(root));
+    let raw: string;
+    if (unborn) {
+      if (scoped) {
+        throw new Error(
+          `--base ${scoped} (${basename(root)}): repo has no commits yet — omit --base for it; the task branch starts empty`,
+        );
+      }
+      raw = (await headBranch(root)) ?? "main";
+    } else {
+      raw = adopt
+        ? await adoptedBase(root, branch, scoped)
+        : scoped ?? (await defaultMergeTarget(root));
+    }
+    // Fall back to <remote>/<ref> when the local ref is missing. Unborn
+    // repos have nothing to resolve — their base names the (unborn) default
+    // branch the task branch starts empty on.
+    const from = unborn ? raw : ((await resolveBaseRef(root, raw)) ?? raw);
+    plans.push({
+      repo: { repoRoot: root, worktree, branch, base: from, ...(unborn ? { unborn: true } : {}) },
+      adopt,
+      worktreeTaken,
+      unborn,
+    });
   }
   if (plans.length === 0) throw new Error("no repositories resolved");
   const repos = plans.map((pl) => pl.repo);
@@ -215,8 +255,9 @@ export async function createMultiRepoTask(
   // Atomic base validation (see doc comment above) — adopted bases too.
   const missing: string[] = [];
   for (const r of repos) {
-    // Every repo was just pushed with a resolved base — hence the assertion.
-    if (!(await refExists(r.repoRoot, r.base!))) {
+    // Unborn repos have no refs to validate — their base names the default
+    // branch the task branch starts empty on.
+    if (!r.unborn && !(await refExists(r.repoRoot, r.base!))) {
       missing.push(`  ${basename(r.repoRoot)}: ${r.base} does not exist`);
     }
   }
@@ -231,6 +272,7 @@ export async function createMultiRepoTask(
     const r = pl.repo;
     if (!pl.worktreeTaken) {
       if (pl.adopt) await worktreeCheckout(r.repoRoot, r.worktree, r.branch);
+      else if (pl.unborn) await worktreeAddOrphan(r.repoRoot, r.worktree, r.branch);
       else await worktreeAdd(r.repoRoot, r.worktree, r.branch, r.base!);
     }
     await copyEnvFiles(r.repoRoot, r.worktree).catch(() => [] as string[]);
