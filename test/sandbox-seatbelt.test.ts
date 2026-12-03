@@ -9,7 +9,7 @@ import { runShContent, writeRunSh } from "../src/lib/workers/store.ts";
 import { toolGrantsFromConfig } from "../src/lib/sandbox/grants.ts";
 
 const home2 = () => process.env.HOME ?? os_homedir();
-import { withGitMetadata, gitWritePaths } from "../src/lib/sandbox/policy.ts";
+import { withGitMetadata, gitWritePaths, gitWritePathRegexps } from "../src/lib/sandbox/policy.ts";
 import type { SandboxPolicy } from "../src/lib/sandbox/types.ts";
 
 const IS_MAC = process.platform === "darwin";
@@ -103,6 +103,9 @@ test("git write paths: worktree .git file → gitdir + shared objects + own bran
   ]) {
     assert.ok(paths.includes(f), `missing namespace write path: ${f}`);
   }
+  // rebase's ref transaction takes the packed-refs lock even for loose-ref
+  // updates; the lock is authority-free (packed-refs itself stays denied)
+  assert.ok(paths.includes(join(rt, "repo/.git/packed-refs.lock")), "missing packed-refs.lock");
   assert.ok(!paths.some((p) => p.endsWith("/.git") || p.includes("/refs/heads/main")));
   const policy = withGitMetadata({
     writablePaths: [join(root, "wt-x")],
@@ -110,8 +113,49 @@ test("git write paths: worktree .git file → gitdir + shared objects + own bran
     sessionStorePath: "/tmp/s",
     gatewayPort: 1,
   });
-  // worktree + 10 git write paths (gitdir, objects, 4 own-ref files, 4 namespace dirs)
-  assert.equal(policy.writablePaths.length, 11);
+  // worktree + 11 git write paths (gitdir, objects, 4 own-ref files,
+  // 4 namespace dirs, packed-refs.lock)
+  assert.equal(policy.writablePaths.length, 12);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("git write regexps: gh-stack state namespace in the shared .git, nothing else", () => {
+  const root = mkdtempSync(join(tmpdir(), "sb-ghstack-"));
+  const repo = join(root, "repo");
+  mkdirSync(repo, { recursive: true });
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+  writeFileSync(join(repo, "f.txt"), "x\n");
+  execFileSync("git", ["add", "."], { cwd: repo });
+  execFileSync("git", ["commit", "-q", "-m", "i"], { cwd: repo });
+  execFileSync("git", ["worktree", "add", "-q", "-b", "dev/x", join(root, "wt-x"), "main"], { cwd: repo });
+  const [re] = gitWritePathRegexps(join(root, "wt-x"));
+  const rt = realpathSync(root);
+  // regex source is anchored, canonicalized and escaped
+  assert.equal(re, `^${regexLiteral(rt)}/repo/\\.git/\\.?gh-stack`);
+  const rx = new RegExp(re);
+  // the whole gh-stack family matches — flat state files, locks, the
+  // DOT-PREFIXED temp siblings atomic writes create, and a legacy
+  // .git/gh-stack/ catalog directory
+  for (const f of [
+    "gh-stack",
+    "gh-stack.lock",
+    "gh-stack-operation.lock",
+    "gh-stack-operation.lock.pre-worktree-migration",
+    "gh-stack-rebase-state",
+    "gh-stack-modify-state",
+    ".gh-stack-997364892",
+    ".gh-stack-rebase-state-517748945",
+    "gh-stack/state.yml",
+  ]) {
+    assert.ok(rx.test(join(rt, "repo/.git", f)), `must match: ${f}`);
+  }
+  // nothing else in .git matches — config (credentials), hooks, packed-refs
+  // (host branches), loose refs, the .git dir itself
+  for (const f of ["config", "packed-refs", "packed-refs.new", "hooks/pre-commit", "refs/heads/main", ""] as const) {
+    assert.ok(!rx.test(join(rt, "repo/.git", f)), `must NOT match: ${f || "<.git itself>"}`);
+  }
+  // plain repo (no .git file) and exotic git-dir placement → no regexes
+  assert.deepEqual(gitWritePathRegexps(repo), []);
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -288,6 +332,24 @@ test("ENFORCEMENT: git operations work in a sandboxed worktree", { skip: !IS_MAC
   assert.equal(denyWrite(join(root, "repo", ".git", "config")), false, ".git/config must stay non-writable");
   assert.equal(denyWrite(join(root, "repo", ".git", "refs", "heads", "main")), false, "host branch (outside dev/*) must stay non-writable");
   assert.equal(denyWrite(join(root, "repo", ".git", "refs", "heads", "release", "v1")), false, "other-namespace ref must stay non-writable");
+  // packed-refs: the HOST's ref storage — denied even though its .lock
+  // sibling (taken by every ref transaction) is granted
+  if (!existsSync(join(root, "repo", ".git", "packed-refs"))) {
+    writeFileSync(join(root, "repo", ".git", "packed-refs"), "# pack-refs-with: peeled\n");
+  }
+  assert.equal(denyWrite(join(root, "repo", ".git", "packed-refs")), false, "packed-refs must stay non-writable");
+
+  // gh-stack (gh extension): its state files + locks live FLAT in the shared
+  // .git and every mutation opens gh-stack-operation.lock first — without
+  // the namespace regex grant `gh stack rebase/push/sync` dies with EPERM
+  // and agents fall back to manual cherry-pick rebuilds. The grant is a
+  // regex, so exercise both plain and DOT-PREFIXED (atomic-write temp)
+  // names, plus the packed-refs.lock transaction sibling.
+  const allowWrite = (f: string): boolean => denyWrite(f);
+  assert.ok(allowWrite(join(root, "repo", ".git", "gh-stack-operation.lock")), "gh-stack operation lock must be writable");
+  assert.ok(allowWrite(join(root, "repo", ".git", "gh-stack")), "gh-stack state file must be writable");
+  assert.ok(allowWrite(join(root, "repo", ".git", ".gh-stack-123456")), "gh-stack atomic-write temp must be writable");
+  assert.ok(allowWrite(join(root, "repo", ".git", "packed-refs.lock")), "packed-refs.lock must be writable");
   // the agent's OWN branch ref: writable (ref update already proved it)
   assert.ok(existsSync(join(root, "repo", ".git", "refs", "heads", "dev", "x")));
   rmSync(root, { recursive: true, force: true });

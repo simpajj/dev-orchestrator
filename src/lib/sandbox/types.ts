@@ -41,6 +41,15 @@ export interface SandboxPolicy {
    * DEVELOPERS to start services; agents are denied reads via these.
    */
   deniedFileReadPatterns?: string[];
+  /**
+   * Writable-path REGEXPS (seatbelt regex source over canonical absolute
+   * paths) for tool state that lives in the SHARED .git under flat file
+   * names (gh-stack's stack state + locks) — a subpath grant there would
+   * expose all of .git, a regex keeps it to the tool's own namespace.
+   * Seatbelt-only: backends without regex write grants may ignore these
+   * (a capability gap, never a loosening).
+   */
+  writablePathRegexps?: string[];
 }
 
 export interface SandboxPrepared {

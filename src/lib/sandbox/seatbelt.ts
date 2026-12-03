@@ -72,9 +72,12 @@ export function deniedReadPaths(): string[] {
  * (verified: an allow for /var/folders/… never matched). Canonicalize every
  * path that goes into the profile. realpathSync FAILS on not-yet-existing
  * paths (worker run dirs are created just-in-time), so canonicalize the
- * longest existing ancestor and re-attach the remainder.
+ * longest existing ancestor and re-attach the remainder. Exported for
+ * policy.ts, which bakes canonical paths into regex-source write grants
+ * (those must be canonical at CONSTRUCTION time — a regex string cannot be
+ * canonicalized afterwards).
  */
-function realPath(p: string): string {
+export function realPath(p: string): string {
   const parts = p.split("/").filter(Boolean);
   for (let i = parts.length; i > 0; i--) {
     const prefix = "/" + parts.slice(0, i).join("/");
@@ -124,6 +127,12 @@ export function seatbeltProfile(policy: SandboxPolicy): string {
     ...(policy.readPaths ?? []).map((p) => `(allow file-read* (literal ${q(realPath(p))}))`),
     // filesystem: writes restricted to policy paths + minimum OS glue
     ...policy.writablePaths.map((p) => `(allow file-write* (subpath ${q(realPath(p))}))`),
+    // regex-scoped writes: tool state files that live in the SHARED .git as
+    // flat names (gh-stack's catalog + locks). A subpath grant would expose
+    // all of .git (config holds credentials); the regex stays inside the
+    // tool's own namespace. Entries are canonicalized+escaped at construction
+    // (policy.ts) — emit verbatim.
+    ...(policy.writablePathRegexps ?? []).map((re) => `(allow file-write* (regex #"${re}"))`),
     `(allow file-write* (subpath ${q(realPath(policy.sessionStorePath))}))`,
     // pi's project-trust bookkeeping (records trust decisions per cwd) —
     // narrow literals: ~/.pi/agent must stay non-writable (auth.json lives there)
