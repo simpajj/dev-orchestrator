@@ -1,114 +1,63 @@
-# dev — AI coding task orchestration
+# dev — Sandboxed AI coding orchestration
 
-**Run multiple AI coding agents in parallel without losing control of your codebase.**
+**Run AI coding agents in parallel with OS-level sandboxing, zero-credential workers, and human-controlled merges.**
 
-`dev` is a local-first CLI that gives every AI coding task its own Git worktree, terminal session, and Pi agent. Run tasks interactively or delegate them to background workers. Inspect their changes, review the results, and merge when you're ready.
-
-Built for developers who want to delegate implementation without giving up control of architecture, code quality, or the final merge.
-
-**New here? Start with the [Quickstart](docs/quickstart.md).**
+IDE agents run with your full shell environment, SSH keys, `.env` files, and unrestricted network access. `dev` runs every task in its own macOS Seatbelt sandbox, Git worktree, and terminal session. Agents get brokered capabilities instead of your real secrets, and every unknown outbound connection requires your approval.
 
 ```sh
 dev spawn --issue acme-123 --profile bug-fix
 ```
 
-That's it. `dev` resolves the Linear issue, creates an isolated workspace, starts an agent, and runs the configured workflow.
+`dev` resolves the Linear issue, creates an isolated worktree, starts a sandboxed agent, and runs the configured workflow.
+
+**New here? Get a sandboxed agent running in 3 minutes with the [Quickstart](docs/quickstart.md).**
 
 ---
 
 ## Why dev?
 
-Running multiple coding agents against the same working tree quickly becomes difficult to manage. Changes collide, sessions get lost, and it's easy to lose track of what an agent has actually done.
+| Typical IDE agent                                    | `dev`                                                                                                           |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Runs with your shell env, SSH keys, and `.env` files | **OS-level Seatbelt sandbox.** No `.env` access, no real credentials.                                           |
+| Unrestricted outbound network access                 | **Per-task network gateway.** Unknown hosts trigger a macOS approval dialog.                                    |
+| Edits your active working tree                       | **Isolated Git worktrees.** Run parallel workers without collisions.                                            |
+| Pushes and modifies repos directly                   | **Brokered capabilities.** Workers open draft PRs via server-side tokens; merges stay local and human-approved. |
 
-`dev` provides the orchestration layer around those agents.
+Beyond isolation, `dev` manages the full task lifecycle:
 
-- **Isolation by default** — Every task gets its own Git worktree, branch, and terminal session.
-- **Parallel execution** — Run multiple independent workers across one or several repositories.
-- **Human-controlled merges** — Workers can commit and optionally open draft PRs. Merging remains an explicit developer decision.
-- **Automated review** — Optionally run an independent review agent against a frozen snapshot of the implementation.
-- **Execution monitoring** — Detect loops, stalled workers, repeated failures, and lack of progress. Recover or escalate unhealthy runs.
+- **Automated review** — Run an independent review agent against a frozen snapshot of the implementation.
+- **Execution monitoring** — Detect loops, stalled workers, repeated failures, and lack of progress.
 - **Cost visibility** — Track token usage and estimated provider costs across tasks and projects.
-- **Credential isolation** — Workers use brokered capabilities rather than receiving your actual credentials.
-- **Configurable sandboxing** — Control network access, tool permissions, and execution limits.
+- **Signed audit trail** — Every merge is recorded in a signed, hash-chained audit log (`dev audit --verify`).
 
 ## How it works
 
-Each task consists of three main components:
+Each task combines three isolated components:
 
 ```text
 dev
  ├── Git worktree(s)     Isolated workspace and branch(es)
  ├── Terminal session    Rex or tmux
- └── Pi agent            Interactive or headless worker
+ └── Pi agent            Interactive or headless worker (Seatbelt sandbox)
       └── OpenRouter     Model provider
 ```
 
-`dev` manages the task lifecycle and coordinates these components. Task state is stored independently of terminal sessions, so tasks can be inspected, recovered, and managed even when a session disappears.
+Task state lives independently of terminal sessions, so you can inspect, recover, or retry tasks even if a session closes.
 
 ### Two ways to work
 
-| Interactive sessions | Headless workers |
-|---|---|
-| Work alongside an agent | Delegate work in the background |
-| Start with `dev start` | Start with `dev spawn` |
-| Attach to the session at any time | Monitor with `dev status` and `dev watch` |
-| Guide implementation directly | Let the worker execute a predefined workflow |
+| Interactive sessions               | Headless workers                             |
+| ---------------------------------- | -------------------------------------------- |
+| Collaborate directly with an agent | Delegate well-defined work in the background |
+| Start with `dev start`             | Start with `dev spawn`                       |
+| Attach to the session at any time  | Monitor with `dev status` and `dev watch`    |
+| Guide implementation step by step  | Let the worker run a configured workflow     |
 
-Use interactive sessions when you want to collaborate with an agent. Use headless workers when the task is well-defined and can be delegated.
+## Getting started
 
-## Quickstart
+Follow the **[Quickstart guide](docs/quickstart.md)** to install `dev`, run a 3-minute local smoke test, and connect GitHub, Linear, and 1Password.
 
-**[Follow the Quickstart guide](docs/quickstart.md)** for complete setup instructions, including dependencies, credentials, and a first smoke test.
-
-Requirements:
-
-- macOS
-- Node.js 26+
-- Git
-- [Pi](https://github.com/badlogic/pi-mono) available on `PATH`
-- An OpenRouter API key
-- Rex or tmux for terminal sessions
-
-### Install
-
-```sh
-npm install
-npm link
-```
-
-Configure `OPENROUTER_API_KEY` in your login shell or configure a Pi-stored credential.
-
-At session creation, either the Rex server or tmux must be available. tmux starts on first use.
-
-### Run your first task
-
-Create an isolated task:
-
-```sh
-dev new fix-login
-```
-
-Start an interactive agent:
-
-```sh
-dev start fix-login
-```
-
-Inspect the result:
-
-```sh
-dev status fix-login --deep
-dev diff fix-login
-```
-
-When you're satisfied, merge and clean up:
-
-```sh
-dev merge fix-login
-dev clean fix-login
-```
-
-**Want to delegate instead?** Continue with headless workers below.
+**Requirements:** macOS (for Seatbelt and native approval dialogs), Node.js 26+, Git, [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent), an OpenRouter API key, and tmux or Rex.
 
 ## Common workflows
 
@@ -121,25 +70,18 @@ dev spawn fix-login \
   --prompt "Fix the login redirect bug and add a regression test."
 ```
 
-Monitor progress:
+Monitor progress and inspect changes before merging:
 
 ```sh
 dev status --deep
 dev wait fix-login
 dev diff fix-login
-```
-
-Review the changes before merging:
-
-```sh
 dev merge fix-login
 ```
 
-Each worker gets its own worktree, branch, and session. You can run several workers concurrently and merge their changes independently when they don't overlap.
-
 ### 2. Turn Linear issues into pull requests
 
-For repeatable workflows, configure a profile and use `--issue`.
+Configure a profile for repeatable workflows and pass `--issue`:
 
 ```sh
 dev spawn --issue acme-123 --profile bug-fix
@@ -154,7 +96,7 @@ The workflow:
 5. Commits the implementation.
 6. Optionally pushes and opens a draft PR.
 
-The exact workflow is configurable. Workers never receive your actual GitHub or Linear credentials; granted operations are brokered by the orchestrator.
+Workers never receive your GitHub or Linear credentials. Granted operations are brokered by the orchestrator.
 
 ### 3. Run multiple agents in parallel
 
@@ -164,99 +106,46 @@ dev spawn bug-2 --prompt "Fix the stale user cache."
 dev spawn bug-3 --prompt "Add missing validation to the API."
 ```
 
-Monitor all tasks:
+Monitor all tasks and merge completed work independently:
 
 ```sh
 dev status --deep
 dev watch
-```
-
-Wait for a specific task:
-
-```sh
-dev wait bug-1
-```
-
-Inspect and merge completed work independently:
-
-```sh
 dev diff bug-1
 dev merge bug-1
 ```
 
 ### 4. Run implementation followed by automated review
 
-Add `--review` to run an independent reviewer after implementation completes.
+Add `--review` to run an independent reviewer after implementation completes:
 
 ```sh
 dev spawn fix-login --prompt "Fix the login bug." --review
 ```
 
-The reviewer receives a frozen snapshot of the implementation. It can inspect changes and run read-only checks, but cannot modify the implementation.
-
-Inspect findings:
+The reviewer receives a frozen snapshot of the implementation. It can inspect changes and run read-only checks, but cannot modify code.
 
 ```sh
 dev review fix-login
-```
-
-Retry a failed review:
-
-```sh
 dev review fix-login --retry
 ```
 
-You can also enforce completed reviews as a prerequisite for merging through policy configuration.
+You can enforce completed reviews before merging through `~/.dev/policy.json`.
 
-## Command reference
+## Core commands
 
-Run `dev --help` for a concise command overview, or `dev help <command>` for detailed options and behaviour. The complete reference lives in [docs/reference.md](docs/reference.md).
+Run `dev --help` for all commands, `dev help <command>` for options, or see the full [Command Reference](docs/reference.md).
 
-### Create and delegate
-
-| Command | Description |
-|---|---|
-| `dev new <slug>` | Create an isolated task and worktree(s). |
-| `dev spawn [slug]` | Start a headless worker; can also create the task. |
-| `dev retry <slug>` | Retry an incomplete worker using its original prompt. |
-
-### Manage sessions
-
-| Command | Description |
-|---|---|
-| `dev start <slug>` | Start an interactive Pi session. |
-| `dev attach <slug>` | Focus or attach to a task session. |
-| `dev detach <slug>` | End the agent but keep its session. |
-| `dev stop <slug>` | End the agent and destroy its session. |
-| `dev restart <slug>` | Restart the agent in the same session. |
-
-### Inspect and monitor
-
-| Command | Description |
-|---|---|
-| `dev status [slug]` | Show task status; `--deep` checks live state. |
-| `dev logs <slug>` | Show captured agent output. |
-| `dev diff <slug>` | Show commits, changes, and captured usage. |
-| `dev wait <slug>` | Wait for worker completion. |
-| `dev watch [slug]` | Monitor completion and unhealthy workers. |
-| `dev cost` | Show estimated token costs across projects. |
-| `dev list [pattern]` | List tasks across projects. |
-
-### Review and merge
-
-| Command | Description |
-|---|---|
-| `dev review <slug>` | Inspect review status and findings. |
-| `dev merge <slug>` | Merge a task locally. |
-| `dev audit` | Inspect or verify the merge audit log. |
-
-### Maintain
-
-| Command | Description |
-|---|---|
-| `dev clean <slug>` | Remove a task, worktree, and branch. |
-| `dev doctor [slug]` | Diagnose lifecycle problems and optionally repair them. |
-| `dev edit <slug>` | Manage task context directories. |
+| Command             | Description                                           |
+| ------------------- | ----------------------------------------------------- |
+| `dev new <slug>`    | Create an isolated task and worktree(s).              |
+| `dev start <slug>`  | Start an interactive Pi session.                      |
+| `dev spawn [slug]`  | Start a headless worker (creates the task if needed). |
+| `dev status [slug]` | Show task status (`--deep` checks live state).        |
+| `dev diff <slug>`   | Show commits, changes, and captured token usage.      |
+| `dev review <slug>` | Inspect automated review status and findings.         |
+| `dev merge <slug>`  | Merge a task locally.                                 |
+| `dev clean <slug>`  | Remove a task, worktree, and branch.                  |
 
 Use `--repo <path>` to target a project from anywhere:
 
@@ -264,23 +153,31 @@ Use `--repo <path>` to target a project from anywhere:
 dev --repo ~/projects/core status
 ```
 
+## Security and control
+
+`dev` lets agents do useful work without handing them unrestricted access to your machine. See [docs/security.md](docs/security.md) for the full security model.
+
+- **Workspace & `.env` isolation:** Each task gets its own Git worktree and branch. Workers cannot access other tasks' worktrees, cannot read `.env` files in worktrees, and cannot read top-level environment files in read-only context directories. Review workers receive a frozen snapshot.
+- **Network sandbox:** Workers run under macOS Seatbelt by default, with all egress routed through a task-scoped localhost gateway. Unknown hosts trigger a macOS approval dialog (**Allow for this run**, **Always (this task)**, **Always (all tasks)**, or **Deny**). Pass `--sandbox=off` to disable sandboxing for a worker.
+- **Credential isolation:** Workers never receive GitHub, Linear, or 1Password credentials. The orchestrator provides brokered capabilities configured via tool grants in `~/.dev/config.json`.
+- **Human-controlled merges:** Workers commit by default and can push or open draft PRs when granted. `dev merge` merges locally, never pushes, and marking a PR ready for review stays a human decision.
+- **Audit trail:** Successful merges are recorded in a signed, hash-chained audit log. Verify it with `dev audit --verify`.
+
 ## Configuration
 
 Configuration lives in `~/.dev/`. See [docs/reference.md](docs/reference.md#configuration) for every field.
 
-| File | Purpose |
-|---|---|
+| File          | Purpose                                                                          |
+| ------------- | -------------------------------------------------------------------------------- |
 | `config.json` | Models, workflow profiles, prompts, tool grants, sandbox and execution settings. |
-| `policy.json` | Merge approval requirements and policy restrictions. |
-| `projects/` | Task state and project metadata. |
-| `reviews/` | Automated review findings. |
-| `audit/` | Merge audit log and signing key. |
+| `policy.json` | Merge approval requirements and policy restrictions.                             |
+| `projects/`   | Task state and project metadata.                                                 |
+| `reviews/`    | Automated review findings.                                                       |
+| `audit/`      | Merge audit log and signing key.                                                 |
 
 ### Workflow profiles
 
-Profiles let you define repeatable workflows instead of passing the same options every time.
-
-For example, a bug-fix profile can define its repositories, prompt, model, review preference, and closing behaviour.
+Define repeatable workflows in `~/.dev/config.json` instead of passing the same flags every time:
 
 ```jsonc
 {
@@ -291,23 +188,17 @@ For example, a bug-fix profile can define its repositories, prompt, model, revie
       "closing": "pr",
       "review": false,
       "model": "z-ai/glm-5.3-flash",
-      "thinking": "max"
-    }
-  }
+      "thinking": "max",
+    },
+  },
 }
 ```
 
-Then:
-
-```sh
-dev spawn --issue acme-123 --profile bug-fix
-```
-
-Explicit CLI flags take precedence over profile values.
+Explicit CLI flags override profile values.
 
 ### Merge policy
 
-The default policy is permissive. You can require automated review or prohibit non-interactive merges.
+The default policy is permissive. Add `~/.dev/policy.json` to require automated review or block non-interactive merges:
 
 ```json
 {
@@ -317,99 +208,35 @@ The default policy is permissive. You can require automated review or prohibit n
 ```
 
 - `requireReview` prevents merges without a completed review workflow.
-- `forbidYes` prevents `dev merge --yes` and requires interactive confirmation.
-
-## Security and control
-
-`dev` is designed to let agents do useful work without handing them unrestricted access to the developer's environment. See [docs/security.md](docs/security.md) for the full model.
-
-### Workspace isolation
-
-- Each task has its own Git worktree and branch.
-- Workers cannot modify another task's worktree unless explicitly given access to it.
-- Context directories provide read-only reference material.
-- Review workers receive a frozen implementation snapshot.
-
-### Network sandbox
-
-Workers run under macOS Seatbelt by default.
-
-Network traffic goes through a task-scoped localhost gateway. Unknown destinations require explicit approval:
-
-- **Allow for this run** — temporary permission.
-- **Always (this task)** — remember the decision for the task.
-- **Always (all tasks)** — add the host to the global allowlist.
-- **Deny** — block the connection.
-
-Use `--sandbox=off` to disable sandboxing for a worker.
-
-### Credential isolation
-
-Workers do not receive actual GitHub, Linear, or 1Password credentials.
-
-Instead, the orchestrator provides brokered capabilities. For example, a worker can be granted permission to create a PR without receiving the underlying GitHub token.
-
-Tool grants are configurable in `~/.dev/config.json`.
-
-### Human-controlled merges
-
-Workers commit by default. Merging is a separate operation and requires explicit approval.
-
-`dev merge` merges locally and never pushes.
-
-Workers can push and create draft PRs when the appropriate tool grant and credentials are available. Marking a PR ready for review remains a human decision.
-
-### Audit trail
-
-Successful merges are recorded in a signed, hash-chained audit log.
-
-Verify the log with:
-
-```sh
-dev audit --verify
-```
+- `forbidYes` disables `dev merge --yes` and requires interactive confirmation.
 
 ## Advanced topics
 
-The following capabilities are available for more complex workflows:
-
 - **[Multiple repositories](docs/workflows.md#multiple-repositories)** — Coordinate one agent across multiple repositories or run independent workers in separate projects.
-- **[Context directories](docs/workflows.md#context-directories)** — Give agents read-only access to sibling worktrees, API documentation, or other reference material.
-- **[Execution monitoring and recovery](docs/execution.md#execution-monitoring-and-recovery)** — Detect loops, repeated failures, language drift, lack of progress, and repository convention violations.
-- **[Retry and recovery](docs/execution.md#retrying-failed-workers)** — Resume incomplete Pi conversations or restart with a fresh conversation.
+- **[Context directories](docs/workflows.md#context-directories)** — Give agents read-only access to sibling worktrees, API docs, or reference material.
+- **[Execution monitoring and recovery](docs/execution.md#execution-monitoring-and-recovery)** — Detect loops, repeated failures, language drift, lack of progress, and convention violations.
+- **[Retry and recovery](docs/execution.md#retrying-failed-workers)** — Resume incomplete Pi conversations or restart fresh.
 - **[Usage and cost tracking](docs/execution.md#usage-cost-and-liveness-signals)** — Aggregate provider-reported token usage and estimated cost.
-- **[Lifecycle recovery](docs/architecture.md#lifecycle-recovery)** — Diagnose inconsistent task state and repair safe-to-recover tasks with `dev doctor`.
+- **[Lifecycle recovery](docs/architecture.md#lifecycle-recovery)** — Diagnose and repair inconsistent task state with `dev doctor`.
 - **[Shell completion](docs/reference.md#shell-completion)** — Tab completion for commands, options, and task slugs.
 
-Run `dev help <command>` for command-specific details.
-
 ## Development
-
-Clone the repository and install dependencies:
 
 ```sh
 npm install
 npm link
-```
-
-Run the typecheck:
-
-```sh
 npm run typecheck
 ```
 
-The lifecycle can be tested manually in a scratch repository. See the [testing instructions](docs/architecture.md#testing) in the project documentation.
+See the [testing instructions](docs/architecture.md#testing) for running manual lifecycle tests in a scratch repository.
 
-## Requirements and limitations
+## Limitations
 
-- macOS is required for the Seatbelt sandbox and macOS approval/notification integrations.
-- Rex is preview software. tmux is supported as an alternative terminal backend.
-- Worktrees do not include untracked files such as `.env` or `node_modules`. Dependencies must be installed in each worktree.
-- Agents cannot read `.env` files in worktrees or top-level environment files in read-only context directories.
-- Available OpenRouter models depend on the API key's access.
+- macOS is required for the Seatbelt sandbox and native approval/notification dialogs.
+- Rex is preview software; tmux is supported as an alternative terminal backend.
+- Git worktrees do not include untracked files like `node_modules`, so dependencies must be installed in each worktree.
+- Available OpenRouter models depend on your API key's access.
 
 ---
 
-**Ready to try it?**
-
-Start with the [Quickstart](docs/quickstart.md), then run `dev --help` to explore the available commands.
+**Ready to try it?** Start with the [Quickstart](docs/quickstart.md), then run `dev --help` to explore all commands.

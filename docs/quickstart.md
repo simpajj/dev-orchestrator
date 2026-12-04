@@ -1,6 +1,8 @@
 # Quickstart
 
-Get from clone to a first merged task. For the full model, see the [documentation index](../README.md) and these pages:
+Get a sandboxed agent running locally in 3 minutes, then connect GitHub, Linear, and 1Password for full PR workflows.
+
+Related docs:
 
 - [Workflows](workflows.md) — profiles, Linear integration, reviews, parallel workers
 - [Security](security.md) — sandbox, gateway, credential brokers, audit
@@ -8,80 +10,128 @@ Get from clone to a first merged task. For the full model, see the [documentatio
 - [Architecture](architecture.md) — task state, backends, lifecycle
 - [Reference](reference.md) — complete command and configuration reference
 
-## 1. Prerequisites
+## 1. Install prerequisites
 
-**macOS only.** The sandbox uses macOS Seatbelt (`sandbox-exec`), and network approvals and notifications are native macOS UI. Other platforms are not supported yet.
+**macOS only.** The sandbox uses macOS Seatbelt (`sandbox-exec`), and network approvals and notifications use native macOS UI.
 
-| Dependency | Why | Check |
-|---|---|---|
-| Node.js 26+ | `dev` runs TypeScript directly — no build step | `node --version` |
-| Git | Worktrees, merges, branch lifecycle | `git --version` |
-| [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) | The agent runtime workers run in | `which pi` |
-| tmux (or [Rex](https://rex.se)) | Terminal backend for task sessions | `tmux -V` |
-| [1Password CLI](https://developer.1password.com/docs/cli/get-started/) | Resolves `op://` secret refs; commit signing + SSH auth | `op --version` |
-| `gh` | Workers use it for PR/issue work via the `gh` grant (on by default) | `gh --version` |
+| Dependency                                                          | Why                                         | Check            |
+| ------------------------------------------------------------------- | ------------------------------------------- | ---------------- |
+| Node.js 26+                                                         | Runs TypeScript directly with no build step | `node --version` |
+| Git                                                                 | Worktrees, merges, and branch lifecycle     | `git --version`  |
+| [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) | Agent runtime for workers                   | `which pi`       |
+| tmux (or [Rex](https://rex.se))                                     | Terminal backend for task sessions          | `tmux -V`        |
 
-Install the missing ones:
+Install any missing tools:
 
 ```sh
-brew install node git tmux gh 1password-cli
+brew install node git tmux
 npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 ```
 
-tmux needs no server; it starts on first use. Rex is picked up automatically when its server is running (`terminal.backend: auto` is the default) — otherwise tmux is used.
+tmux starts on first use and needs no server. Rex is detected automatically when running (`terminal.backend: auto` is the default).
 
-## 2. Credentials
+### Set your OpenRouter key
 
-`dev` uses three secrets. Workers never hold them — the orchestrator resolves them and injects them server-side (gateway MITM for GitHub, localhost broker for Linear). The recommended setup stores both secrets as 1Password items and references them with `op://` links.
-
-### Create the secrets in 1Password
-
-```sh
-# GitHub PAT: create at github.com → Settings → Developer settings → Personal
-# access tokens (classic: repo, workflow). Store it as a field named
-# "orchestrator-pat" in an item "GitHub" in vault "Dev":
-op item create --category=password --vault=Dev --title=GitHub \
-  field=password[orchestrator-pat]=ghp_xxx
-
-# Linear API key: create at linear.app → Settings → Security → API keys.
-# Store as "orchestrator-key" in an item "Linear" in vault "Dev":
-op item create --category=password --vault=Dev --title=Linear \
-  field=password[orchestrator-key]=lin_api_xxx
-```
-
-Sign the CLI in once (`op signin`) so `op read` can resolve the refs without prompting. If you prefer env vars over 1Password, set `DEV_GH_TOKEN` and `DEV_LINEAR_API_KEY` instead and skip the `op://` refs below — but then the secrets live in your shell environment, and literals in `config.json` land there in plaintext.
-
-### 1Password as SSH agent and signer
-
-Two more integrations are configured in the 1Password desktop app (Settings → Developer):
-
-- **SSH agent** — enable it and import your GitHub SSH key. Pushes from workers go over SSH through the sandbox gateway, authenticated via the 1Password agent socket with per-use approval.
-- **SSH commit signing** — enable "op-ssh-sign" and set it as the signing key in Git:
-
-```sh
-git config --global gpg.format ssh
-git config --global user.signingkey "$(op read op://Dev/GitHub/ssh-signing-public-key)"
-```
-
-Every signature triggers 1Password approval (biometric or prompt); the private key never leaves the app.
-
-### OpenRouter
-
-The Pi agents need `OPENROUTER_API_KEY` in your **login shell** (or a Pi-stored credential). Verify with:
+Pi agents require `OPENROUTER_API_KEY` in your **login shell** (or a Pi-stored credential). Verify it:
 
 ```sh
 zsh -l -c 'test -n "$OPENROUTER_API_KEY" && echo ok'
 ```
 
-## 3. Configure before first run
-
-Install the CLI, then write `~/.dev/config.json`:
+### Install `dev`
 
 ```sh
 cd dev-orchestrator
 npm install
 npm link
 ```
+
+## 2. Run a 3-minute smoke test
+
+Create a scratch repo and start a sandboxed interactive session:
+
+```sh
+mkdir -p /tmp/dev-test && cd /tmp/dev-test
+git init -q -b main && git commit -q --allow-empty -m init
+
+dev new smoke && dev list
+dev start smoke
+```
+
+A Pi session opens in a sandboxed pane. Ask it to create a file, then inspect and merge the result:
+
+```sh
+dev diff smoke --stat
+dev merge smoke --yes
+dev stop smoke && dev clean smoke --yes
+git log --oneline
+```
+
+Clean up the scratch repo:
+
+```sh
+rm -rf /tmp/dev-test /tmp/dev-test.worktrees
+rm -rf ~/.dev/projects/dev-test-*
+```
+
+If anything looks off, run `dev doctor` to diagnose lifecycle or backend issues (`dev doctor --fix` applies safe repairs).
+
+### What you just saw
+
+- **Network approval dialogs:** All worker egress goes through a task-scoped localhost proxy. The first time an agent contacts an unknown host (such as `registry.npmjs.org`), macOS prompts you to allow it for this run, for this task, or globally (`sandbox.allowedHosts` in `config.json`). No response within 60 seconds denies the connection.
+- **No `.env` access:** Workers cannot read `.env` files in worktrees or top-level environment files in read-only context directories.
+- **Cost tracking:** Every headless run records token and cost usage. Run `dev cost` to view totals across projects.
+
+## 3. Connect GitHub, Linear, and 1Password (for PR workflows)
+
+You only need this section when you want workers to read Linear issues, push branches, or open draft PRs.
+
+Install the remaining CLIs:
+
+| Dependency                                                             | Why                                                       | Check          |
+| ---------------------------------------------------------------------- | --------------------------------------------------------- | -------------- |
+| [1Password CLI](https://developer.1password.com/docs/cli/get-started/) | Resolves `op://` secret refs; commit signing and SSH auth | `op --version` |
+| `gh`                                                                   | Used by workers for PR and issue operations               | `gh --version` |
+
+```sh
+brew install gh 1password-cli
+```
+
+### Store secrets in 1Password
+
+Workers never receive real tokens. The orchestrator resolves `op://` references and injects credentials server-side (via a gateway MITM for GitHub and a localhost broker for Linear).
+
+```sh
+# GitHub PAT: github.com -> Settings -> Developer settings -> Personal access tokens
+# (classic: repo, workflow). Store as field "orchestrator-pat" in item "GitHub" (vault "Dev"):
+op item create --category=password --vault=Dev --title=GitHub \
+  field=password[orchestrator-pat]=ghp_xxx
+
+# Linear API key: linear.app -> Settings -> Security -> API keys.
+# Store as field "orchestrator-key" in item "Linear" (vault "Dev"):
+op item create --category=password --vault=Dev --title=Linear \
+  field=password[orchestrator-key]=lin_api_xxx
+```
+
+Sign in once (`op signin`) so `op read` can resolve references without prompting.
+
+If you prefer environment variables over 1Password, set `DEV_GH_TOKEN` and `DEV_LINEAR_API_KEY` instead and skip the `op://` refs below. Note that env vars keep secrets in your shell environment, and literal values in `config.json` sit on disk in plaintext.
+
+### Enable 1Password SSH agent and commit signing
+
+In the 1Password desktop app (**Settings -> Developer**):
+
+- **SSH agent:** Enable it and import your GitHub SSH key. Inside the sandbox, HTTPS GitHub remotes are redirected to SSH and authenticated through the 1Password agent with per-use approval. Host keys are pinned from your `known_hosts`.
+- **SSH commit signing:** Enable `op-ssh-sign` and configure Git:
+
+```sh
+git config --global gpg.format ssh
+git config --global user.signingkey "$(op read op://Dev/GitHub/ssh-signing-public-key)"
+```
+
+Every signature triggers 1Password approval, and the private key never leaves the app.
+
+### Configure `~/.dev/config.json`
 
 ```json
 {
@@ -97,52 +147,14 @@ npm link
 }
 ```
 
-Notes:
-
-- Tool grants are **on by default**; the two `Token` refs are the part you must fill in. Without them, `gh` runs unauthenticated and Linear calls fail — `dev` logs a note naming the exact key to set.
-- Optional policy — stricter defaults in `~/.dev/policy.json`:
+- **Tool grants** are enabled by default. Without the two token refs, `gh` runs unauthenticated and Linear calls fail (`dev` logs the exact missing key).
+- **Optional merge policy:** Create `~/.dev/policy.json` to enforce reviews or interactive merges:
 
   ```json
   { "requireReview": true, "forbidYes": true }
   ```
 
-  `requireReview` blocks merges without a completed automated review; `forbidYes` forces interactive confirmation on every merge.
-- Optional defaults — `defaultModel`, `defaultThinking`, `notify`, `prompts.commit`/`prompts.pullRequest`, `terminal.backend` (see [Reference](reference.md#configuration)).
-
-## 4. Verify with a smoke test
-
-```sh
-mkdir -p /tmp/dev-test && cd /tmp/dev-test
-git init -q -b main && git commit -q --allow-empty -m init
-
-dev new smoke && dev list
-dev start smoke
-```
-
-A Pi session opens in a sandboxed pane. Ask it to create a file, then:
-
-```sh
-dev diff smoke --stat
-dev merge smoke --yes
-dev stop smoke && dev clean smoke --yes
-git log --oneline
-```
-
-Cleanup:
-
-```sh
-rm -rf /tmp/dev-test /tmp/dev-test.worktrees
-rm -rf ~/.dev/projects/dev-test-*
-```
-
-If anything looks off, `dev doctor` reports lifecycle and backend problems (`--fix` applies safe repairs).
-
-## First-run notes
-
-- **Network approval dialogs**: workers run under Seatbelt with all egress routed through a task-scoped proxy. The first connection to an unknown host shows a macOS dialog — allow for this run, always for this task, or always globally (saved to `sandbox.allowedHosts` in `config.json`). No response within 60 seconds denies the connection.
-- **GitHub remotes**: HTTPS remotes are redirected to SSH inside the sandbox; pushes are authenticated via the 1Password agent with per-use approval. Host keys are pinned from your `known_hosts`.
-- **Credentials stay out of workers**: workers see dummy tokens and port numbers only. The real PAT/key is attached server-side and never enters worker memory, env, or disk.
-- **Costs**: every headless run captures token/cost evidence. `dev cost` totals spend across projects.
+- **Other defaults:** See [Reference](reference.md#configuration) for `defaultModel`, `defaultThinking`, `notify`, `prompts.commit`, `prompts.pullRequest`, and `terminal.backend`.
 
 ## Where to go next
 
