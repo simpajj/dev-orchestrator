@@ -30,11 +30,12 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { latestWorkerRun, mutateTaskIf, type Task, type WorkerRole } from "../state.ts";
-import { conventionsDocument } from "../conventions.ts";
+import { conventionsDocument, reportConventionsDocument } from "../conventions.ts";
 import { workspaceMap } from "../workspace.ts";
 import { resolveExecution, type Config } from "../config.ts";
 import { ExecutionMonitor, type MonitorSnapshot } from "../monitor/engine.ts";
 import { PLANNING_INSTRUCTION } from "../plan.ts";
+import { REPORT_INSTRUCTION } from "../report.ts";
 import { classifyWorker, parseWorkerStream } from "../workers/classify.ts";
 import type { MonitorEventKind } from "../monitor/types.ts";
 import { streamEventsFromLines } from "../monitor/stream.ts";
@@ -652,8 +653,12 @@ async function performRecovery(
       }) +
       (taskRepos.length > 1 ? "\n\n---\n\n" + workspaceMap(taskRepos) : "") +
       "\n\n---\n\n" +
-      conventionsDocument(config.prompts) +
-      (run.planOf ? "\n\n---\n\n" + PLANNING_INSTRUCTION : "");
+      (run.reportOf ? reportConventionsDocument(config.prompts) : conventionsDocument(config.prompts)) +
+      (run.planOf
+        ? "\n\n---\n\n" + PLANNING_INSTRUCTION
+        : run.reportOf
+          ? "\n\n---\n\n" + REPORT_INSTRUCTION
+          : "");
 
     // 6. Model: escalate only when the plan says so (budget-capped).
     const model = plan.escalate ? (plan.model ?? run.model ?? config.defaultModel) : (run.model ?? config.defaultModel);
@@ -682,6 +687,7 @@ async function performRecovery(
           recoveredFrom: run.dir,
           escalated: plan.escalate || undefined,
           ...(run.planOf ? { planOf: run.planOf } : {}),
+          ...(run.reportOf ? { reportOf: run.reportOf } : {}),
         },
       ];
       fresh.execution = {

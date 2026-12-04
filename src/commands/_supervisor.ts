@@ -1,6 +1,7 @@
 import { backendForTask } from "../lib/backends/index.ts";
 import { findTaskAnywhere, latestWorkerRun, upsertTask } from "../lib/state.ts";
 import { finalizePlan } from "../lib/plan.ts";
+import { finalizeReport } from "../lib/report.ts";
 import { loadConfig } from "../lib/config.ts";
 import { notifyCompletion } from "../lib/notify.ts";
 import { execFile } from "node:child_process";
@@ -59,6 +60,10 @@ export async function cmdSupervisor(taskId: string): Promise<void> {
   } else {
     result = await runWorkflow(taskId, await buildWorkflowDeps(taskId));
   }
+
+  // Read-only runs: save the final assistant response as the task report.
+  // This runs for both plain workers and review-enabled workflows.
+  await finalizeReportIfRequested(taskId, deps, result.implOutcome ?? "unknown");
 
   const final = findTaskAnywhere(taskId);
   if (final) killGatewayForTask(final);
@@ -120,6 +125,32 @@ async function finalizePlanIfRequested(taskId: string, deps: SuperviseDeps, outc
     }
   } catch (err) {
     deps.log(`[workflow] ${taskId}: plan finalization failed — ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/**
+ * Read-only runs (dev spawn --read-only / profile readOnly: true): on a
+ * COMPLETED run, save the worker's final response as reports/<task-id>.md.
+ * Failed/interrupted/unknown runs leave any previous report untouched;
+ * dev retry re-runs them read-only. Idempotent.
+ */
+async function finalizeReportIfRequested(taskId: string, deps: SuperviseDeps, outcome: string): Promise<void> {
+  try {
+    const task = deps.loadTask(taskId);
+    const run = task ? latestWorkerRun(task, "implementation") : undefined;
+    if (!task || !run?.reportOf) return;
+    if (outcome !== "completed") {
+      deps.log(`[workflow] ${taskId}: read-only run ${outcome} — no report saved; dev retry re-runs it`);
+      return;
+    }
+    const result = finalizeReport(run.reportOf, join(run.dir, "events.jsonl"));
+    if (result.ok) {
+      deps.log(`[workflow] ${taskId}: report saved to ${result.reportFile}`);
+    } else {
+      deps.log(`[workflow] ${taskId}: report not saved — ${result.reason}`);
+    }
+  } catch (err) {
+    deps.log(`[workflow] ${taskId}: report finalization failed — ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 

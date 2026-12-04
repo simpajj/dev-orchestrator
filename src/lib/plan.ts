@@ -62,7 +62,7 @@ export function approvedPrompt(rawPrompt: string, plan: string): string {
  * Null when the stream is missing or contains no assistant text — callers
  * must not write an empty plan file.
  */
-export function extractPlan(eventsPath: string): string | null {
+export function extractFinalAssistantText(eventsPath: string): string | null {
   let text: string;
   try {
     text = readFileSync(eventsPath, "utf8");
@@ -89,6 +89,11 @@ export function extractPlan(eventsPath: string): string | null {
     if (textParts.length > 0) last = textParts.join("");
   }
   return last?.trim() || null;
+}
+
+/** Extract the plan from a completed planning run (the last assistant text). */
+export function extractPlan(eventsPath: string): string | null {
+  return extractFinalAssistantText(eventsPath);
 }
 
 export type FinalizePlanResult =

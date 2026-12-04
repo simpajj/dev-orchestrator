@@ -100,6 +100,8 @@ export interface Config {
     pullRequest?: string;
     /** Verification (test-running) conventions. */
     verification?: string;
+    /** Read-only investigation/audit report conventions. */
+    report?: string;
   };
   /**
    * Worktree-creation behavior: untracked directories APFS-cloned
@@ -146,6 +148,12 @@ export interface ProfileConfig {
    * and stops — a human approves with dev approve before implementation.
    */
   plan?: boolean;
+  /**
+   * Read-only investigation/audit run (like --read-only): the sandbox denies
+   * writes inside the worktree, the worker returns a Markdown report, and
+   * the closing instruction is forced to "none".
+   */
+  readOnly?: boolean;
   /** Default model override for tasks spawned with this profile. */
   model?: string;
   /** Default thinking-level override for tasks spawned with this profile. */

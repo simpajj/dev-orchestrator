@@ -154,7 +154,7 @@ Every signature triggers 1Password approval, and the private key never leaves th
   { "requireReview": true, "forbidYes": true }
   ```
 
-- **Other defaults:** See [Reference](reference.md#configuration) for `defaultModel`, `defaultThinking`, `notify`, `prompts.commit`, `prompts.pullRequest`, and `terminal.backend`.
+- **Other defaults:** See [Reference](reference.md#configuration) for `defaultModel`, `defaultThinking`, `notify`, `prompts.commit`, `prompts.pullRequest`, `prompts.report`, and `terminal.backend`.
 
 ## Where to go next
 

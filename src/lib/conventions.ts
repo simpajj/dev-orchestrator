@@ -22,8 +22,8 @@ import type { Config } from "./config.ts";
  * the risk assessment or its hard floor for human review.
  *
  * Precedence: config override (prompts.commit / prompts.pullRequest /
- * prompts.verification in ~/.dev/config.json, replaces the built-in
- * section entirely) > built-in defaults > repository AGENTS.md (wins
+ * prompts.verification / prompts.report in ~/.dev/config.json, replaces
+ * the built-in section entirely) > built-in defaults > repository AGENTS.md (wins
  * where it specifies a DIFFERENT format — a repo's history is still the
  * repo's). This applies to the commit, PR and verification sections
  * only; the risk guidelines and GitHub access sections are always
@@ -144,6 +144,20 @@ export const DEFAULT_VERIFICATION_CONVENTIONS = `Verification conventions — ho
   stop and report what is missing — never fake passing results.
 - If the repository's AGENTS.md specifies how to run its tests, it wins.`;
 
+/**
+ * Read-only investigation/audit report rules. Appended INSTEAD of the
+ * commit/PR conventions for `dev spawn --read-only`; overridable via
+ * prompts.report. The report is the only deliverable, so it leads with the
+ * verdict and cites exact locations rather than narrating the investigation.
+ */
+export const DEFAULT_REPORT_CONVENTIONS = `Investigation report rules — the report is the only deliverable:
+
+- **Lead with the answer:** Start with a 1-3 sentence summary or verdict before any details. A reader who stops there should know what you found and whether it needs action.
+- **Cite exact evidence:** For every finding, name the exact \`file:line\` path and the relevant symbol. Never cite a file without a line when the finding is about code behavior.
+- **Choose the compact format:** For 3 or more findings, use a Markdown table with the columns \`Location | Finding | Notes\`. For fewer findings, use short bullets with a bold 1-3 word lead-in. Keep sentences under 25 words. No nested parentheticals and no semicolons.
+- **End with scope and gaps:** Finish with a brief \`## Scope and gaps\` section. List paths you did not examine, dynamic calls or generated code you could not trace, and assumptions the reader should verify.
+- **Task format wins:** If the task prompt or profile specifies a different output format (JSON, ticket drafts, an existing template), follow that format instead of these defaults.`;
+
 export const DEFAULT_GH_ACCESS = `GitHub access — how authentication works in your sandbox:
 
 - gh is authenticated server-side: the GH_TOKEN in your env is a placeholder
@@ -163,4 +177,15 @@ export function conventionsDocument(prompts?: Config["prompts"]): string {
   const verification =
     prompts?.verification?.trim() || DEFAULT_VERIFICATION_CONVENTIONS;
   return `# Commit and pull-request conventions\n\n## Commit messages\n\n${commit}\n\n## Pull-request descriptions\n\n${pr}\n\n# Verification conventions\n\n${verification}\n\n${DEFAULT_RISK_GUIDELINES}\n\n## GitHub access\n\n${DEFAULT_GH_ACCESS}\n`;
+}
+
+/**
+ * The conventions document for read-only report runs: report rules ONLY
+ * (no commit, PR, risk, GitHub-access or verification sections). A
+ * prompts.report override replaces the built-in report section entirely,
+ * exactly like the commit/PR/verification overrides.
+ */
+export function reportConventionsDocument(prompts?: Config["prompts"]): string {
+  const report = prompts?.report?.trim() || DEFAULT_REPORT_CONVENTIONS;
+  return `# Investigation report conventions\n\n${report}\n`;
 }

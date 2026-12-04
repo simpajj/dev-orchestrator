@@ -162,6 +162,13 @@ export interface Task {
      * inherit it so a recovered run cannot start implementing.
      */
     planOf?: string;
+    /**
+     * Set when this run is READ-ONLY (dev spawn --read-only / profile
+     * readOnly: true): the report file this run's final response becomes.
+     * The supervisor saves it when the run completes; recovery relaunches
+     * inherit it so a recovered run stays read-only.
+     */
+    reportOf?: string;
   }>;
 }
 
@@ -225,6 +232,16 @@ export function plansDir(repoRoot: string): string {
 /** Path of the plan file for one task. */
 export function planPath(repoRoot: string, taskId: string): string {
   return join(plansDir(repoRoot), `${taskId}.md`);
+}
+
+/** Saved read-only worker reports for a project. */
+export function reportsDir(repoRoot: string): string {
+  return join(projectDir(repoRoot), "reports");
+}
+
+/** Path of the saved report for one task. */
+export function reportPath(repoRoot: string, taskId: string): string {
+  return join(reportsDir(repoRoot), `${taskId}.md`);
 }
 
 function stateDir(repoRoot: string): string {

@@ -57,6 +57,7 @@ const SECTIONS: HelpSection[] = [
     commands: [
       { name: "status", args: "[slug]", summary: "show tasks; --deep probes live agent state" },
       { name: "logs", args: "<slug>", summary: "show captured agent output" },
+      { name: "report", args: "<slug>", summary: "print a read-only worker's saved Markdown report" },
       { name: "diff", args: "<slug>", summary: "show commits and uncommitted changes" },
       { name: "wait", args: "<slug>", summary: "wait for the agent to finish" },
       { name: "watch", args: "[slug]", summary: "live monitor with completion notifications" },
@@ -187,8 +188,9 @@ Common options:
       substituted. Unknown placeholders fail the spawn.
   --profile <name>
       Apply a workflow profile from ~/.dev/config.json: repos, prompt,
-      closing instruction, review opt-in, plan-first execution, model,
-      thinking. Explicit flags win. See docs/workflows.md "Profiles".
+      closing instruction, review opt-in, plan-first execution, read-only
+      mode, model, thinking. Explicit flags win. See docs/workflows.md
+      "Profiles".
   --model <id>
       Agent model; overrides the profile's and the config default.
   --thinking <level>
@@ -207,6 +209,15 @@ Common options:
       starts. Review it with dev plan <slug> [--edit], then implement with
       dev approve <slug>. Profiles may set plan: true; --plan on the command
       line always wins.
+  --read-only
+      Investigation/audit run with no writes and no commits. The sandbox
+      denies writes inside the task worktree(s), the commit/PR closing is
+      disabled, and commit/PR conventions are replaced by report
+      conventions (prompts.report). The worker's final response is saved
+      as a Markdown report at
+      ~/.dev/projects/<repo-key>/reports/<task-id>.md; print it with
+      dev report <slug>. Profiles may set readOnly: true; --read-only
+      implies closing: "none". Cannot be combined with --plan.
   --dry-run
       Resolve everything the spawn would resolve — profile settings merged
       with explicit flags, the Linear issue and its placeholder
@@ -385,6 +396,19 @@ Usage:
 Prints the tail of the agent pane output (default 50 lines). Prefers the
 live pane; falls back to the captured event stream — which also works
 after the session or worktree is gone.`,
+
+  report: `dev report — print a read-only worker's saved Markdown report
+
+Usage:
+  dev report <slug>
+
+Prints the report saved after a dev spawn --read-only run (or a profile
+with readOnly: true) completes. The file lives at
+~/.dev/projects/<repo-key>/reports/<task-id>.md.
+
+Fails when the task has no saved report: spawn it with --read-only first,
+wait for a running read-only worker to finish, or re-run a failed one with
+dev retry <slug>.`,
 
   diff: `dev diff — show commits and uncommitted changes
 

@@ -8,7 +8,11 @@ import type { WorkerExitResult } from "../review/workflow.ts";
 export interface SandboxPolicy {
   /** Writable directories: implementation worktrees, worker run dirs. */
   writablePaths: string[];
-  /** Read-only directories the worker may inspect (review snapshots). */
+  /**
+   * Read-only directories the worker may inspect (review snapshots, plan-
+   * first and report-only worktrees). Seatbelt also emits an explicit
+   * file-write deny for each, after every broad write allow.
+   */
   readOnlyPaths: string[];
   /** Pi's own session state store (worker writes session files there). */
   sessionStorePath: string;

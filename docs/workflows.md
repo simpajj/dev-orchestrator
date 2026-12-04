@@ -23,6 +23,57 @@ dev merge bug-1 --yes
 
 Workers can be merged independently when their changes do not overlap.
 
+## Read-only investigation and audit reports
+
+Some tasks should inspect code without changing it: security reviews, bug
+triage, dependency audits, architecture questions. `--read-only` (or
+`readOnly: true` in a profile) runs the worker with the task worktree(s)
+denied for writes by the macOS Seatbelt sandbox. No commits are created and
+no pull request is opened.
+
+```sh
+dev spawn auth-audit --read-only \
+  --prompt "Audit the authentication flow for authorization bypasses."
+
+# The read-only run appends report conventions instead of the commit/PR
+# conventions. Its final assistant response is saved verbatim to:
+#   ~/.dev/projects/<repo-key>/reports/auth-audit.md
+dev report auth-audit
+```
+
+`--read-only` implies `closing: "none"`. Report conventions come from
+`DEFAULT_REPORT_CONVENTIONS` in `lib/conventions.ts` and can be replaced with
+`prompts.report` in `~/.dev/config.json`, using the same precedence as
+`prompts.commit` and `prompts.pullRequest`. They ask for the verdict first,
+exact `file:line` evidence, a compact table for 3+ findings, and a final
+`## Scope and gaps` section. A task prompt or profile that specifies another
+output format (JSON, ticket drafts) wins. `--raw` suppresses the report
+conventions but still tells the worker that its final response is the report.
+
+A profile makes the flow repeatable:
+
+```jsonc
+{
+  "profiles": {
+    "security-audit": {
+      "prompt": "Audit the authentication flow for authorization bypasses.",
+      "closing": "none",
+      "readOnly": true
+    }
+  }
+}
+```
+
+```sh
+dev spawn auth-audit --profile security-audit
+dev wait auth-audit
+dev report auth-audit
+```
+
+Failed read-only runs re-run read-only with `dev retry`. `dev report` prints
+the saved Markdown report; it fails until the run completes or when the run
+produced no final text. Read-only cannot be combined with `--plan`.
+
 ## Plan-first execution
 
 High-risk tasks — large refactors, schema migrations, security-sensitive
@@ -93,9 +144,10 @@ dev spawn --issue acme-123 --profile bug-fix
 |---|---|
 | `repos` | Repo paths, primary first — equivalent to `--repos a:b`. Also works with a single repo (then no cwd repo is needed). |
 | `prompt` / `promptFile` | Prompt template; exactly one. `promptFile` is read fresh on every spawn. |
-| `closing` | Closing instruction appended after the conventions document: `commit` (default) commits and stops; `pr` commits, pushes and opens **draft** pull requests; `none` omits the closing (the profile's prompt handles closure itself). |
+| `closing` | Closing instruction appended after the conventions document: `commit` (default) commits and stops; `pr` commits, pushes and opens **draft** pull requests; `none` omits the closing (the profile's prompt handles closure itself). `readOnly: true` forces `none`. |
 | `review` | Opt into the implementation → review workflow (like `--review`). |
 | `plan` | Plan-first execution (like `--plan`): the spawn produces a reviewable plan and stops at `awaiting_approval`; `dev approve` implements it. |
+| `readOnly` | Read-only investigation/audit run (like `--read-only`): worktree writes denied, report conventions instead of commit/PR conventions, final response saved under `reports/`. Implies `closing: "none"`. |
 | `model` / `thinking` | Defaults for tasks spawned with this profile. |
 | `cloneDirs` | Untracked directories APFS-cloned into new worktrees (overrides `worktree.cloneDirs`). See [Reference](reference.md#configjson). |
 

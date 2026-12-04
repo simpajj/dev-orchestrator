@@ -30,6 +30,7 @@ _dev() {
     'wait:Block until the worker (or workflow) exits'
     'status:Show tasks; --deep probes live agent state'
     'logs:Tail the agent pane output'
+    'report:Print the saved Markdown report from a read-only worker'
     'restart:Relaunch agent in live session, resuming the pi conversation'
     'edit:Edit task inputs (context dirs)'
     'attach:Focus the task (Rex app) or attach this terminal (tmux)'
@@ -83,6 +84,7 @@ _dev() {
             '--sandbox[sandboxing]:mode:(off)' \
             '--review[enable implementation → review workflow]' \
             '--plan[plan-only run: read-only worktree; saves the plan for review]' \
+            '--read-only[read-only investigation: no writes; saves a Markdown report]' \
             '--raw[do not append commit instructions]' \
             '--profile[workflow profile from ~/.dev/config.json]:profile:' \
             '--issue[Linear issue id — derives the task slug]:issue:' \
@@ -121,6 +123,9 @@ _dev() {
           _arguments \
             '--lines[lines]:number:' \
             '1:task id:_dev_slugs'
+          ;;
+        report)
+          _arguments '1:task id:_dev_slugs'
           ;;
         attach)
           _arguments \

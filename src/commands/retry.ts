@@ -22,7 +22,15 @@ export interface RetryOptions {
 }
 
 export type RetryPlan =
-  | { ok: true; prompt: string; review: boolean; /** true: re-run in plan mode (dev spawn --plan). */ planOnly?: boolean }
+  | {
+      ok: true;
+      prompt: string;
+      review: boolean;
+      /** true: re-run in plan mode (dev spawn --plan). */
+      planOnly?: boolean;
+      /** true: re-run read-only (dev spawn --read-only / profile readOnly). */
+      readOnly?: boolean;
+    }
   | { ok: false; reason: string };
 
 /**
@@ -53,7 +61,9 @@ export function planRetry(task: Task, lastOutcome: WorkerStatus | null): RetryPl
       ok: false,
       reason: run.planOf
         ? `planning run completed — the plan is waiting for approval: dev approve ${task.id} (or dev plan ${task.id} [--edit] to review it)`
-        : `last implementation run completed — for new work use: dev spawn ${task.id} --prompt "..."`,
+        : run.reportOf
+          ? `read-only run completed — read the report with dev report ${task.id}; for new work use: dev spawn ${task.id} --prompt "..."`
+          : `last implementation run completed — for new work use: dev spawn ${task.id} --prompt "..."`,
     };
   }
   if (!run.prompt) {
@@ -64,7 +74,13 @@ export function planRetry(task: Task, lastOutcome: WorkerStatus | null): RetryPl
         `re-run: dev spawn ${task.id} --prompt "..."`,
     };
   }
-  return { ok: true, prompt: run.prompt, review: task.workflow?.review === true, planOnly: run.planOf !== undefined };
+  return {
+    ok: true,
+    prompt: run.prompt,
+    review: task.workflow?.review === true,
+    planOnly: run.planOf !== undefined,
+    ...(run.reportOf !== undefined ? { readOnly: true } : {}),
+  };
 }
 
 /**
@@ -97,9 +113,11 @@ export async function cmdRetry(opts: RetryOptions): Promise<void> {
     `Retrying ${task.id} (last outcome: ${lastOutcome ?? "unknown"}) — ` +
       (plan.planOnly
         ? "re-running the planning worker (plan-only, read-only worktree)."
-        : opts.fresh === true
-          ? "fresh conversation."
-          : "resuming the previous pi conversation when possible."),
+        : plan.readOnly
+          ? "re-running the read-only report worker (read-only worktree)."
+          : opts.fresh === true
+            ? "fresh conversation."
+            : "resuming the previous pi conversation when possible."),
   );
   const spawnOpts: SpawnOptions = {
     slug: opts.slug,
@@ -110,6 +128,7 @@ export async function cmdRetry(opts: RetryOptions): Promise<void> {
     thinking: opts.thinking,
     fresh: opts.fresh,
     plan: plan.planOnly ? true : undefined,
+    readOnly: plan.readOnly ? true : undefined,
   };
   await cmdSpawn(spawnOpts);
 }

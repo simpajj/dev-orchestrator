@@ -21,6 +21,8 @@ export interface ResolvedProfile {
   review: boolean;
   /** Plan-first execution: plan-only run, human approval before implementation. */
   plan: boolean;
+  /** Read-only investigation/audit run: worktree writes denied, Markdown report saved. */
+  readOnly: boolean;
   model?: string;
   thinking?: string;
   /** Directories APFS-cloned into new worktrees (overrides worktree.cloneDirs). */
@@ -53,6 +55,7 @@ export function resolveProfile(config: Config, name: string): ResolvedProfile {
     closing: cfg.closing ?? "commit",
     review: cfg.review ?? false,
     plan: cfg.plan ?? false,
+    readOnly: cfg.readOnly ?? false,
     model: cfg.model,
     thinking: cfg.thinking,
     cloneDirs: cfg.cloneDirs,

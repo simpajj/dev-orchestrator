@@ -10,6 +10,7 @@ import { cmdStart, type StartOptions } from "./commands/start.ts";
 import { cmdStatus, type StatusOptions } from "./commands/status.ts";
 import { cmdAttach } from "./commands/attach.ts";
 import { cmdLogs, type LogsOptions } from "./commands/logs.ts";
+import { cmdReport } from "./commands/report.ts";
 import { cmdStop, type StopOptions } from "./commands/stop.ts";
 import { cmdDetach, type DetachOptions } from "./commands/detach.ts";
 import { cmdDiff, type DiffOptions } from "./commands/diff.ts";
@@ -186,6 +187,12 @@ async function main(): Promise<void> {
       await cmdLogs(opts);
       return;
     }
+    case "report": {
+      const slug = positional[0];
+      if (!slug) usageExit("report");
+      await cmdReport({ slug });
+      return;
+    }
     case "attach":
     case "stop":
     case "detach": {
@@ -222,6 +229,7 @@ async function main(): Promise<void> {
         fallbackThinking: str(flags, "fallback-thinking"),
         monitor: str(flags, "monitor"),
         plan: bool(flags, "plan") ? true : undefined,
+        readOnly: bool(flags, "read-only") ? true : undefined,
         dryRun: bool(flags, "dry-run"),
       };
       await cmdSpawn(opts);

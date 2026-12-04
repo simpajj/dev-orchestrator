@@ -148,6 +148,11 @@ export function seatbeltProfile(policy: SandboxPolicy): string {
     `(allow file-write* (literal "/dev/null"))`,
     `(allow file-write* (literal "/dev/tty"))`,
     `(allow file-ioctl)`,
+    // Read-only worktrees (plan-first / report-only runs): deny writes
+    // EXPLICITLY after every broad write allow. Without this an overlapping
+    // allow (e.g. a worktree under tmpdir or a cache dir) would let a
+    // read-only worker mutate it. Last-match-wins.
+    ...(policy.readOnlyPaths ?? []).map((p) => `(deny file-write* (subpath ${q(realPath(p))}))`),
     // network: explicit deny (verified necessary), then the gateway + the
     // linear credential broker (when the grant resolved a key)
     "(deny network*)",

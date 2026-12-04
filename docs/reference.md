@@ -40,7 +40,8 @@ dev new <slug> [--base <ref>[,<repo>:<ref>…]] [--repos <path>[:<path>…]]
 dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
           [--profile <name>] [--base <ref>] [--model <id>] [--thinking <level>]
           [--raw] [--context <path>] [--repos <path>[:<path>…]]
-          [--sandbox=off] [--review] [--plan] [--backend auto|rex|tmux]
+          [--sandbox=off] [--review] [--plan] [--read-only]
+          [--backend auto|rex|tmux]
           [--fallback-model <id>] [--fallback-thinking <level>] [--monitor=off]
           [--dry-run]
     Create the task if needed and start a headless worker. The run streams
@@ -61,8 +62,8 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
         substituted. Unknown placeholders fail the spawn.
     --profile <name>
         Apply a workflow profile from ~/.dev/config.json: repos, prompt,
-        closing instruction, review opt-in, model, thinking. Explicit flags
-        win. See docs/workflows.md "Profiles".
+        closing instruction, review opt-in, plan-first or read-only mode,
+        model, thinking. Explicit flags win. See docs/workflows.md "Profiles".
     --model <id> / --thinking <level>
         off|minimal|low|medium|high|xhigh|max; overrides the profile's and
         the config default.
@@ -79,6 +80,14 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
         with dev plan <slug> [--edit], then implement with dev approve
         <slug>. Profiles may set plan: true; --plan on the command line
         always wins.
+    --read-only
+        Read-only investigation/audit run. Seatbelt denies all writes
+        inside the task worktree(s); the commit/PR closing is disabled and
+        commit/PR conventions are replaced by report conventions
+        (prompts.report). The worker's final response is saved to
+        ~/.dev/projects/<repo-key>/reports/<task-id>.md and printed by
+        dev report <slug>. Profiles may set readOnly: true; --read-only
+        implies closing: "none". Cannot be combined with --plan.
     --base <ref>[,<repo>:<ref>…]
         Branch from this ref instead of the repo's default merge target.
     --repos <path>[:<path>…]
@@ -240,6 +249,14 @@ dev logs <slug> [--lines <n>]
     the live pane; falls back to the captured event stream — which also
     works after the session or worktree is gone.
 
+dev report <slug>
+    Print the Markdown report saved by a read-only worker
+    (dev spawn --read-only or a profile with readOnly: true). The file is
+    ~/.dev/projects/<repo-key>/reports/<task-id>.md.
+
+    Fails when there is no saved report: spawn with --read-only first, wait
+    for a running read-only worker, or re-run a failed one with dev retry.
+
 dev diff <slug> [--stat]
     Per repo: the task branch's commits, the committed diff against the
     merge-base, and uncommitted changes — everything dev merge would bring
@@ -351,6 +368,7 @@ Configuration lives in `~/.dev/`:
 | `config.json` | Models, thinking level, terminal backend, notifications, sandbox grants, workflow profiles, execution settings. |
 | `policy.json` | Merge approval requirements (`requireReview`, `forbidYes`). See [Security](security.md#merge-policy). |
 | `projects/<repo-key>/tasks.json` | Task state (source of truth). See [Architecture](architecture.md#task-state-and-persistence). |
+| `projects/<repo-key>/reports/<task-id>.md` | Read-only worker reports (`dev report`). |
 | `reviews/<task-id>/` | Automated review findings. |
 | `audit/` | Merge audit log and signing key. |
 
@@ -365,7 +383,8 @@ Configuration lives in `~/.dev/`:
   "worktree": { "cloneDirs": ["node_modules"] },
   "prompts": {
     "commit": "...",
-    "pullRequest": "..."
+    "pullRequest": "...",
+    "report": "..."
   },
   "profiles": {
     "bug-fix": {
@@ -376,6 +395,12 @@ Configuration lives in `~/.dev/`:
       "model": "z-ai/glm-5.3-flash",
       "thinking": "max",
       "cloneDirs": ["node_modules"]
+    },
+    "security-audit": {
+      "prompt": "Audit the authentication flow.",
+      "closing": "none",
+      "readOnly": true,
+      "model": "z-ai/glm-5.3-flash"
     }
   },
   "sandbox": {
@@ -402,13 +427,13 @@ Configuration lives in `~/.dev/`:
 - `notify` — completion bell + macOS notification (default on). See [Execution](execution.md#execution-monitoring-and-recovery).
 - `terminal.backend` — `auto` (default), `rex`, or `tmux`.
 - `worktree.cloneDirs` — untracked directories APFS-cloned (`cp -c -R`) from the main repo into each new worktree created by `dev new` / `dev spawn` (e.g. `["node_modules"]`). Relative paths inside the repo root only; `.env*` entries are never cloned; a failed clone warns and continues. `profiles.<name>.cloneDirs` overrides the global list per profile (an explicit empty list disables cloning for that profile). Default `[]`.
-- `prompts.commit` / `prompts.pullRequest` — orchestrator-owned convention sections. See below.
+- `prompts.commit` / `prompts.pullRequest` / `prompts.report` — orchestrator-owned convention sections. See below.
 - `profiles` — named workflow presets. See [Workflows](workflows.md#profiles).
 - `sandbox.allowedHosts` — global allowlist for the network gateway. See [Security](security.md#network-sandbox).
 - `sandbox.toolGrants` — brokered capabilities for workers. See [Security](security.md#tool-grants).
 - `execution` — monitoring, recovery, language, process and limit settings. See [Execution](execution.md#execution-monitoring-and-recovery).
 
-### Commit and PR conventions
+### Commit, PR and report conventions
 
 Configure orchestrator-owned prompts in `~/.dev/config.json`:
 
@@ -416,12 +441,13 @@ Configure orchestrator-owned prompts in `~/.dev/config.json`:
 {
   "prompts": {
     "commit": "...",
-    "pullRequest": "..."
+    "pullRequest": "...",
+    "report": "..."
   }
 }
 ```
 
-Each configured key replaces its built-in section. Unset keys use the defaults in `lib/conventions.ts`:
+Each configured key replaces its built-in section. Unset keys use the defaults in `lib/conventions.ts`. Read-only runs use `prompts.report` instead of the commit/PR sections (and append no risk or GitHub-access sections):
 
 - Commit subjects are imperative, at most 50 characters, with no Conventional Commit prefix.
 - Bodies wrap at 72 characters and explain why rather than restating the diff.
@@ -429,6 +455,8 @@ Each configured key replaces its built-in section. Unset keys use the defaults i
 - PR descriptions lead with why and use `## Why`, `## What`, `## Testing`, `## Risk`, and `## Notes`.
 - `## Testing` records what CI cannot show: significant test changes (new, changed, or deleted coverage and why) and manual verification outside the CI suites — never a tally of which suites ran, since CI already shows green/red.
 - `## Risk` is the audit trail for the risk assessment and the review decision: the verdict ("Human review required" or "No human review needed") first, then the substance — impact, affected state and systems, blast radius, reversibility, and uncertainty. The full rules live in the Risk assessment guidelines section of the conventions document, which is always appended — config overrides replace the commit/PR style sections only, never the risk assessment. Trading (trade orders, rebalancing, any change to portfolio state), authentication/authorization (including any change to access rights on a resource), and data migrations always require human review; schema-only changes are not data migrations but are still assessed.
+- Report conventions lead with a 1-3 sentence summary or verdict, cite exact `file:line` paths and symbols, use a compact `Location | Finding | Notes` table for 3+ findings (otherwise short bold-lead bullets), keep sentences under 25 words with no nested parentheticals or semicolons, and end with `## Scope and gaps`. A task prompt or profile that specifies another format (JSON, ticket drafts) wins.
+- Read-only report runs append the report conventions instead of the commit/PR/verification/risk/GitHub-access document. `--raw` suppresses the report conventions too, but keeps the instruction that the final response is the report.
 
 Repository `AGENTS.md` instructions take precedence when they specify a different format.
 

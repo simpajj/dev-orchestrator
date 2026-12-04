@@ -143,6 +143,7 @@ Run `dev --help` for all commands, `dev help <command>` for options, or see the 
 | `dev spawn [slug]`  | Start a headless worker (creates the task if needed). |
 | `dev status [slug]` | Show task status (`--deep` checks live state).        |
 | `dev diff <slug>`   | Show commits, changes, and captured token usage.      |
+| `dev report <slug>` | Print a read-only worker's saved Markdown report.     |
 | `dev review <slug>` | Inspect automated review status and findings.         |
 | `dev sync-pr <slug>` | Pull PR comments and failed CI into a worker.        |
 | `dev merge <slug>`  | Merge a task locally.                                 |
@@ -195,7 +196,9 @@ Define repeatable workflows in `~/.dev/config.json` instead of passing the same 
 }
 ```
 
-Explicit CLI flags override profile values.
+Explicit CLI flags override profile values. Set `readOnly: true` (and usually
+`closing: "none"`) for an investigation/audit profile whose worker writes no
+files and saves a Markdown report under `reports/<task-id>.md`.
 
 ### Merge policy
 
