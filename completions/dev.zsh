@@ -24,6 +24,8 @@ _dev() {
     'new:Create isolated worktree + task'
     'start:Launch session (rex/tmux) + interactive Pi agent'
     'spawn:Fire-and-forget headless worker'
+    'plan:Print or edit a saved plan (--plan spawn)'
+    'approve:Approve a saved plan and launch the implementation worker'
     'retry:Re-run the last headless worker with its original prompt'
     'wait:Block until the worker (or workflow) exits'
     'status:Show tasks; --deep probes live agent state'
@@ -79,6 +81,7 @@ _dev() {
             '--context[read-only related work path]:dir:_directories' \
             '--sandbox[sandboxing]:mode:(off)' \
             '--review[enable implementation → review workflow]' \
+            '--plan[plan-only run: read-only worktree; saves the plan for review]' \
             '--raw[do not append commit instructions]' \
             '--profile[workflow profile from ~/.dev/config.json]:profile:' \
             '--issue[Linear issue id — derives the task slug]:issue:' \
@@ -87,6 +90,14 @@ _dev() {
             '--monitor[execution monitoring]:mode:(off)' \
             '--dry-run[print the resolved settings and composed prompt; create nothing]' \
             '1:task id:_dev_slugs'
+          ;;
+        plan)
+          _arguments \
+            '--edit[open the plan in $EDITOR]' \
+            '1:task id:_dev_slugs'
+          ;;
+        approve)
+          _arguments '1:task id:_dev_slugs'
           ;;
         new)
           _arguments \

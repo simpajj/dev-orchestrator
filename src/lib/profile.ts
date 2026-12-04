@@ -19,6 +19,8 @@ export interface ResolvedProfile {
   promptFile?: string;
   closing: "commit" | "pr" | "none";
   review: boolean;
+  /** Plan-first execution: plan-only run, human approval before implementation. */
+  plan: boolean;
   model?: string;
   thinking?: string;
   /** Directories APFS-cloned into new worktrees (overrides worktree.cloneDirs). */
@@ -50,6 +52,7 @@ export function resolveProfile(config: Config, name: string): ResolvedProfile {
     promptFile: cfg.promptFile ? expandTilde(cfg.promptFile) : undefined,
     closing: cfg.closing ?? "commit",
     review: cfg.review ?? false,
+    plan: cfg.plan ?? false,
     model: cfg.model,
     thinking: cfg.thinking,
     cloneDirs: cfg.cloneDirs,

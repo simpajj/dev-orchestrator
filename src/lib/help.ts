@@ -46,6 +46,13 @@ const SECTIONS: HelpSection[] = [
     ],
   },
   {
+    title: "Plan & approve",
+    commands: [
+      { name: "plan", args: "<slug> [--edit]", summary: "print or edit a saved plan (dev spawn --plan)" },
+      { name: "approve", args: "<slug>", summary: "approve the plan and launch the implementation worker" },
+    ],
+  },
+  {
     title: "Monitor & inspect",
     commands: [
       { name: "status", args: "[slug]", summary: "show tasks; --deep probes live agent state" },
@@ -164,6 +171,9 @@ authenticate orchestrator-side (per-use 1Password approval). The slug is
 optional with --issue: the task id is then derived from the Linear issue's
 branch name.
 
+High-risk tasks can run plan-first (--plan): a read-only worker produces a
+reviewable plan and stops; dev approve launches the implementation.
+
 Common options:
   --prompt "..."
       The task for the agent, inline.
@@ -176,8 +186,8 @@ Common options:
       substituted. Unknown placeholders fail the spawn.
   --profile <name>
       Apply a workflow profile from ~/.dev/config.json: repos, prompt,
-      closing instruction, review opt-in, model, thinking. Explicit flags
-      win. See docs/workflows.md "Profiles".
+      closing instruction, review opt-in, plan-first execution, model,
+      thinking. Explicit flags win. See docs/workflows.md "Profiles".
   --model <id>
       Agent model; overrides the profile's and the config default.
   --thinking <level>
@@ -186,6 +196,16 @@ Common options:
   --review
       Opt into the implementation → review workflow: when the worker
       completes, an agent review launches and dev wait covers both.
+  --plan
+      Plan-first execution for high-risk tasks: the worker runs READ-ONLY
+      (the sandbox denies writes to the worktree) and produces a concise
+      Markdown plan — files to touch, key invariants, edge cases, risk
+      notes. The plan is saved to
+      ~/.dev/projects/<repo-key>/plans/<task-id>.md and the task stops at
+      status awaiting_approval: nothing is committed and no implementation
+      starts. Review it with dev plan <slug> [--edit], then implement with
+      dev approve <slug>. Profiles may set plan: true; --plan on the command
+      line always wins.
   --dry-run
       Resolve everything the spawn would resolve — profile settings merged
       with explicit flags, the Linear issue and its placeholder
@@ -231,6 +251,35 @@ no-progress runs, enforces command and run deadlines, and — when a run
 becomes unhealthy — recovers with a fresh session and a checkpoint
 (bounded attempts, optional fallback model). See docs/execution.md "Execution
 monitoring and recovery"; dev status <slug> shows the run summary.`,
+
+  plan: `dev plan — print or edit a task's saved plan
+
+Usage:
+  dev plan <slug> [--edit]
+
+Prints the Markdown plan a plan-only worker produced (dev spawn --plan):
+files to touch, key invariants, edge cases, risk notes. With --edit, opens
+it in the user's editor (DEV_EDITOR, VISUAL, or EDITOR; vi as fallback).
+Saving your edits changes what dev approve pins to the implementation
+worker's prompt — the plan is read fresh at approval time.
+
+Next: dev approve <slug> to implement the (possibly edited) plan.`,
+
+  approve: `dev approve — approve a plan and launch the implementation worker
+
+Usage:
+  dev approve <slug>
+
+Transitions a plan-first task (dev spawn --plan) out of awaiting_approval
+and spawns the implementation worker with the saved plan pinned to its
+prompt: the original task prompt, then the plan's full text, then the
+usual conventions and closing instruction. The planning run's model,
+thinking level and profile are reused.
+
+Refuses tasks that are not awaiting approval (the planning worker may still
+be running — dev status <slug> --deep), plans that were already approved,
+and missing or empty plan files. If the launch fails before any resource is
+created, the task stays awaiting approval and dev approve can be re-run.`,
 
   restart: `dev restart — relaunch the agent in the live session, resuming its conversation
 
@@ -287,7 +336,12 @@ Options:
     - the review wrote no findings file,
     - there are no blocking findings (nothing to fix — dev merge if it
       looks good), or
-    - the review-fix attempt cap is reached.`,
+    - the review-fix attempt cap is reached.
+
+A failed plan-only run (dev spawn --plan) is retried as a PLAN run: the
+planning worker re-runs read-only and the task returns to awaiting_approval.
+A completed planning run belongs to the task: dev approve <slug> implements
+it.`,
 
   attach: `dev attach — focus the task's session in this terminal or the Rex app
 

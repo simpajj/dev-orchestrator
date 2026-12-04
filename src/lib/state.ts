@@ -15,7 +15,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { BackendKind } from "./backends/types.ts";
 
-export type TaskStatus = "new" | "starting" | "running" | "stopped" | "merged";
+export type TaskStatus =
+  | "new"
+  | "starting"
+  | "running"
+  /** Plan-first execution: plan saved, human approval pending (dev approve). */
+  | "awaiting_approval"
+  | "stopped"
+  | "merged";
 
 /** One repo's slice of a task. Multi-repo tasks have several. */
 export interface TaskRepo {
@@ -31,6 +38,18 @@ export interface TaskRepo {
 }
 
 export type WorkerRole = "implementation" | "review";
+
+/** Plan-first execution (dev spawn --plan → dev plan → dev approve). */
+export interface TaskPlan {
+  /** Absolute path of the persisted plan (plans/<task-id>.md). */
+  file: string;
+  /** Workflow profile the plan was spawned with (re-applied on approve). */
+  profile?: string;
+  /** Review opt-in recorded at plan time (re-applied on approve). */
+  review?: boolean;
+  /** ISO timestamp when the plan was approved (dev approve). */
+  approvedAt?: string;
+}
 
 /** Implementation → review workflow (opt-in via --review). */
 export interface TaskWorkflow {
@@ -65,6 +84,8 @@ export interface Task {
   contextDirs?: string[];
   /** Implementation → review workflow, present when opted in via --review. */
   workflow?: TaskWorkflow;
+  /** Plan-first execution state, present when spawned with --plan. */
+  plan?: TaskPlan;
   /**
    * Review-fix launches performed for this task (dev retry --from-review).
    * Bounded by execution.recovery.maxReviewFixAttempts so the
@@ -134,6 +155,13 @@ export interface Task {
     recoveredFrom?: string;
     /** Set when this run launched with the escalation fallback model. */
     escalated?: boolean;
+    /**
+     * Set when this run is PLAN-ONLY (dev spawn --plan): the plan file this
+     * run's final response becomes. The supervisor saves the plan and marks
+     * the task awaiting_approval when the run completes; recovery relaunches
+     * inherit it so a recovered run cannot start implementing.
+     */
+    planOf?: string;
   }>;
 }
 
@@ -187,6 +215,16 @@ export function projectKey(repoRoot: string): string {
 /** A project's state dir (~/.dev/projects/<key>) — approvals live here too. */
 export function projectDir(repoRoot: string): string {
   return join(stateRoot(), "projects", projectKey(repoRoot));
+}
+
+/** Saved plans for a project (~/.dev/projects/<key>/plans). */
+export function plansDir(repoRoot: string): string {
+  return join(projectDir(repoRoot), "plans");
+}
+
+/** Path of the plan file for one task. */
+export function planPath(repoRoot: string, taskId: string): string {
+  return join(plansDir(repoRoot), `${taskId}.md`);
 }
 
 function stateDir(repoRoot: string): string {

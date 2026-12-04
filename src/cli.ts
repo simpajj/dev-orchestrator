@@ -15,6 +15,8 @@ import { cmdDetach, type DetachOptions } from "./commands/detach.ts";
 import { cmdDiff, type DiffOptions } from "./commands/diff.ts";
 import { cmdMerge, type MergeOptions } from "./commands/merge.ts";
 import { cmdSpawn, type SpawnOptions } from "./commands/spawn.ts";
+import { cmdPlan, type PlanOptions } from "./commands/plan.ts";
+import { cmdApprove, type ApproveOptions } from "./commands/approve.ts";
 import { cmdWait, type WaitOptions } from "./commands/wait.ts";
 import { cmdDoctor, type DoctorOptions } from "./commands/doctor.ts";
 import { cmdWatch, type WatchOptions as WatchCmdOptions } from "./commands/watch.ts";
@@ -218,9 +220,23 @@ async function main(): Promise<void> {
         fallbackModel: str(flags, "fallback-model"),
         fallbackThinking: str(flags, "fallback-thinking"),
         monitor: str(flags, "monitor"),
+        plan: bool(flags, "plan") ? true : undefined,
         dryRun: bool(flags, "dry-run"),
       };
       await cmdSpawn(opts);
+      return;
+    }
+    case "plan": {
+      const slug = positional[0];
+      if (!slug) usageExit("plan");
+      const opts: PlanOptions = { slug, edit: bool(flags, "edit") };
+      await cmdPlan(opts);
+      return;
+    }
+    case "approve": {
+      const slug = positional[0];
+      if (!slug) usageExit("approve");
+      await cmdApprove({ slug } satisfies ApproveOptions);
       return;
     }
     case "wait": {

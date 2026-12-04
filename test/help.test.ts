@@ -7,6 +7,7 @@ test("overview: commands are complete and internal commands stay hidden", () => 
   assert.deepEqual(knownCommands(), [
     "new",
     "start", "spawn", "restart", "retry", "attach", "detach", "stop",
+    "plan", "approve",
     "status", "logs", "diff", "wait", "watch", "cost", "list",
     "review", "merge", "audit",
     "edit", "clean", "doctor",

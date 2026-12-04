@@ -136,6 +136,11 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
       );
       info(`  Workflow        ${wf.stage === "done" ? "implement → review → done" : `implement → ${wf.stage}`}`);
     }
+    // Plan-first: the decision point (and only it) gets an actionable hint.
+    if (task.plan && task.status === "awaiting_approval") {
+      info(`  Plan            ${task.plan.file}`);
+      info(`  Approval        pending — dev plan ${task.id} [--edit] to review · dev approve ${task.id} to implement`);
+    }
     // Live liveness warnings (deep mode): a running worker silent for a
     // long time, or one flailing through tool errors.
     if (live.signals && (live.signals.stalled || live.signals.runaway)) {

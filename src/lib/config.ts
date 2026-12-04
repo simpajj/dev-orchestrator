@@ -141,6 +141,11 @@ export interface ProfileConfig {
   closing?: "commit" | "pr" | "none";
   /** Opt into the implementation → review workflow (like --review). */
   review?: boolean;
+  /**
+   * Plan-first execution (like --plan): the spawn produces a reviewable plan
+   * and stops — a human approves with dev approve before implementation.
+   */
+  plan?: boolean;
   /** Default model override for tasks spawned with this profile. */
   model?: string;
   /** Default thinking-level override for tasks spawned with this profile. */

@@ -23,6 +23,8 @@ import { parseContextList, validateContextDirs, contextDocument } from "../lib/c
 import { baseForRepo, createMultiRepoTask, createTask, parseBaseEntries, relaunchInSession, validateSlug, type BaseEntries } from "../lib/tasks.ts";
 import { workspaceMap } from "../lib/workspace.ts";
 import { conventionsDocument } from "../lib/conventions.ts";
+import { PLANNING_INSTRUCTION } from "../lib/plan.ts";
+import { planPath } from "../lib/state.ts";
 import { latestWorkerRun, resolveTask, resolutionError, reposOf, upsertTask, type Task, type TaskRepo, type TaskResolution } from "../lib/state.ts";
 import {
   latestWorkerDir,
@@ -64,6 +66,13 @@ export interface SpawnOptions {
   profile?: string;
   /** Linear issue id/URL: derives the slug and substitutes prompt placeholders. */
   issue?: string;
+  /**
+   * Plan-first execution. true: plan-only run (read-only worktree; the final
+   * response is saved as the plan and the task stops at awaiting_approval).
+   * false: explicitly NOT a plan run (dev approve — a profile's plan: true
+   * must not re-enter plan mode). undefined: fall back to the profile.
+   */
+  plan?: boolean;
   /** Model for escalated recoveries (overrides config execution.recovery). */
   fallbackModel?: string;
   /** Thinking level for escalated recoveries. */
@@ -140,20 +149,32 @@ function composeWorkerPrompt(opts: {
   config: Config;
   closing: "commit" | "pr" | "none";
   contextDirs: string[];
+  /** Plan-only run: the closing slot carries the planning instruction —
+   *  never suppressed, not even by --raw (without it there is no plan). */
+  planOnly?: boolean;
 }): string {
   const isMulti = opts.taskRepos.length > 1;
-  const closeText =
-    opts.closing === "pr"
+  const closeText = opts.planOnly
+    ? PLANNING_INSTRUCTION
+    : opts.closing === "pr"
       ? prCloseInstruction(isMulti)
       : opts.closing === "commit"
         ? isMulti
           ? MULTI_COMMIT_INSTRUCTION
           : COMMIT_INSTRUCTION
         : "";
+  const conventionsBlock = opts.raw ? "" : `\n\n---\n\n${conventionsDocument(opts.config.prompts)}`;
+  const closeBlock =
+    opts.planOnly || !opts.raw
+      ? closeText
+        ? `\n\n---\n\n${closeText}`
+        : ""
+      : "";
   return (
     opts.prompt +
     (isMulti ? workspaceMap(opts.taskRepos) : "") +
-    (opts.raw ? "" : `\n\n---\n\n${conventionsDocument(opts.config.prompts)}` + closeText) +
+    conventionsBlock +
+    closeBlock +
     contextDocument(opts.contextDirs)
   );
 }
@@ -321,11 +342,15 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
 
   const taskRepos = reposOf(task, repoRoot);
   const review = opts.review === true || (profile?.review ?? false);
+  // Plan-first execution: --plan wins over the profile; an explicit --plan
+  // absence (plan: false, from dev approve) defeats a profile's plan: true.
+  const planMode = opts.plan === true || (opts.plan === undefined && (profile?.plan ?? false));
   // Closing instruction: profiles may swap the built-in commit-and-stop for
   // commit-push-draft-PR (closing: "pr") or omit it entirely (closing:
   // "none"). --raw still skips conventions AND the closing instruction.
+  // Plan-only runs carry the planning instruction instead (never suppressed).
   const closing = profile?.closing ?? "commit";
-  const fullPrompt = composeWorkerPrompt({ prompt, taskRepos, raw: opts.raw === true, config, closing, contextDirs });
+  const fullPrompt = composeWorkerPrompt({ prompt, taskRepos, raw: opts.raw === true, config, closing, contextDirs, planOnly: planMode });
 
   // Worker run artifacts live OUTSIDE the worktree (survive dev clean) under
   // the primary repo's state key. The pane gets the live stream via tee; the
@@ -337,6 +362,19 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   mkdirSync(workerDir, { recursive: true });
   const eventsPath = join(workerDir, "events.jsonl");
   const exitCodePath = join(workerDir, "exit-code");
+
+  // Plan-first: record the plan intent BEFORE the launch so a crash still
+  // leaves a reviewable plan (the supervisor finalizes it on completion).
+  // Re-planning an already-approved task resets the approval gate.
+  const planFile = planPath(primaryRoot, task.id);
+  if (planMode && task.plan?.file !== planFile) {
+    task.plan = {
+      file: planFile,
+      ...(opts.profile !== undefined ? { profile: opts.profile } : {}),
+      ...(review ? { review: true } : {}),
+    };
+    upsertTask(primaryRoot, task);
+  }
 
   // Execution monitoring: the worker extension observes the run in-process
   // (loops, language drift, repo-convention bypasses, supervised command
@@ -365,14 +403,16 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   if (!monitorOn) info("  monitoring: OFF");
 
   // Sandbox (default ON; --sandbox=off disables): OS-enforced filesystem +
-  // network policy around the whole worker process tree.
+  // network policy around the whole worker process tree. Plan-only runs get
+  // a READ-ONLY worktree: no worktree is writable, the run dir is.
   const sandboxOn = opts.sandbox !== "off";
   let runShPath: string;
   let sandboxAgentDir: string | undefined;
   if (sandboxOn) {
     const sb = await prepareSandbox({
       taskId: task.id,
-      worktrees: taskRepos.map((r) => r.worktree),
+      worktrees: planMode ? [] : taskRepos.map((r) => r.worktree),
+      readOnlyPaths: planMode ? taskRepos.map((r) => r.worktree) : undefined,
       contextDirs,
       runDir: workerDir,
       toolGrants: toolGrantsFromConfig(config),
@@ -432,16 +472,21 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
       const relaunched = await relaunchInSession(task, primaryRoot, workerArgs, "Worker");
       task.workers = [
         ...(task.workers ?? []),
-        { dir: workerDir, startedAt, role: "implementation", prompt: prompt || undefined, model, thinking },
+        { dir: workerDir, startedAt, role: "implementation", prompt: prompt || undefined, model, thinking, ...(planMode ? { planOf: planFile } : {}) },
       ];
       applyExecutionOverrides(task, opts, review);
-      if (review && !task.workflow) {
+      if (review && !planMode && !task.workflow) {
         task.workflow = { review: true, stage: "implementation", reviewStatus: "pending" };
       }
       upsertTask(primaryRoot, task);
       info(`Relaunched worker in existing session ${task.sessionId} (pane ${relaunched}).`);
       if (resumeRef) info("  resuming the previous pi conversation");
       info(`  events file: ${eventsPath}`);
+      if (planMode) {
+        info(`  plan-only run: the worktree is read-only${sandboxOn ? " (sandbox denies writes)" : ""}; the final response becomes the plan`);
+        info(`  plan file: ${planFile}`);
+        info(`Next: dev plan ${task.id} [--edit] to review the plan · dev approve ${task.id} to implement it`);
+      }
       // The supervisor now owns outcome recording AND execution monitoring
       // for every headless worker (not only sandboxed/reviewed ones).
       spawnSupervisorDetached(task.id);
@@ -498,10 +543,10 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   task.status = "running";
   task.workers = [
     ...(task.workers ?? []),
-    { dir: workerDir, startedAt, role: "implementation", prompt: prompt || undefined, model, thinking },
+    { dir: workerDir, startedAt, role: "implementation", prompt: prompt || undefined, model, thinking, ...(planMode ? { planOf: planFile } : {}) },
   ];
   applyExecutionOverrides(task, opts, review);
-  if (review) {
+  if (review && !planMode) {
     task.workflow = { review: true, stage: "implementation", reviewStatus: "pending" };
   }
   upsertTask(primaryRoot, task);
@@ -512,7 +557,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   // --review is on (idempotent, CAS-gated).
   spawnSupervisorDetached(task.id);
 
-  if (review) {
+  if (review && !planMode) {
     info("  review: enabled (launches automatically when implementation completes)");
   }
   if (monitorOn) {
@@ -523,7 +568,13 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   info(`  ${backend.kind} session: ${session.sessionId}`);
   info(`  worker pane: ${workerPaneId}`);
   info(`  events file: ${eventsPath}`);
-  info(`Next: dev wait ${task.id}  ·  dev logs ${task.id}  ·  dev diff ${task.id}`);
+  if (planMode) {
+    info(`  plan-only run: the worktree is read-only${sandboxOn ? " (sandbox denies writes)" : ""}; the final response becomes the plan`);
+    info(`  plan file: ${planFile}`);
+    info(`Next: dev plan ${task.id} [--edit] to review the plan · dev approve ${task.id} to implement it`);
+  } else {
+    info(`Next: dev wait ${task.id}  ·  dev logs ${task.id}  ·  dev diff ${task.id}`);
+  }
 }
 
 /**
@@ -552,6 +603,7 @@ async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
   const exec = resolveExecution(config.execution);
   const closing = profile?.closing ?? "commit";
   const review = opts.review === true || (profile?.review ?? false);
+  const planMode = opts.plan === true || (opts.plan === undefined && (profile?.plan ?? false));
   const sandboxOn = opts.sandbox !== "off";
   const monitorOn = opts.monitor !== "off" && exec.monitoring.enabled;
   const fallbackModel = opts.fallbackModel ?? exec.recovery.fallbackModel ?? null;
@@ -587,7 +639,7 @@ async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
     contextDirs = opts.context !== undefined ? validatedContextDirs(opts.context) : [];
   }
   const taskRepos: TaskRepo[] = repoPlans;
-  const fullPrompt = composeWorkerPrompt({ prompt, taskRepos, raw: opts.raw === true, config, closing, contextDirs });
+  const fullPrompt = composeWorkerPrompt({ prompt, taskRepos, raw: opts.raw === true, config, closing, contextDirs, planOnly: planMode });
 
   info("dev spawn (dry run) — nothing will be created and no session started");
   info("");
@@ -603,13 +655,21 @@ async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
   field("model:", `${model} (thinking ${thinking})`);
   field(
     "closing:",
-    closing === "pr"
-      ? "pr (commit, push, open DRAFT pull requests)"
-      : closing === "commit"
-        ? "commit (agent commits and stops)"
-        : "none (no closing instruction)",
+    planMode
+      ? "none (superseded by the plan-only instruction)"
+      : closing === "pr"
+        ? "pr (commit, push, open DRAFT pull requests)"
+        : closing === "commit"
+          ? "commit (agent commits and stops)"
+          : "none (no closing instruction)",
   );
   field("review:", review ? "on (review launches when implementation completes)" : "off");
+  field(
+    "plan:",
+    planMode
+      ? "on (plan-only run: read-only worktree; the final response is saved as the plan and the task stops at awaiting_approval)"
+      : "off",
+  );
   field("sandbox:", sandboxOn ? "on (seatbelt + network gateway)" : "off (--sandbox=off)");
   field("monitoring:", monitorOn ? `on (recovery max ${exec.recovery.maxAttempts})` : "off");
   field(

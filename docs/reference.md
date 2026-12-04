@@ -40,7 +40,7 @@ dev new <slug> [--base <ref>[,<repo>:<ref>…]] [--repos <path>[:<path>…]]
 dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
           [--profile <name>] [--base <ref>] [--model <id>] [--thinking <level>]
           [--raw] [--context <path>] [--repos <path>[:<path>…]]
-          [--sandbox=off] [--review] [--backend auto|rex|tmux]
+          [--sandbox=off] [--review] [--plan] [--backend auto|rex|tmux]
           [--fallback-model <id>] [--fallback-thinking <level>] [--monitor=off]
           [--dry-run]
     Create the task if needed and start a headless worker. The run streams
@@ -69,6 +69,16 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
     --review
         Opt into the implementation → review workflow: when the worker
         completes, an agent review launches and dev wait covers both.
+    --plan
+        Plan-first execution for high-risk tasks: the worker runs READ-ONLY
+        (the sandbox denies writes to the worktree) and produces a concise
+        Markdown plan — files to touch, key invariants, edge cases, risk
+        notes. The plan is saved to ~/.dev/projects/<repo-key>/plans/
+        <task-id>.md and the task stops at status awaiting_approval:
+        nothing is committed and no implementation starts. Review the plan
+        with dev plan <slug> [--edit], then implement with dev approve
+        <slug>. Profiles may set plan: true; --plan on the command line
+        always wins.
     --base <ref>[,<repo>:<ref>…]
         Branch from this ref instead of the repo's default merge target.
     --repos <path>[:<path>…]
@@ -107,7 +117,8 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
     interrupted, unknown) — see docs/execution.md "Run capture". dev retry
     re-runs a failed or interrupted run with its original prompt; a
     completed run belongs to the task (dev spawn again for a new
-    assignment).
+    assignment). A failed plan-only run re-runs as a plan run; a completed
+    one waits for dev approve.
 
     Every headless worker is supervised by a detached process that watches
     the run's event stream: it detects loops, unexpected-language drift and
@@ -116,6 +127,31 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
     (bounded attempts, optional fallback model). See docs/execution.md
     "Execution monitoring and recovery"; dev status <slug> shows the run
     summary.
+
+dev plan <slug> [--edit]
+    Print the Markdown plan a plan-only worker produced (dev spawn --plan):
+    files to touch, key invariants, edge cases, risk notes.
+
+    --edit
+        Open the plan in the user's editor (DEV_EDITOR, VISUAL, or EDITOR;
+        vi as fallback). Saving edits changes what dev approve pins to the
+        implementation worker's prompt — the plan is read fresh at approval
+        time.
+
+    Next: dev approve <slug>.
+
+dev approve <slug>
+    Transition a plan-first task out of awaiting_approval and spawn the
+    implementation worker with the saved plan pinned to its prompt: the
+    original task prompt, then the plan's full text, then the usual
+    conventions and closing instruction. The planning run's model, thinking
+    level and profile are reused.
+
+    Refuses tasks that are not awaiting approval (the planning worker may
+    still be running — dev status <slug> --deep), plans that were already
+    approved, and missing or empty plan files. The transition is atomic:
+    concurrent approvals lose. If the launch fails before any resource is
+    created, the task stays awaiting approval and dev approve can be re-run.
 
 dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
           [--from-review]

@@ -1,8 +1,10 @@
 import { backendForTask } from "../lib/backends/index.ts";
-import { findTaskAnywhere, upsertTask } from "../lib/state.ts";
+import { findTaskAnywhere, latestWorkerRun, upsertTask } from "../lib/state.ts";
+import { finalizePlan } from "../lib/plan.ts";
 import { loadConfig } from "../lib/config.ts";
 import { notifyCompletion } from "../lib/notify.ts";
 import { execFile } from "node:child_process";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import {
   awaitWorkerOutcome,
@@ -48,6 +50,10 @@ export async function cmdSupervisor(taskId: string): Promise<void> {
     // monitoring, backstops, recovery — then record the outcome and stop
     // the gateway.
     const outcome = await superviseImplRun(taskId, deps);
+    // Plan-only runs: persist the plan and mark the task awaiting_approval
+    // BEFORE outcome recording flips running → stopped (finalizePlan's CAS
+    // only applies while the task is still running).
+    await finalizePlanIfRequested(taskId, deps, outcome.status);
     recordOutcome(taskId, outcome, deps);
     result = { stage: "implementation", implOutcome: outcome.status, reviewOutcome: null, stopped: true };
   } else {
@@ -87,6 +93,34 @@ function recordOutcome(taskId: string, outcome: SuperviseResult, deps: Supervise
   if (task.status === "running" || task.status === "starting") task.status = "stopped";
   upsertTask(workflowOwningRootOf(task), task);
   void deps;
+}
+
+/**
+ * Plan-only runs (dev spawn --plan): on a COMPLETED run, save the worker's
+ * final response as the plan and mark the task awaiting_approval. A failed,
+ * interrupted or unknown outcome leaves the task as-is — dev retry re-runs
+ * the planning worker. Idempotent: finalizePlan's CAS only applies while the
+ * task is still running, so supervisor re-entry cannot rewrite history.
+ */
+async function finalizePlanIfRequested(taskId: string, deps: SuperviseDeps, outcome: string): Promise<void> {
+  try {
+    const task = deps.loadTask(taskId);
+    const run = task ? latestWorkerRun(task, "implementation") : undefined;
+    if (!task || !run?.planOf) return;
+    if (outcome !== "completed") {
+      deps.log(`[workflow] ${taskId}: planning run ${outcome} — no plan saved; dev retry re-runs it`);
+      return;
+    }
+    const owning = owningRootOf(task);
+    const result = finalizePlan(owning, taskId, run.planOf, join(run.dir, "events.jsonl"));
+    if (result.ok) {
+      deps.log(`[workflow] ${taskId}: plan saved to ${result.planFile} — awaiting approval (dev approve ${taskId})`);
+    } else {
+      deps.log(`[workflow] ${taskId}: plan not saved — ${result.reason}`);
+    }
+  } catch (err) {
+    deps.log(`[workflow] ${taskId}: plan finalization failed — ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /** Build the injected dependency set for the execution supervisor. */

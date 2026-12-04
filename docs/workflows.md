@@ -23,6 +23,46 @@ dev merge bug-1 --yes
 
 Workers can be merged independently when their changes do not overlap.
 
+## Plan-first execution
+
+High-risk tasks — large refactors, schema migrations, security-sensitive
+changes — deserve a reviewable plan before any code is written. `--plan`
+(or `plan: true` in a profile) runs the worker plan-first:
+
+```sh
+dev spawn big-refactor --plan --prompt "Split auth.ts into modules."
+
+# The planning worker runs READ-ONLY: the sandbox denies writes to the
+# worktree, so nothing can be committed or edited. Its final response —
+# a concise Markdown plan with files to touch, key invariants, edge cases
+# and risk notes — is saved to:
+#   ~/.dev/projects/<repo-key>/plans/big-refactor.md
+# and the task stops at status awaiting_approval.
+
+dev status big-refactor --deep
+dev plan big-refactor            # read the plan
+dev plan big-refactor --edit     # or adjust it in your editor
+
+dev approve big-refactor         # implement the (possibly edited) plan
+```
+
+`dev approve` transitions the task out of `awaiting_approval` and spawns
+the implementation worker with the plan pinned to its prompt: the original
+task prompt, then the plan's full text, then the usual conventions and
+closing instruction. The planning run's model, thinking level and profile
+are reused, so the approved worker behaves like the spawn you originally
+asked for.
+
+The gate is human: nothing is committed and no implementation starts until
+you approve. Failed planning runs re-run as plan runs (`dev retry`); a
+completed plan waits for approval. Approval is atomic — concurrent `dev
+approve` invocations cannot double-spawn — and if the launch fails before
+any resource is created, the task stays awaiting approval and `dev approve`
+can be re-run. Plan-first composes with profiles (a profile with `plan:
+true` plans every spawn; `--plan` on the command line always wins) and with
+`--review` (the review launches after the approved implementation
+completes).
+
 ## Profiles
 
 A profile is a named workflow preset in `~/.dev/config.json` that turns a
@@ -55,6 +95,7 @@ dev spawn --issue acme-123 --profile bug-fix
 | `prompt` / `promptFile` | Prompt template; exactly one. `promptFile` is read fresh on every spawn. |
 | `closing` | Closing instruction appended after the conventions document: `commit` (default) commits and stops; `pr` commits, pushes and opens **draft** pull requests; `none` omits the closing (the profile's prompt handles closure itself). |
 | `review` | Opt into the implementation → review workflow (like `--review`). |
+| `plan` | Plan-first execution (like `--plan`): the spawn produces a reviewable plan and stops at `awaiting_approval`; `dev approve` implements it. |
 | `model` / `thinking` | Defaults for tasks spawned with this profile. |
 | `cloneDirs` | Untracked directories APFS-cloned into new worktrees (overrides `worktree.cloneDirs`). See [Reference](reference.md#configjson). |
 

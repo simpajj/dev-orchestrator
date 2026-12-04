@@ -21,7 +21,29 @@ test("planRetry: failed run with recorded prompt → retry with that prompt", ()
     workers: [{ dir: "/runs/a", startedAt: "t1", role: "implementation", outcome: "failed", prompt: "Fix the bug" }],
   });
   const plan = planRetry(t, "failed");
-  assert.deepEqual(plan, { ok: true, prompt: "Fix the bug", review: false });
+  assert.deepEqual(plan, { ok: true, prompt: "Fix the bug", review: false, planOnly: false });
+});
+
+test("planRetry: a plan-only run re-enters plan mode — it must never retry into implementation", () => {
+  const t = task({
+    status: "stopped",
+    plan: { file: "/plans/fix-login.md" },
+    workers: [{ dir: "/runs/a", startedAt: "t1", role: "implementation", outcome: "failed", prompt: "Fix the bug", planOf: "/plans/fix-login.md" }],
+  });
+  const plan = planRetry(t, "failed");
+  assert.ok(plan.ok);
+  assert.equal(plan.planOnly, true, "a failed planning run retries as a PLAN run");
+});
+
+test("planRetry: a completed planning run belongs to dev approve, not dev spawn", () => {
+  const t = task({
+    status: "awaiting_approval",
+    plan: { file: "/plans/fix-login.md" },
+    workers: [{ dir: "/runs/a", startedAt: "t1", role: "implementation", outcome: "completed", prompt: "p", planOf: "/plans/fix-login.md" }],
+  });
+  const plan = planRetry(t, "completed");
+  assert.ok(!plan.ok);
+  assert.match(plan.reason, /dev approve/);
 });
 
 test("planRetry: workflow enabled → retry keeps the review flag", () => {

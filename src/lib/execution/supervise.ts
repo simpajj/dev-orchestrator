@@ -34,6 +34,7 @@ import { conventionsDocument } from "../conventions.ts";
 import { workspaceMap } from "../workspace.ts";
 import { resolveExecution, type Config } from "../config.ts";
 import { ExecutionMonitor, type MonitorSnapshot } from "../monitor/engine.ts";
+import { PLANNING_INSTRUCTION } from "../plan.ts";
 import { classifyWorker, parseWorkerStream } from "../workers/classify.ts";
 import type { MonitorEventKind } from "../monitor/types.ts";
 import { streamEventsFromLines } from "../monitor/stream.ts";
@@ -634,6 +635,9 @@ async function performRecovery(
 
     // 5. Recovery prompt: original task + recovery instructions + evidence
     //    + conventions + workspace map (mirrors spawn's composition).
+    //    PLAN-ONLY runs keep their constraint: without the planning
+    //    instruction a recovered run would start implementing in a
+    //    read-only worktree.
     const compact = { ...checkpoint, task: { prompt: "(included above)" } };
     const taskRepos = task.repos ?? [];
     const prompt =
@@ -648,7 +652,8 @@ async function performRecovery(
       }) +
       (taskRepos.length > 1 ? "\n\n---\n\n" + workspaceMap(taskRepos) : "") +
       "\n\n---\n\n" +
-      conventionsDocument(config.prompts);
+      conventionsDocument(config.prompts) +
+      (run.planOf ? "\n\n---\n\n" + PLANNING_INSTRUCTION : "");
 
     // 6. Model: escalate only when the plan says so (budget-capped).
     const model = plan.escalate ? (plan.model ?? run.model ?? config.defaultModel) : (run.model ?? config.defaultModel);
@@ -676,6 +681,7 @@ async function performRecovery(
           thinking,
           recoveredFrom: run.dir,
           escalated: plan.escalate || undefined,
+          ...(run.planOf ? { planOf: run.planOf } : {}),
         },
       ];
       fresh.execution = {
