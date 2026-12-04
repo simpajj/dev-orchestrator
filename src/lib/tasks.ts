@@ -16,6 +16,7 @@ import {
   worktreePathExists,
 } from "./git.ts";
 import { backendForTask } from "./backends/index.ts";
+import { cloneDirsIntoWorktree, logCloneOutcome } from "./clone-dirs.ts";
 import { copyEnvFiles } from "./env-files.ts";
 import { findTask, upsertTask, type Task, type TaskRepo } from "./state.ts";
 
@@ -99,6 +100,7 @@ export async function createTask(
   repoRoot: string,
   slug: string,
   base?: string,
+  cloneDirs: readonly string[] = [],
 ): Promise<Task> {
   validateSlug(slug);
   const branch = `dev/${slug}`;
@@ -147,6 +149,13 @@ export async function createTask(
   // exclude from staging so agents can never commit secrets.
   const envCopied = await copyEnvFiles(repoRoot, worktree).catch(() => [] as string[]);
 
+  // APFS-clone configured untracked directories (node_modules …) into the
+  // worktree — NEW worktrees only; adopted ones are not new. Best-effort:
+  // failures are logged, never fatal (see lib/clone-dirs.ts).
+  if (!worktreeTaken && cloneDirs.length > 0) {
+    logCloneOutcome(await cloneDirsIntoWorktree(repoRoot, worktree, cloneDirs));
+  }
+
   const task: Task = {
     id: slug,
     branch,
@@ -192,6 +201,7 @@ export async function createMultiRepoTask(
   repoPaths: string[],
   slug: string,
   base?: string,
+  cloneDirs: readonly string[] = [],
 ): Promise<Task> {
   validateSlug(slug);
   const branch = `dev/${slug}`;
@@ -276,6 +286,9 @@ export async function createMultiRepoTask(
       else await worktreeAdd(r.repoRoot, r.worktree, r.branch, r.base!);
     }
     await copyEnvFiles(r.repoRoot, r.worktree).catch(() => [] as string[]);
+    if (!pl.worktreeTaken && cloneDirs.length > 0) {
+      logCloneOutcome(await cloneDirsIntoWorktree(r.repoRoot, r.worktree, cloneDirs));
+    }
   }
 
   const primary = repos[0]!;

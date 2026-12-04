@@ -20,11 +20,22 @@ dev new <slug> [--base <ref>[,<repo>:<ref>…]] [--repos <path>[:<path>…]]
         Works from anywhere (no cwd repo needed).
     --dry-run
         Print what would be created without creating anything; also reports
-        conflicts (missing base ref, taken worktree path).
+        conflicts (missing base ref, taken worktree path) and which
+        cloneDirs directories would be cloned into the worktree.
 
     Re-running for an already-registered task is idempotent — it reports the
     existing task instead of failing. An existing dev/<slug> branch is
     adopted rather than recreated.
+
+    When a worktree is created, directories listed in worktree.cloneDirs
+    (~/.dev/config.json; per-profile override profiles.<name>.cloneDirs) are
+    cloned from the main repo into it with `cp -c -R` — macOS APFS
+    copy-on-write, near-zero cost and no data duplication. Intended for
+    untracked dependency directories such as node_modules. Entries must be
+    relative paths that stay inside the repo root; .env* paths are never
+    cloned (the sandbox denies workers read access to them). A failed clone
+    (e.g. cross-volume) logs a warning and continues — worktree creation
+    never fails because of it. dev spawn creates worktrees the same way.
 
 dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
           [--profile <name>] [--base <ref>] [--model <id>] [--thinking <level>]
@@ -262,6 +273,7 @@ Configuration lives in `~/.dev/`:
   "defaultThinking": "max",
   "notify": true,
   "terminal": { "backend": "auto" },
+  "worktree": { "cloneDirs": ["node_modules"] },
   "prompts": {
     "commit": "...",
     "pullRequest": "..."
@@ -273,7 +285,8 @@ Configuration lives in `~/.dev/`:
       "closing": "pr",
       "review": false,
       "model": "z-ai/glm-5.3-flash",
-      "thinking": "max"
+      "thinking": "max",
+      "cloneDirs": ["node_modules"]
     }
   },
   "sandbox": {
@@ -299,6 +312,7 @@ Configuration lives in `~/.dev/`:
 - `defaultModel` / `defaultThinking` — defaults for agents (`thinking: off|minimal|low|medium|high|xhigh|max`).
 - `notify` — completion bell + macOS notification (default on). See [Execution](execution.md#execution-monitoring-and-recovery).
 - `terminal.backend` — `auto` (default), `rex`, or `tmux`.
+- `worktree.cloneDirs` — untracked directories APFS-cloned (`cp -c -R`) from the main repo into each new worktree created by `dev new` / `dev spawn` (e.g. `["node_modules"]`). Relative paths inside the repo root only; `.env*` entries are never cloned; a failed clone warns and continues. `profiles.<name>.cloneDirs` overrides the global list per profile (an explicit empty list disables cloning for that profile). Default `[]`.
 - `prompts.commit` / `prompts.pullRequest` — orchestrator-owned convention sections. See below.
 - `profiles` — named workflow presets. See [Workflows](workflows.md#profiles).
 - `sandbox.allowedHosts` — global allowlist for the network gateway. See [Security](security.md#network-sandbox).

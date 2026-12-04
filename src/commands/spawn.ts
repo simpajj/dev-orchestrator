@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { join } from "node:path";
 import { repoRootFrom, parseRepoPaths } from "../lib/git.ts";
-import { loadConfig, resolveExecution } from "../lib/config.ts";
+import { loadConfig, resolveCloneDirs, resolveExecution } from "../lib/config.ts";
 import { fetchIssue, slugFromIssue, substitutePlaceholders, type IssueRef } from "../lib/issue.ts";
 import { resolveProfile } from "../lib/profile.ts";
 import { openRouterKeyPresent, piInstalled } from "../lib/pi.ts";
@@ -219,7 +219,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
         fail("--repos expects two or more colon-separated repo paths (single-repo: run from the repo, or set repos in the profile)");
       }
       try {
-        task = await createMultiRepoTask(repoList, slug, opts.base);
+        task = await createMultiRepoTask(repoList, slug, opts.base, resolveCloneDirs(config, profile));
       } catch (err) {
         fail(err instanceof Error ? err.message : String(err));
       }
@@ -227,7 +227,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
       for (const r of task.repos ?? []) info(`  ${basename(r.repoRoot)}: ${r.worktree} (${r.branch})`);
     } else {
       try {
-        task = await createTask(repoRoot, slug, opts.base);
+        task = await createTask(repoRoot, slug, opts.base, resolveCloneDirs(config, profile));
       } catch (err) {
         fail(err instanceof Error ? err.message : String(err));
       }

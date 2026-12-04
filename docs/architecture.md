@@ -14,6 +14,7 @@ dev CLI (zero runtime dependencies)
 
 - **Terminal backends:** All terminal operations use the interface in `src/lib/backends/types.ts`. Rex and tmux are adapters. The backend is selected at task creation (`--backend` or `terminal.backend` in config). `auto` selects Rex when its server is running, otherwise tmux. The choice is stored on the task and reused by later commands.
 - **Agent runtime:** Pi is isolated in `src/lib/pi.ts`, making it replaceable.
+- **Worktree population:** New worktrees get untracked root-level `.env*` files copied from the main repo (developers only — the sandbox denies agent reads; see [Security](security.md)). Optionally, `worktree.cloneDirs` in `~/.dev/config.json` lists untracked directories (usually `node_modules`) that are APFS-cloned into each new worktree with `cp -c -R` — copy-on-write, near-zero cost, no data duplication. Cloning is best-effort: entries must be relative paths inside the repo root, env-protected paths are never cloned, and a failed clone (cross-volume, non-APFS) warns without failing task creation. Profiles override the list per named profile (`profiles.<name>.cloneDirs`).
 - **Task state:** `~/.dev/projects/<repo-key>/tasks.json` is the source of truth. Terminal sessions are not.
 - **Runtime:** Node.js 26+ runs TypeScript directly. There is no build step or runtime dependency.
 - **Credentials:** Workers do not hold credentials. Network access and pushes go through orchestrator-side services. Merges require human approval. See [Security](security.md).
@@ -69,7 +70,7 @@ Backend unavailability is reported separately and is not treated as evidence tha
 - Rex is preview software. Its adapter is in `src/lib/backends/rex.ts`; tmux uses `src/lib/backends/tmux.ts` and the same interface. Pure tmux command builders are unit-tested.
 - `dev logs` captures the pane with `rex capture` or `tmux capture-pane`. Output can be lossy for full-screen TUIs and is limited by the backend's scrollback buffer.
 - Selecting a session in the Rex app requires Remote Control in Settings. `rex focus` works without it. With tmux, `dev attach` focuses the pane inside tmux; use `tmux attach -t dev-<slug>` to attach a terminal.
-- Worktrees do not include untracked files such as `.env` or `node_modules`. Install dependencies in each worktree before building or testing. Developers can copy `.env` files into worktrees to start services, but the sandbox prevents agents from reading them. Agents test against services started by developers, not the environment values.
+- Worktrees do not include untracked files such as `.env` or `node_modules`. Install dependencies in each worktree before building or testing — or list dependency directories in `worktree.cloneDirs` (`~/.dev/config.json`) so `dev new` / `dev spawn` APFS-clone them (`cp -c -R`, copy-on-write) into each new worktree. Developers can copy `.env` files into worktrees to start services, but the sandbox prevents agents from reading them. Agents test against services started by developers, not the environment values. Env-protected paths (`.env*`) are never cloned.
 - Available OpenRouter models depend on the API key's access.
 
 ## Testing

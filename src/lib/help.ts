@@ -102,6 +102,16 @@ Options:
 Re-running for an already-registered task is idempotent — it reports the
 existing task instead of failing.
 
+Worktree cloning: when the task's worktree is created, directories listed
+in worktree.cloneDirs (~/.dev/config.json; a profile may override with
+profiles.<name>.cloneDirs) are cloned from the main repo into the worktree
+with cp -c -R — APFS copy-on-write, near-zero cost, no data duplication.
+Intended for untracked dependency directories like node_modules. Entries
+must be relative paths inside the repo; .env* paths are never cloned (the
+sandbox denies workers read access to them). A failed clone (e.g.
+cross-volume) warns and continues. --dry-run shows which directories
+would be cloned.
+
 Next: dev start <slug> (interactive) or dev spawn <slug> --prompt "..."
 (headless).`,
 

@@ -21,6 +21,8 @@ export interface ResolvedProfile {
   review: boolean;
   model?: string;
   thinking?: string;
+  /** Directories APFS-cloned into new worktrees (overrides worktree.cloneDirs). */
+  cloneDirs?: string[];
 }
 
 /**
@@ -50,5 +52,6 @@ export function resolveProfile(config: Config, name: string): ResolvedProfile {
     review: cfg.review ?? false,
     model: cfg.model,
     thinking: cfg.thinking,
+    cloneDirs: cfg.cloneDirs,
   };
 }

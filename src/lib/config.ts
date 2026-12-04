@@ -10,7 +10,7 @@ import {
   writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import type { ToolGrants } from "./sandbox/grants.ts";
 import { DEFAULT_THRESHOLDS, type MonitorThresholds } from "./monitor/types.ts";
 import { DEFAULT_LANGUAGE_CONFIG, type LanguageConfig } from "./monitor/lang.ts";
@@ -102,6 +102,16 @@ export interface Config {
     verification?: string;
   };
   /**
+   * Worktree-creation behavior: untracked directories APFS-cloned
+   * (`cp -c -R`) from the main repo into each NEW worktree created by
+   * `dev new` / `dev spawn` — e.g. ["node_modules"] avoids a fresh install
+   * per task. Relative paths inside the repo only; env-protected paths
+   * (.env*) are never cloned. See lib/clone-dirs.ts. Default: [].
+   */
+  worktree?: {
+    cloneDirs?: string[];
+  };
+  /**
    * Named workflow profiles for `dev spawn --profile <name>`: presets for
    * repos, prompt template, closing instruction, review opt-in and model.
    * Explicit CLI flags override profile values. See docs/workflows.md "Profiles".
@@ -135,6 +145,12 @@ export interface ProfileConfig {
   model?: string;
   /** Default thinking-level override for tasks spawned with this profile. */
   thinking?: string;
+  /**
+   * Directories APFS-cloned into new worktrees for tasks spawned with this
+   * profile — overrides worktree.cloneDirs entirely (an explicit empty list
+   * disables cloning for the profile). See lib/clone-dirs.ts.
+   */
+  cloneDirs?: string[];
 }
 
 const DEFAULTS: Config = {
@@ -155,7 +171,9 @@ export const DEFAULT_EXECUTION_LIMITS: ExecutionLimits = {
   maxEstimatedCostUsd: null,
 };
 
-/** Fully-resolved execution config (defaults + file overrides). */
+/**
+ * Fully-resolved execution config (defaults + file overrides).
+ */
 export interface ResolvedExecution {
   monitoring: { enabled: boolean; thresholds: MonitorThresholds };
   recovery: RecoveryConfig;
@@ -175,6 +193,29 @@ export function resolveExecution(exec: ExecutionConfig | undefined): ResolvedExe
     process: { ...DEFAULT_PROCESS_TIMEOUTS, ...exec?.process },
     limits: { ...DEFAULT_EXECUTION_LIMITS, ...exec?.limits },
   };
+}
+
+/**
+ * Effective cloneDirs for a task: the profile's list when set (an explicit
+ * override, even an empty one), else `worktree.cloneDirs`, else []. Entries
+ * are trimmed; non-strings and empties dropped; deduped by normalized path
+ * ("./node_modules" counts as "node_modules"). Syntax/containment
+ * validation happens per repo in lib/clone-dirs.ts.
+ */
+export function resolveCloneDirs(config: Config, profile?: { cloneDirs?: string[] } | null): string[] {
+  const raw = profile?.cloneDirs ?? config.worktree?.cloneDirs ?? [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of Array.isArray(raw) ? raw : []) {
+    if (typeof entry !== "string") continue;
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const key = normalize(trimmed);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
 }
 
 function globalConfigPath(): string {

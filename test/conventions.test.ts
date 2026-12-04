@@ -38,16 +38,16 @@ test("default commit conventions: the rules that keep runs consistent", () => {
 test("default PR conventions: why-first, anti-LLMism", () => {
   const t = DEFAULT_PR_CONVENTIONS;
   assert.match(t, /Lead with WHY/);
-  assert.match(t, /restate it file by\s+file or commit by commit/);
+  assert.match(t, /never restate it file by\s+file or commit by commit/);
   for (const section of ["## Why", "## What", "## Testing", "## Notes"]) {
     assert.ok(t.includes(section), `missing section ${section}`);
   }
-  assert.match(t, /No "This PR \.\.\."/);
+  assert.match(t, /Do not use "This PR \.\.\."/);
   assert.match(t, /AI footers/);
   // ## Testing: what CI cannot see — never a tally of suites
-  assert.match(t, /what CI cannot see/);
-  assert.match(t, /green\/red/);
-  assert.match(t, /manual verification outside the CI suites/);
+  assert.match(t, /What CI cannot see/);
+  assert.match(t, /CI already shows green or red/);
+  assert.match(t, /manual checks run outside CI/);
   assert.match(t, /not tested/);
 });
 
@@ -55,35 +55,36 @@ test("default PR conventions: risk verdict is explicit and auditable", () => {
   const t = DEFAULT_PR_CONVENTIONS;
   // the verdict section exists and is never omitted
   assert.ok(t.includes("## Risk"), "missing ## Risk section");
-  assert.match(t, /never omitted/);
+  assert.match(t, /Never omit ## Risk/);
   // fixed verdict vocabulary so labels are comparable across PRs
   assert.match(t, /Human review required/);
   assert.match(t, /No human review\s+needed/);
   // the risk rules live in their own always-on section, not here
-  assert.match(t, /Risk assessment guidelines section below/);
+  assert.match(t, /Risk assessment guidelines below/);
   // the audit rationale
   assert.match(t, /audit trail/);
 });
 
 test("risk assessment guidelines: five dimensions and a hard floor for review", () => {
   const t = DEFAULT_RISK_GUIDELINES;
-  // purpose: assessment and review decision are related but separate
+  // purpose: assessment and the review decision are separate concerns
   assert.match(t, /Purpose/);
-  assert.match(t, /related but separate\s*\n?\s*concerns/);
+  assert.match(t, /decide whether human review is required/);
+  assert.match(t, /separate concerns/);
   // the five risk dimensions, all present
-  for (const d of ["State mutation", "Reversibility", "Blast radius", "Impact", "Uncertainty"]) {
+  for (const d of ["State mutation", "Reversibility", "Scope", "Impact", "Uncertainty"]) {
     assert.ok(t.includes(d), `missing risk dimension ${d}`);
   }
   // state mutation: own systems vs third-party; indirect paths named
-  assert.match(t, /mutate state, directly or\s*\n?\s*indirectly/);
-  assert.match(t, /third-party\s*\n?\s*systems/);
-  assert.match(t, /read-only paths consumed by state-changing/);
+  assert.match(t, /mutates state directly or\s+indirectly/);
+  assert.match(t, /third-party\s+systems/);
+  assert.match(t, /read-only paths feed into state-changing/);
   // reversibility: code revert is not state recovery
   assert.match(t, /revert commit or flag flip/);
-  assert.match(t, /affected state can actually be restored/);
+  assert.match(t, /Can we restore affected state, or only revert code/);
   // uncertainty is never silently treated as low risk
   assert.match(t, /Lack of evidence is not evidence of low risk/);
-  assert.match(t, /Uncertainty must not be interpreted as low risk/);
+  assert.match(t, /Never treat uncertainty as low risk/);
   // the no-exception categories
   assert.match(t, /Mandatory human review/);
   assert.match(t, /Trading/);
@@ -93,13 +94,13 @@ test("risk assessment guidelines: five dimensions and a hard floor for review", 
   assert.match(t, /Data migrations/);
   // schema-only changes are not data migrations but are still assessed
   assert.match(t, /Schema-only changes do not automatically count/);
-  assert.match(t, /data loss, locking, availability and\s*\n?\s*compatibility/);
+  assert.match(t, /data loss, locking, availability, and\s+compatibility/);
   // tests support evidence but never waive review
-  assert.match(t, /do not independently justify waiving human review/);
+  assert.match(t, /do not independently justify skipping human review/);
   // ## Risk is the audit trail for BOTH assessment and verdict
   assert.match(t, /`## Risk` section is the audit trail for both/);
   assert.match(t, /Affected state and systems/);
-  assert.match(t, /Review verdict/);
+  assert.match(t, /Review decision/);
   assert.match(t, /unexplained/);
 });
 
@@ -128,12 +129,12 @@ test("conventionsDocument: both sections, config overrides replace wholesale", (
 
 test("default PR conventions: prose is never hard-wrapped (GitHub renders newlines as breaks)", () => {
   const t = DEFAULT_PR_CONVENTIONS;
-  assert.match(t, /NEVER hard-wrap PR prose/);
+  assert.match(t, /Never hard-wrap PR prose/);
   assert.match(t, /single\s+line/);
   // the 72-column wrap is scoped to commit messages so it cannot leak
-  assert.match(t, /72-column wrap belongs to COMMIT MESSAGES only/);
+  assert.match(t, /72-column wrap applies to commit messages only/);
   // lists/tables keep line structure, but stay short
-  assert.match(t, /code fences keep one item\/row per line/);
+  assert.match(t, /code fences to one item or row per line/);
   assert.match(t, /under 100 characters/);
 });
 

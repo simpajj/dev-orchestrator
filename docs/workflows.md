@@ -56,6 +56,7 @@ dev spawn --issue acme-123 --profile bug-fix
 | `closing` | Closing instruction appended after the conventions document: `commit` (default) commits and stops; `pr` commits, pushes and opens **draft** pull requests; `none` omits the closing (the profile's prompt handles closure itself). |
 | `review` | Opt into the implementation → review workflow (like `--review`). |
 | `model` / `thinking` | Defaults for tasks spawned with this profile. |
+| `cloneDirs` | Untracked directories APFS-cloned into new worktrees (overrides `worktree.cloneDirs`). See [Reference](reference.md#configjson). |
 
 ## Linear integration
 
