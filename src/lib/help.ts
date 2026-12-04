@@ -186,6 +186,13 @@ Common options:
   --review
       Opt into the implementation → review workflow: when the worker
       completes, an agent review launches and dev wait covers both.
+  --dry-run
+      Resolve everything the spawn would resolve — profile settings merged
+      with explicit flags, the Linear issue and its placeholder
+      substitution, context dirs, and the exact composed prompt
+      (conventions + closing instruction, unless --raw) — print a summary
+      and the prompt, then exit. Nothing is created: no worktree, no
+      branch, no task state, no terminal session.
 
 Advanced options:
   --base <ref>[,<repo>:<ref>…]

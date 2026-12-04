@@ -85,6 +85,7 @@ _dev() {
             '--fallback-model[model for escalated recoveries]:model:' \
             '--fallback-thinking[thinking level for escalated recoveries]:level:(off minimal low medium high xhigh max)' \
             '--monitor[execution monitoring]:mode:(off)' \
+            '--dry-run[print the resolved settings and composed prompt; create nothing]' \
             '1:task id:_dev_slugs'
           ;;
         new)

@@ -1,17 +1,29 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { join } from "node:path";
-import { repoRootFrom, parseRepoPaths } from "../lib/git.ts";
-import { loadConfig, resolveCloneDirs, resolveExecution } from "../lib/config.ts";
+import {
+  branchExists,
+  defaultMergeTarget,
+  hasCommits,
+  headBranch,
+  parseRepoPaths,
+  refExists,
+  repoRootFrom,
+  resolveBaseRef,
+  siblingWorktreePath,
+  worktreeBranchAt,
+  worktreePathExists,
+} from "../lib/git.ts";
+import { loadConfig, resolveCloneDirs, resolveExecution, type Config } from "../lib/config.ts";
 import { fetchIssue, slugFromIssue, substitutePlaceholders, type IssueRef } from "../lib/issue.ts";
-import { resolveProfile } from "../lib/profile.ts";
+import { resolveProfile, type ResolvedProfile } from "../lib/profile.ts";
 import { openRouterKeyPresent, piInstalled } from "../lib/pi.ts";
 import { backendOfKind, configuredBackend, parseBackendFlag, resolveBackendKind } from "../lib/backends/index.ts";
 import { parseContextList, validateContextDirs, contextDocument } from "../lib/context.ts";
-import { createMultiRepoTask, createTask, relaunchInSession } from "../lib/tasks.ts";
+import { baseForRepo, createMultiRepoTask, createTask, parseBaseEntries, relaunchInSession, validateSlug, type BaseEntries } from "../lib/tasks.ts";
 import { workspaceMap } from "../lib/workspace.ts";
 import { conventionsDocument } from "../lib/conventions.ts";
-import { latestWorkerRun, resolveTask, resolutionError, reposOf, upsertTask, type Task } from "../lib/state.ts";
+import { latestWorkerRun, resolveTask, resolutionError, reposOf, upsertTask, type Task, type TaskRepo, type TaskResolution } from "../lib/state.ts";
 import {
   latestWorkerDir,
   readWorkerOutcome,
@@ -58,6 +70,8 @@ export interface SpawnOptions {
   fallbackThinking?: string;
   /** Disable execution monitoring + recovery for this worker (default on). */
   monitor?: string; // "off" | undefined
+  /** Resolve and print the configuration and composed prompt; create nothing. */
+  dryRun?: boolean;
 }
 
 const COMMIT_INSTRUCTION = `
@@ -113,11 +127,44 @@ function readPromptFile(path: string): string {
 }
 
 /**
+ * The exact prompt the worker receives: the resolved task prompt, plus (for
+ * multi-repo tasks) the workspace map, the conventions document and the
+ * profile's closing instruction (unless --raw), plus the read-only context
+ * note. Shared by the real launch and `--dry-run` so the preview can never
+ * drift from what actually runs.
+ */
+function composeWorkerPrompt(opts: {
+  prompt: string;
+  taskRepos: TaskRepo[];
+  raw: boolean;
+  config: Config;
+  closing: "commit" | "pr" | "none";
+  contextDirs: string[];
+}): string {
+  const isMulti = opts.taskRepos.length > 1;
+  const closeText =
+    opts.closing === "pr"
+      ? prCloseInstruction(isMulti)
+      : opts.closing === "commit"
+        ? isMulti
+          ? MULTI_COMMIT_INSTRUCTION
+          : COMMIT_INSTRUCTION
+        : "";
+  return (
+    opts.prompt +
+    (isMulti ? workspaceMap(opts.taskRepos) : "") +
+    (opts.raw ? "" : `\n\n---\n\n${conventionsDocument(opts.config.prompts)}` + closeText) +
+    contextDocument(opts.contextDirs)
+  );
+}
+
+/**
  * Fire-and-forget headless worker: worktree + Rex session + pi in JSON mode.
  * The prompt runs to completion on its own; review with dev logs / dev diff.
  */
 export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   const config = loadConfig();
+  const dryRun = opts.dryRun === true;
   const profile = opts.profile
     ? (() => {
         try {
@@ -178,9 +225,13 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
 
   const cwdRepoRoot = await repoRootFrom(process.cwd());
 
-  if (!(await piInstalled())) fail("`pi` not found on PATH");
-  if (!(await openRouterKeyPresent())) {
-    info("Warning: OPENROUTER_API_KEY not found in login shell env; worker will fail to authenticate.");
+  // Launch-only preconditions: a dry run launches nothing, so a missing pi
+  // binary or API key must not block inspection.
+  if (!dryRun) {
+    if (!(await piInstalled())) fail("`pi` not found on PATH");
+    if (!(await openRouterKeyPresent())) {
+      info("Warning: OPENROUTER_API_KEY not found in login shell env; worker will fail to authenticate.");
+    }
   }
 
   // Reuse an existing task (cwd repo first, then a global scan — spawn works
@@ -197,6 +248,13 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   let task: Task | undefined;
   let repoRoot: string;
   if (resolution.kind === "ambiguous") fail(resolutionError(slug, resolution)!);
+  // Dry run: everything above (and everything the report resolves) is
+  // read-only — resolution NEVER reaches task creation, env refresh, or any
+  // backend/session code below.
+  if (dryRun) {
+    await spawnDryRunReport({ slug, opts, config, profile, model, thinking, prompt, issueRef, resolution, repoList, cwdRepoRoot });
+    return;
+  }
   if (resolution.kind === "found") {
     task = resolution.task;
     repoRoot = resolution.repoRoot;
@@ -255,7 +313,6 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
     task.contextDirs = contextDirs;
     upsertTask(reposOf(task, repoRoot)[0]!.repoRoot, task);
   }
-  const contextNote = contextDocument(contextDirs);
 
   // Refresh env files (.env* copies) before every launch — picks up edits
   // made to the main repo's env files after the task was created.
@@ -263,25 +320,12 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   if (envRefreshed.length > 0) info(`  env files refreshed: ${envRefreshed.join(", ")}`);
 
   const taskRepos = reposOf(task, repoRoot);
-  const isMulti = taskRepos.length > 1;
   const review = opts.review === true || (profile?.review ?? false);
   // Closing instruction: profiles may swap the built-in commit-and-stop for
   // commit-push-draft-PR (closing: "pr") or omit it entirely (closing:
   // "none"). --raw still skips conventions AND the closing instruction.
   const closing = profile?.closing ?? "commit";
-  const closeText =
-    closing === "pr"
-      ? prCloseInstruction(isMulti)
-      : closing === "commit"
-        ? isMulti
-          ? MULTI_COMMIT_INSTRUCTION
-          : COMMIT_INSTRUCTION
-        : "";
-  const fullPrompt =
-    prompt +
-    (isMulti ? workspaceMap(taskRepos) : "") +
-    (opts.raw === true ? "" : `\n\n---\n\n${conventionsDocument(config.prompts)}` + closeText) +
-    contextNote;
+  const fullPrompt = composeWorkerPrompt({ prompt, taskRepos, raw: opts.raw === true, config, closing, contextDirs });
 
   // Worker run artifacts live OUTSIDE the worktree (survive dev clean) under
   // the primary repo's state key. The pane gets the live stream via tee; the
@@ -480,6 +524,220 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   info(`  worker pane: ${workerPaneId}`);
   info(`  events file: ${eventsPath}`);
   info(`Next: dev wait ${task.id}  ·  dev logs ${task.id}  ·  dev diff ${task.id}`);
+}
+
+/**
+ * `dev spawn --dry-run`: resolve everything a real spawn resolves (profile
+ * merged with flags, Linear issue + placeholder substitution, context dirs,
+ * repos, base refs, the exact composed prompt) and print it — then return
+ * WITHOUT creating worktrees, branches, task state, run artifacts, sandbox
+ * profiles or terminal sessions. Every step here is read-only.
+ */
+interface SpawnDryRunInput {
+  slug: string;
+  opts: SpawnOptions;
+  config: Config;
+  profile?: ResolvedProfile;
+  model: string;
+  thinking: string;
+  prompt: string;
+  issueRef?: IssueRef;
+  resolution: TaskResolution;
+  repoList?: string[];
+  cwdRepoRoot: string | null;
+}
+
+async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
+  const { slug, opts, config, profile, model, thinking, prompt, issueRef, resolution, repoList, cwdRepoRoot } = input;
+  const exec = resolveExecution(config.execution);
+  const closing = profile?.closing ?? "commit";
+  const review = opts.review === true || (profile?.review ?? false);
+  const sandboxOn = opts.sandbox !== "off";
+  const monitorOn = opts.monitor !== "off" && exec.monitoring.enabled;
+  const fallbackModel = opts.fallbackModel ?? exec.recovery.fallbackModel ?? null;
+  const fallbackThinking = opts.fallbackThinking ?? exec.recovery.fallbackThinking ?? null;
+  const cloneDirs = resolveCloneDirs(config, profile);
+  const promptSource = opts.promptFile
+    ? `--prompt-file ${opts.promptFile}`
+    : opts.prompt !== undefined
+      ? "--prompt"
+      : profile?.promptFile
+        ? `profile promptFile: ${profile.promptFile}`
+        : profile?.prompt !== undefined
+          ? "profile prompt (inline)"
+          : "--prompt";
+
+  // Resolve repos and context dirs FIRST (read-only) — a dry run fails
+  // exactly where the real spawn would fail, before any output.
+  let repoPlans: Array<TaskRepo & { notes: string[] }>;
+  let contextDirs: string[];
+  const notes: string[] = [];
+  if (resolution.kind === "found") {
+    const task = resolution.task;
+    // Same precondition as a real spawn: a registered task with a missing
+    // worktree fails there, so the dry run fails here.
+    if (!existsSync(task.worktree)) fail(`worktree missing: ${task.worktree} (dev clean ${slug} first)`);
+    repoPlans = reposOf(task, resolution.repoRoot).map((r) => ({ ...r, notes: [] }));
+    contextDirs = opts.context !== undefined ? validatedContextDirs(opts.context) : (task.contextDirs ?? []);
+    if (task.sessionId) {
+      notes.push(`existing session ${task.sessionId} — the worker would relaunch inside it`);
+    }
+  } else {
+    repoPlans = await plannedRepos(slug, opts, repoList, cwdRepoRoot);
+    contextDirs = opts.context !== undefined ? validatedContextDirs(opts.context) : [];
+  }
+  const taskRepos: TaskRepo[] = repoPlans;
+  const fullPrompt = composeWorkerPrompt({ prompt, taskRepos, raw: opts.raw === true, config, closing, contextDirs });
+
+  info("dev spawn (dry run) — nothing will be created and no session started");
+  info("");
+  field(
+    "task:",
+    resolution.kind === "found"
+      ? `${slug} — EXISTS (would reuse the task and worktree)`
+      : `${slug} — NEW (worktree + branch would be created)`,
+  );
+  if (issueRef) field("issue:", `${issueRef.identifier} — ${issueRef.title}`);
+  if (profile) field("profile:", profile.name);
+  field("prompt:", promptSource);
+  field("model:", `${model} (thinking ${thinking})`);
+  field(
+    "closing:",
+    closing === "pr"
+      ? "pr (commit, push, open DRAFT pull requests)"
+      : closing === "commit"
+        ? "commit (agent commits and stops)"
+        : "none (no closing instruction)",
+  );
+  field("review:", review ? "on (review launches when implementation completes)" : "off");
+  field("sandbox:", sandboxOn ? "on (seatbelt + network gateway)" : "off (--sandbox=off)");
+  field("monitoring:", monitorOn ? `on (recovery max ${exec.recovery.maxAttempts})` : "off");
+  field(
+    "fallback:",
+    fallbackModel ? `${fallbackModel}${fallbackThinking ? ` (thinking ${fallbackThinking})` : ""}` : "(none)",
+  );
+  field("backend:", opts.backend ?? configuredBackend());
+  field("context:", contextDirs.length > 0 ? contextDirs.join(", ") : "(none)");
+  field("cloneDirs:", cloneDirs.length > 0 ? cloneDirs.join(", ") : "(none)");
+
+  info("");
+  info("  repos:");
+  for (const r of repoPlans) {
+    info(`    ${basename(r.repoRoot)} (${r.repoRoot})`);
+    info(`      worktree: ${r.worktree}`);
+    info(`      branch:   ${r.branch}${r.base ? ` from ${r.base}` : ""}`);
+    for (const n of r.notes) info(`      ${n}`);
+  }
+  for (const n of notes) field("note:", n);
+
+  info("");
+  info("--- composed prompt (exact) ---");
+  info(fullPrompt);
+  info("--- end of prompt ---");
+}
+
+/** Parse + validate a --context value exactly like the real spawn path. */
+function validatedContextDirs(value: string): string[] {
+  const dirs = parseContextList(value);
+  try {
+    validateContextDirs(dirs);
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
+  return dirs;
+}
+
+/**
+ * Read-only repo plan for a NEW task: resolve each repo root, the standard
+ * worktree path, and the base ref the way createTask/createMultiRepoTask
+ * would (scoped --base entries, upstream default, remote fallback, unborn
+ * HEAD), and collect the conflicts creation would surface.
+ */
+async function plannedRepos(
+  slug: string,
+  opts: SpawnOptions,
+  repoList: string[] | undefined,
+  cwdRepoRoot: string | null,
+): Promise<Array<TaskRepo & { notes: string[] }>> {
+  // The same validation task creation performs, so a dry run fails exactly
+  // where the spawn would fail.
+  try {
+    validateSlug(slug);
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
+  if (repoList) {
+    if (opts.repos && repoList.length < 2) {
+      fail("--repos expects two or more colon-separated repo paths (single-repo: run from the repo, or set repos in the profile)");
+    }
+  } else if (!cwdRepoRoot) {
+    fail(
+      "not inside a git repository — creating a task needs a repo " +
+        "(run from your project, or set repos via --repos or the profile)",
+    );
+  }
+  let baseSpecs: BaseEntries;
+  try {
+    baseSpecs = parseBaseEntries(opts.base);
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
+
+  const roots: string[] = [];
+  if (repoList) {
+    for (const p of repoList) {
+      const root = await repoRootFrom(p);
+      if (!root) fail(`not a git repository: ${p}`);
+      if (!roots.includes(root)) roots.push(root); // dedupe on resolved roots, like creation
+    }
+  } else {
+    roots.push(cwdRepoRoot!);
+  }
+
+  const isSingle = !repoList;
+  const repos: Array<TaskRepo & { notes: string[] }> = [];
+  for (const root of roots) {
+    const branch = `dev/${slug}`;
+    const worktree = siblingWorktreePath(root, slug);
+    const scoped = baseForRepo(root, baseSpecs!);
+    const unborn = !(await hasCommits(root));
+    let raw: string;
+    let target: string;
+    if (unborn) {
+      raw = (await headBranch(root)) ?? "main";
+      target = raw;
+    } else {
+      raw = scoped ?? (await defaultMergeTarget(root).catch(() => "<default merge target>"));
+      target = raw === "<default merge target>" ? raw : ((await resolveBaseRef(root, raw).catch(() => null)) ?? raw);
+    }
+    const notes: string[] = [];
+    if (await branchExists(root, branch)) {
+      notes.push(`note: branch ${branch} already exists — it will be adopted`);
+    }
+    if (await worktreePathExists(root, worktree)) {
+      const at = await worktreeBranchAt(root, worktree);
+      notes.push(
+        at === branch
+          ? `note: worktree path already exists on ${branch} — it will be adopted`
+          : `CONFLICT: worktree path already exists: ${worktree}`,
+      );
+    }
+    if (unborn) {
+      if (scoped) {
+        notes.push(`CONFLICT: --base ${scoped}: repo has no commits yet — omit --base for it; the branch starts empty`);
+      } else if (isSingle && opts.base) {
+        notes.push(`CONFLICT: --base ${opts.base}: repo has no commits yet — omit --base; the branch starts empty`);
+      }
+    } else if (target !== "<default merge target>" && !(await refExists(root, target))) {
+      notes.push(`CONFLICT: base ${raw} does not exist locally or on remotes (git fetch --all may help)`);
+    }
+    repos.push({ repoRoot: root, worktree, branch, base: target, notes });
+  }
+  return repos;
+}
+
+function field(label: string, value: string): void {
+  info(`  ${label.padEnd(13)}${value}`);
 }
 
 /**

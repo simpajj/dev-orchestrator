@@ -42,6 +42,7 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
           [--raw] [--context <path>] [--repos <path>[:<path>…]]
           [--sandbox=off] [--review] [--backend auto|rex|tmux]
           [--fallback-model <id>] [--fallback-thinking <level>] [--monitor=off]
+          [--dry-run]
     Create the task if needed and start a headless worker. The run streams
     into the session pane and is captured on disk. The default closing has
     the agent commit and stop; a profile's closing: "pr" pushes and opens
@@ -91,6 +92,15 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
         detection, no automatic recovery, no command backstops. Outcomes
         are still recorded. Monitoring is on by default (config:
         execution.monitoring).
+    --dry-run
+        Resolve everything the spawn would resolve — profile settings merged
+        with explicit flags (model, thinking, repos, base refs, closing
+        mode, review, sandbox, monitoring, fallback model), the Linear issue
+        and its placeholder substitution (failing on unknown placeholders
+        like a real spawn), context dirs, and the exact composed prompt
+        (conventions and closing instruction included unless --raw) — print
+        a summary followed by the prompt, and exit. Nothing is created: no
+        worktree, no branch, no task state entry, no terminal session.
 
     Runs are captured under ~/.dev/projects/<primary-repo-key>/workers/
     <task-id>/<started-at>/ and classified on completion (completed, failed,

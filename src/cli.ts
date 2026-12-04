@@ -217,6 +217,7 @@ async function main(): Promise<void> {
         fallbackModel: str(flags, "fallback-model"),
         fallbackThinking: str(flags, "fallback-thinking"),
         monitor: str(flags, "monitor"),
+        dryRun: bool(flags, "dry-run"),
       };
       await cmdSpawn(opts);
       return;
