@@ -76,6 +76,16 @@ const SECTIONS: HelpSection[] = [
     ],
   },
   {
+    title: "Setup & maintenance",
+    commands: [
+      {
+        name: "sandbox",
+        args: "trust [--install|--remove]",
+        summary: "trust the local MITM CA for gh stack",
+      },
+    ],
+  },
+  {
     title: "Manage tasks",
     commands: [
       { name: "edit", args: "<slug>", summary: "edit a task's inputs (read-only context dirs)" },
@@ -560,7 +570,29 @@ Usage:
 Checks task records against reality: missing worktrees, dead sessions,
 orphaned state. --fix applies safe repairs only. Also reports orphaned
 test-runner processes (jest/vitest left behind by stopped or crashed
-agents); --kill-runners terminates those (opt-in — never sessions).`,
+agents); --kill-runners terminates those (opt-in — never sessions).
+Also reports whether the local MITM CA is trusted (needed by gh-stack
+and other Go <1.27 tools inside the sandbox).`,
+
+  sandbox: `dev sandbox — manage the machine-local MITM CA
+
+Usage:
+  dev sandbox trust [--install | --remove] [--json]
+
+Workers never receive your GitHub token: the gh grant makes the task
+gateway terminate TLS for api.github.com/uploads.github.com and inject the
+Authorization header server-side. Each task gets a short-lived leaf cert
+signed by ONE machine-local CA (~/.dev/tls).
+
+Why trust is needed: gh (Go >= 1.27) reads SSL_CERT_FILE, but gh stack
+ships Go 1.26, which on macOS ignores it and asks the platform verifier —
+which only trusts keychain anchors. --install adds the local CA as a
+user-domain SSL trust root, ONCE per machine. macOS shows an authorization
+dialog; no sudo is needed. --remove revokes it. No flags prints status.
+
+The CA private key is mode 0600 and the Seatbelt profile denies workers
+reads of ~/.dev/tls. The CA is name-constrained to the two intercepted
+GitHub hosts, so a leaked key cannot impersonate arbitrary sites.`,
 };
 
 /** Command aliases (`ls` → `list`). */

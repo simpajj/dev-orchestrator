@@ -10,6 +10,7 @@ test("overview: commands are complete and internal commands stay hidden", () => 
     "plan", "approve",
     "status", "logs", "report", "diff", "wait", "watch", "cost", "list", "ui",
     "review", "sync-pr", "merge", "audit",
+    "sandbox",
     "edit", "clean", "doctor",
   ]);
   for (const hidden of ["__slugs", "_gateway", "_workflow-supervisor"]) {
@@ -36,7 +37,7 @@ test("overview: quick start shows the create → run → monitor → merge flow 
 
 test("overview: categorized index renders every command with its summary", () => {
   // the five intent-based sections
-  for (const title of ["Create tasks", "Run agents", "Monitor & inspect", "Review & merge", "Manage tasks"]) {
+  for (const title of ["Create tasks", "Run agents", "Monitor & inspect", "Review & merge", "Setup & maintenance", "Manage tasks"]) {
     assert.ok(OVERVIEW_HELP.includes(`\n${title}\n`), `missing section: ${title}`);
   }
   for (const name of knownCommands()) {

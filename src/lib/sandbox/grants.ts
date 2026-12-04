@@ -11,8 +11,9 @@ const run = promisify(execFile);
  * keeps denying the keychain (securityd XPC) and all direct egress; these
  * grants route authenticated work through orchestrator-side services:
  *
- * - gh (API): the task gateway TLS-terminates api.github.com with a task-CA
- *   leaf cert and REWRITES the Authorization header server-side. Workers
+ * - gh (API): the task gateway TLS-terminates api.github.com with a
+ *   short-lived leaf signed by the machine-local CA and REWRITES the
+ *   Authorization header server-side. Workers
  *   send a dummy GH_TOKEN; the real PAT never enters worker memory. Git
  *   pushes/fetches switch to SSH via the 1Password agent socket (env-scoped
  *   url.insteadOf) — per-use approval stays with the user in 1Password.

@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { strict as assert } from "node:assert";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
@@ -349,7 +349,14 @@ test("gateway: task-scoped grants cached in-process", async () => {
 
 import * as tls from "node:tls";
 import { createServer as httpsCreateServer, type Server as HttpsServer } from "node:https";
-import { generateTaskCa } from "../src/lib/sandbox/ca.ts";
+import { generateTaskCert } from "../src/lib/sandbox/ca.ts";
+
+// The MITM test signs a real leaf; keep its persistent CA out of ~/.dev/tls.
+// (DEV_CA_DIR overrides only the CA location — config/state overrides are
+// intentionally untouched elsewhere in this file.)
+const CA_SCRATCH = mkdtempSync(join(tmpdir(), "dev-gw-ca-"));
+process.env.DEV_CA_DIR = CA_SCRATCH;
+after(() => rmSync(CA_SCRATCH, { recursive: true, force: true }));
 import { GH_CREDENTIAL_HOST, GH_UPLOADS_HOST } from "../src/lib/sandbox/gateway.ts";
 
 interface CapturedRequest {
@@ -390,7 +397,7 @@ async function startFakeGithub(cert: { key: string; cert: string }): Promise<{
 }
 
 test("gateway MITM: TLS-terminates the credential host, swaps the auth header, relays the response", { timeout: 20_000 }, async () => {
-  const ca = await generateTaskCa([GH_CREDENTIAL_HOST, GH_UPLOADS_HOST]);
+  const ca = await generateTaskCert([GH_CREDENTIAL_HOST, GH_UPLOADS_HOST]);
   const fake = await startFakeGithub({ key: ca.leafKeyPem, cert: ca.leafCertPem });
   const gw = await startGateway(
     opts({

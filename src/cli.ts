@@ -27,6 +27,7 @@ import { cmdCost } from "./commands/cost.ts";
 import { cmdReview, type ReviewOptions } from "./commands/review.ts";
 import { cmdSyncPr, type SyncPrOptions } from "./commands/sync-pr.ts";
 import { cmdAudit, type AuditOptions } from "./commands/audit.ts";
+import { cmdSandboxTrust, type SandboxTrustOptions } from "./commands/sandbox.ts";
 import { cmdSupervisor } from "./commands/_supervisor.ts";
 import { cmdGateway } from "./commands/_gateway.ts";
 import { parseArgs, str, bool } from "./lib/args.ts";
@@ -169,6 +170,20 @@ async function main(): Promise<void> {
     case "doctor": {
       const opts: DoctorOptions = { slug: positional[0], fix: bool(flags, "fix"), killRunners: bool(flags, "kill-runners") };
       await cmdDoctor(opts);
+      return;
+    }
+    case "sandbox": {
+      const sub = positional[0];
+      if (sub !== "trust") {
+        console.error("dev sandbox: use `dev sandbox trust [--install|--remove]`");
+        process.exit(1);
+      }
+      const opts: SandboxTrustOptions = {
+        install: bool(flags, "install"),
+        remove: bool(flags, "remove"),
+        json: bool(flags, "json"),
+      };
+      await cmdSandboxTrust(opts);
       return;
     }
     case "status": {

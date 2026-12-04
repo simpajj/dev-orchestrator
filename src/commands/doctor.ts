@@ -1,4 +1,7 @@
 import { reconcile } from "../lib/reconcile.ts";
+import { existsSync } from "node:fs";
+import { devCaCertPath } from "../lib/sandbox/ca.ts";
+import { devCaTrustStatus } from "../lib/sandbox/trust.ts";
 import { info } from "../lib/ui.ts";
 
 export interface DoctorOptions {
@@ -30,6 +33,21 @@ export async function cmdDoctor(opts: DoctorOptions): Promise<void> {
   } else if (!result.rexAvailable || !result.tmuxAvailable) {
     const missing = result.rexAvailable ? "tmux" : "rex";
     info(`ℹ ${missing} unavailable — ${missing} session checks skipped (legacy rex tasks need the rex server).`);
+    info("");
+  }
+
+  // Sandbox gh grant: the gateway MITM leaf is signed by the persistent
+  // local CA. `gh` (Go >= 1.27) reads SSL_CERT_FILE, but gh-stack ships Go
+  // 1.26 and only trusts keychain anchors — surface the one-time fix.
+  if (existsSync(devCaCertPath())) {
+    const trust = await devCaTrustStatus();
+    if (trust.installed) {
+      info("✔ sandbox: local MITM CA is trusted (gh stack / Go <1.27 traffic works).");
+    } else {
+      info(`⚠ sandbox: local MITM CA is NOT trusted (${trust.detail}).`);
+      info("  gh works, but gh-stack / other Go <1.27 tools fail with a certificate error.");
+      info("  Fix once: dev sandbox trust --install");
+    }
     info("");
   }
 

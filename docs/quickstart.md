@@ -148,6 +148,13 @@ Every signature triggers 1Password approval, and the private key never leaves th
 ```
 
 - **Tool grants** are enabled by default. Without the two token refs, `gh` runs unauthenticated and Linear calls fail (`dev` logs the exact missing key).
+- **Trust the local MITM CA once per machine** so `gh stack` works inside the sandbox:
+
+  ```sh
+  dev sandbox trust --install
+  ```
+
+  macOS shows an authorization dialog — approve it; no sudo is needed. `gh` itself works without this step, but `gh stack` (built with Go 1.26) uses the macOS platform verifier, which ignores `SSL_CERT_FILE` and only trusts keychain anchors. The CA is name-constrained to `api.github.com`/`uploads.github.com` and can be revoked with `dev sandbox trust --remove`.
 - **Optional merge policy:** Create `~/.dev/policy.json` to enforce reviews or interactive merges:
 
   ```json

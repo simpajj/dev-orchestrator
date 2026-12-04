@@ -42,6 +42,7 @@ _dev() {
     'sync-pr:Pull PR review comments and failed CI into a worker'
     'audit:Verify the tamper-evident merge audit log'
     'doctor:Diagnose lifecycle problems across all projects'
+    'sandbox:Manage the local MITM CA trusted by the sandbox'
     'watch:Live monitor (events + completion waiters)'
     'cost:Token/cost totals across all projects'
     'list:All tasks, all projects'
@@ -186,6 +187,13 @@ _dev() {
           _arguments \
             '--fix[apply safe repairs]' \
             '1:task id:_dev_slugs'
+          ;;
+        sandbox)
+          _arguments \
+            '1:subcommand:(trust)' \
+            '--install[trust the local MITM CA in the login keychain]' \
+            '--remove[revoke the local MITM CA trust]' \
+            '--json[print trust status as JSON]'
           ;;
         watch)
           _arguments '1:task id:_dev_slugs'

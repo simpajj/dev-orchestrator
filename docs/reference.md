@@ -377,7 +377,17 @@ dev doctor [slug] [--fix] [--kill-runners]
     dead sessions, orphaned state. --fix applies safe repairs only. Also
     reports orphaned test-runner processes (jest/vitest left behind by
     stopped or crashed agents); --kill-runners terminates those (opt-in —
-    never sessions).
+    never sessions). Also reports whether the local MITM CA is trusted.
+
+dev sandbox trust [--install | --remove] [--json]
+    Manage the machine-local MITM CA used by the gh tool grant. The gateway
+    signs a short-lived leaf per task and injects the GitHub token
+    server-side. Go >= 1.27 (gh) reads the run-dir CA bundle via
+    SSL_CERT_FILE, but Go < 1.27 (gh stack v0.3.0) ignores it on macOS and
+    uses the platform verifier, which only trusts keychain anchors.
+    --install adds the CA once to the user login keychain as an SSL trust
+    root (macOS shows an authorization dialog; no sudo). --remove revokes
+    it. No flags prints trust status.
 ```
 
 ### Global options

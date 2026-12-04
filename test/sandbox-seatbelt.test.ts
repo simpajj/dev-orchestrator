@@ -44,6 +44,10 @@ test("profile: explicit network deny + gateway allow + secret read denies", () =
   assert.match(profile, /\(deny mach-lookup \(global-name "com\.apple\.securityd"\)\)/);
   assert.match(profile, /\(deny mach-lookup \(global-name "com\.apple\.SecurityServer"\)\)/);
   assert.match(deniedReadPaths().join("\n"), /Library\/Keychains/);
+  // the persistent local MITM CA private key can mint certs macOS trusts —
+  // workers must not read it.
+  assert.match(deniedReadPaths().join("\n"), /\.dev\/tls/);
+  assert.match(profile, /dev.{1,3}tls/);
   // no github or arbitrary hosts in the profile — gateway is the only host
   assert.doesNotMatch(profile, /github/);
   rmSync(p.root, { recursive: true, force: true });

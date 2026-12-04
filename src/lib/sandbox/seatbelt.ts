@@ -63,6 +63,7 @@ export function deniedReadPaths(): string[] {
     join(h, ".config", "gh"), // GitHub token (hosts.yml)
     join(h, ".config", "linear"), // linear CLI stores its key in credentials.toml (plaintext) — workers reach Linear via the broker instead
     join(h, "Library", "Keychains"), // login/System keychain databases
+    join(h, ".dev", "tls"), // local MITM CA private key (mints certs macOS trusts)
     "/Library/Keychains",
   ];
 }

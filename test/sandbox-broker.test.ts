@@ -16,7 +16,14 @@ import {
   graphQlOperationName,
   LINEAR_UPSTREAM_DEFAULT,
 } from "../src/lib/sandbox/broker.ts";
-import { generateTaskCa, writeTaskCaCert } from "../src/lib/sandbox/ca.ts";
+import {
+  DEV_CA_COMMON_NAME,
+  buildCaBundle,
+  certTrustEnv,
+  devCaCertPath,
+  generateTaskCert,
+  writeCaBundle,
+} from "../src/lib/sandbox/ca.ts";
 import { readSecretValue, resolveToolGrants } from "../src/lib/sandbox/grants.ts";
 
 // --- graphQlOperationName (pure) ---------------------------------------------
@@ -110,42 +117,71 @@ test("linear broker: default upstream is api.linear.app", () => {
   assert.equal(LINEAR_UPSTREAM_DEFAULT, "https://api.linear.app/graphql");
 });
 
-// --- task CA (macOS: /usr/bin/openssl always present) --------------------------
+// --- machine-local CA + per-task leaf (macOS: /usr/bin/openssl present) ------
 
-test("generateTaskCa: CA + leaf chain verifies; SAN covers the intercepted host; key material returned", { timeout: 30_000 }, async () => {
-  const ca = await generateTaskCa(["api.github.com"]);
-  assert.match(ca.caCertPem, /BEGIN CERTIFICATE/);
-  assert.match(ca.caKeyPem, /PRIVATE KEY/);
-  assert.match(ca.leafCertPem, /BEGIN CERTIFICATE/);
-  assert.match(ca.leafKeyPem, /PRIVATE KEY/);
+test("generateTaskCert: one persistent CA signs short-lived leaves; CA key never returned", { timeout: 60_000 }, async () => {
+  const stateRoot = mkdtempSync(join(tmpdir(), "dev-state-ca-"));
+  const prevState = process.env.DEV_STATE_ROOT;
+  process.env.DEV_STATE_ROOT = stateRoot;
   const dir = mkdtempSync(join(tmpdir(), "ca-test-"));
   try {
+    const first = await generateTaskCert(["api.github.com"]);
+    assert.match(first.caCertPem, /BEGIN CERTIFICATE/);
+    assert.match(first.leafCertPem, /BEGIN CERTIFICATE/);
+    assert.match(first.leafKeyPem, /PRIVATE KEY/);
+    assert.equal((first as { caKeyPem?: string }).caKeyPem, undefined, "CA private key must not leave ca.ts");
+    // the CA lives under the state root, not /tmp, and is reused across tasks
+    assert.equal(devCaCertPath(), join(stateRoot, "tls", "dev-ca.pem"));
+    const second = await generateTaskCert(["api.github.com"]);
+    assert.equal(second.caCertPem, first.caCertPem, "persistent CA must be reused");
+    assert.notEqual(second.leafCertPem, first.leafCertPem, "each task gets a fresh leaf");
+
     const caFile = join(dir, "ca.pem");
     const leafFile = join(dir, "leaf.pem");
-    writeFileSync(caFile, ca.caCertPem);
-    writeFileSync(leafFile, ca.leafCertPem);
+    writeFileSync(caFile, first.caCertPem);
+    writeFileSync(leafFile, first.leafCertPem);
     const out = execFileSync("/usr/bin/openssl", ["verify", "-CAfile", caFile, leafFile], { encoding: "utf8" });
     assert.match(out, /: OK\s*$/);
     const text = execFileSync("/usr/bin/openssl", ["x509", "-in", leafFile, "-noout", "-text"], { encoding: "utf8" });
     assert.match(text, /DNS:api\.github\.com/);
-    // leaf is issued by the task CA (not self-signed)
+    assert.match(text, /CA:FALSE/);
     const issuer = execFileSync("/usr/bin/openssl", ["x509", "-in", leafFile, "-noout", "-issuer"], { encoding: "utf8" });
-    assert.match(issuer, /dev-orchestrator task CA/);
+    assert.match(issuer, new RegExp(DEV_CA_COMMON_NAME));
+    const caText = execFileSync("/usr/bin/openssl", ["x509", "-in", caFile, "-noout", "-text"], { encoding: "utf8" });
+    assert.match(caText, /CA:TRUE/);
+    assert.match(caText, /DNS:api\.github\.com/); // name constraint limits a leaked key
+    assert.equal(statSync(join(stateRoot, "tls", "dev-ca.key")).mode & 0o777, 0o600);
+  } finally {
+    if (prevState === undefined) delete process.env.DEV_STATE_ROOT;
+    else process.env.DEV_STATE_ROOT = prevState;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(stateRoot, { recursive: true, force: true });
+  }
+});
+
+test("writeCaBundle: dev CA + macOS system roots (Go >=1.27 REPLACES its pool), 0644 task-ca.pem", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ca-test-"));
+  try {
+    const fake = "-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n";
+    const path = writeCaBundle(dir, fake);
+    assert.equal(path, join(dir, "task-ca.pem"));
+    assert.ok(existsSync(path));
+    assert.equal(statSync(path).mode & 0o777, 0o644);
+    const bundle = readFileSync(path, "utf8");
+    assert.ok(bundle.includes("TEST"));
+    // macOS always ships /etc/ssl/cert.pem; the bundle must carry public
+    // roots too or tunneled (non-MITM) HTTPS breaks under Go >= 1.27.
+    assert.ok((bundle.match(/BEGIN CERTIFICATE/g) ?? []).length > 1);
+    assert.equal(buildCaBundle(fake).includes("TEST"), true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("writeTaskCaCert: public CA cert lands in the run dir (0644) for SSL_CERT_FILE", () => {
-  const dir = mkdtempSync(join(tmpdir(), "ca-test-"));
-  try {
-    const path = writeTaskCaCert(dir, "-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n");
-    assert.equal(path, join(dir, "task-ca.pem"));
-    assert.ok(existsSync(path));
-    assert.match(readFileSync(path, "utf8"), /BEGIN CERTIFICATE/);
-    assert.equal(statSync(path).mode & 0o777, 0o644);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+test("certTrustEnv: every file-based TLS stack points at the run-dir bundle", () => {
+  const env = certTrustEnv("/run/dir/task-ca.pem");
+  for (const key of ["SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO", "PIP_CERT"]) {
+    assert.equal(env[key], "/run/dir/task-ca.pem", `missing ${key}`);
   }
 });
 

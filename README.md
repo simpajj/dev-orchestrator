@@ -162,6 +162,7 @@ dev --repo ~/projects/core status
 - **Workspace & `.env` isolation:** Each task gets its own Git worktree and branch. Workers cannot access other tasks' worktrees, cannot read `.env` files in worktrees, and cannot read top-level environment files in read-only context directories. Review workers receive a frozen snapshot.
 - **Network sandbox:** Workers run under macOS Seatbelt by default, with all egress routed through a task-scoped localhost gateway. Unknown hosts trigger a macOS approval dialog (**Allow for this run**, **Always (this task)**, **Always (all tasks)**, or **Deny**). Pass `--sandbox=off` to disable sandboxing for a worker.
 - **Credential isolation:** Workers never receive GitHub, Linear, or 1Password credentials. The orchestrator provides brokered capabilities configured via tool grants in `~/.dev/config.json`.
+- **Local MITM CA:** The `gh` grant intercepts GitHub TLS with a short-lived per-task leaf signed by a machine-local CA. Run `dev sandbox trust --install` once per machine so Go < 1.27 tools such as `gh stack` (which ignore `SSL_CERT_FILE` on macOS) trust it; `dev sandbox trust --remove` revokes it.
 - **Human-controlled merges:** Workers commit by default and can push or open draft PRs when granted. `dev merge` merges locally, never pushes, and marking a PR ready for review stays a human decision.
 - **Audit trail:** Successful merges are recorded in a signed, hash-chained audit log. Verify it with `dev audit --verify`.
 

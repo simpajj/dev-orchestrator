@@ -6,7 +6,8 @@ import { SeatbeltBackend, envDenyPatterns } from "./seatbelt.ts";
 import { spawnGatewayDetached } from "./gateway-proc.ts";
 import { withGitMetadata } from "./policy.ts";
 import { GH_CREDENTIAL_HOST, GH_UPLOADS_HOST } from "./gateway.ts";
-import { generateTaskCa, writeTaskCaCert } from "./ca.ts";
+import { certTrustEnv, generateTaskCert, writeCaBundle } from "./ca.ts";
+import { verifyPlatformTrust } from "./trust.ts";
 import { resolveToolGrants, type ResolvedGrants, type ToolGrants } from "./grants.ts";
 import { writeSshConfig } from "./ssh.ts";
 
@@ -91,17 +92,29 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
       })
     : undefined;
 
-  // gh MITM: task-CA + leaf for the intercepted host. The CA cert (public)
-  // lands in the run dir for SSL_CERT_FILE; leaf key+cert are handed to the
-  // gateway via stdin and never touch worker-readable storage. No token →
-  // no MITM (a dummy GH_TOKEN without interception would break gh entirely).
+  // gh MITM: per-task leaf signed by the machine-local CA. The CA cert
+  // (public) + macOS system roots land in the run dir as a bundle; leaf
+  // key+cert are handed to the gateway via stdin and never touch
+  // worker-readable storage. No token → no MITM (a dummy GH_TOKEN without
+  // interception would break gh entirely).
   let mitmTls: { key: string; cert: string } | undefined;
   let caCertPath: string | undefined;
   if (grants?.ghToken) {
     try {
-      const ca = await generateTaskCa([GH_CREDENTIAL_HOST, GH_UPLOADS_HOST]);
-      mitmTls = { key: ca.leafKeyPem, cert: ca.leafCertPem };
-      caCertPath = writeTaskCaCert(ctx.runDir, ca.caCertPem);
+      const cert = await generateTaskCert([GH_CREDENTIAL_HOST, GH_UPLOADS_HOST]);
+      mitmTls = { key: cert.leafKeyPem, cert: cert.leafCertPem };
+      caCertPath = writeCaBundle(ctx.runDir, cert.caCertPem);
+      // gh (Go >= 1.27) trusts the bundle via SSL_CERT_FILE, but gh-stack
+      // v0.3.0 ships Go 1.26, which ignores that env var on macOS and uses
+      // the platform verifier (keychain trust). Surface the one-time fix
+      // instead of letting the agent discover the failure mid-task.
+      const trust = await verifyPlatformTrust(cert.leafCertPem);
+      if (!trust.trusted) {
+        grants.notes.push(
+          `grant gh: the local MITM CA is not trusted by macOS (${trust.detail}) — gh works, but gh-stack ` +
+            `and other Go <1.27 tools will fail with a certificate error. Run: dev sandbox trust --install`,
+        );
+      }
     } catch (err) {
       grants.notes.push(
         `grant gh: TLS interception setup failed (${err instanceof Error ? err.message : String(err)}) — ` +
@@ -177,9 +190,12 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
     }
     if (mitmTls && caCertPath) {
       // Dummy token so gh attempts the call; the gateway's MITM swaps in the
-      // real Bearer token. SSL_CERT_FILE (additive for Go) trusts the task CA.
+      // real Bearer token. The bundle contains the dev CA + macOS system
+      // roots: Go >= 1.27 REPLACES its roots with SSL_CERT_FILE, so a
+      // CA-only file would break tunneled (non-MITM) HTTPS. Go < 1.27
+      // ignores SSL_CERT_FILE and uses the login-keychain trust instead.
       launcherEnv.GH_TOKEN = "replaced-by-gateway";
-      launcherEnv.SSL_CERT_FILE = caCertPath;
+      Object.assign(launcherEnv, certTrustEnv(caCertPath));
     }
     if (ctx.toolGrants?.gh && grants.unixSockets.length > 0) {
       // git-over-ssh: gated on the GRANT + a discovered agent socket, NOT on

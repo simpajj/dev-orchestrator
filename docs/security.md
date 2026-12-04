@@ -69,7 +69,11 @@ Tool grants are configured in `~/.dev/config.json` and are enabled by default. W
 }
 ```
 
-- **`gh`** — The task gateway terminates TLS for `api.github.com` and `uploads.github.com` using a per-run CA with a two-day expiry, then adds the real `Authorization` header server-side. Workers receive a dummy `GH_TOKEN`; the PAT never enters worker memory. The public CA certificate is stored in the run directory and trusted through `SSL_CERT_FILE`. The leaf key is passed to the gateway over a one-time stdin handshake, never to disk or the environment.
+- **`gh`** — The task gateway terminates TLS for `api.github.com` and `uploads.github.com` using a short-lived per-task leaf certificate (two-day expiry), then adds the real `Authorization` header server-side. Workers receive a dummy `GH_TOKEN`; the PAT never enters worker memory. The leaf key is passed to the gateway over a one-time stdin handshake, never to disk or the environment.
+
+  The leaf is signed by one machine-local CA in `~/.dev/tls`. The public CA certificate plus the macOS system roots are written to the run directory as `task-ca.pem`; Go ≥ 1.27 and OpenSSL-based tools trust it through `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `CURL_CA_BUNDLE`, and related variables. **Go < 1.27 ignores `SSL_CERT_FILE` on macOS** and uses the platform verifier instead — `gh stack` v0.3.0 ships Go 1.26, so it needs the CA installed as a keychain trust anchor. Run `dev sandbox trust --install` once per machine (user login keychain, SSL policy only; macOS shows a one-time authorization dialog, no sudo). `dev sandbox trust --remove` revokes it, and `dev sandbox trust` prints status.
+
+  The CA private key is mode `0600`, name-constrained to those two GitHub hosts (a leaked key cannot impersonate arbitrary sites), and the Seatbelt profile denies workers reads of `~/.dev/tls`.
 
   Each run gets a private `GH_CONFIG_DIR` because the host `~/.config/gh` is inaccessible inside the sandbox. GitHub HTTPS remotes are redirected to SSH, and a per-run SSH config routes connections through the gateway's CONNECT proxy. Connections are logged. Host keys are pinned from the host's `known_hosts`; unpinnable hosts are rejected.
 

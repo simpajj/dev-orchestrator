@@ -24,7 +24,7 @@ import type { SandboxPrepared } from "../sandbox/types.ts";
  * Zero-secret workers (see sandbox/grants.ts): the launcher env carries NO
  * credentials — a dummy GH_TOKEN replaced server-side by the gateway's MITM,
  * the broker endpoint for the linear CLI, SSL_CERT_FILE pointing at the
- * task-CA cert, and env-scoped git config:
+ * CA bundle (dev CA + macOS system roots), and env-scoped git config:
  * - commit.gpgsign is forced false UNLESS the 1Password signing grant is on
  *   (sandbox denies the signing agent socket otherwise — with the grant,
  *   signatures go through op-ssh-sign with 1Password approval per sign).
