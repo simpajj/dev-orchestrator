@@ -63,6 +63,7 @@ const SECTIONS: HelpSection[] = [
       { name: "watch", args: "[slug]", summary: "live monitor with completion notifications" },
       { name: "cost", summary: "token and cost totals across all projects" },
       { name: "list", args: "[pattern]", summary: "list all tasks across all projects (alias: ls)" },
+      { name: "ui", summary: "interactive dashboard for tasks, previews and actions" },
     ],
   },
   {
@@ -451,6 +452,33 @@ Usage:
   dev list [pattern]      (alias: dev ls)
 
 Optional substring filter on the task id.`,
+
+  ui: `dev ui — interactive dashboard for tasks, previews and actions
+
+Usage:
+  dev ui [--repo <path>]
+
+A thin, zero-dependency terminal dashboard. By default it scans all
+projects like dev list; --repo scopes it to one project. The task list
+refreshes every 2 seconds and the selected task's preview refreshes with
+it. The dashboard is a pure view/dispatcher: actions invoke the existing
+dev commands and never write tasks.json directly.
+
+Keys:
+  j/k, Up/Down          move task selection
+  J/K, PageUp/PageDown  scroll the preview pane
+  1/2/3, Tab            switch preview tab (Logs, Diff, Review)
+  a                     dev attach <slug>
+  m                     dev merge <slug>
+  s                     start the selected task; stop it when running
+  r                     dev retry <slug>
+  c                     dev clean <slug>
+  R                     force refresh
+  q, Ctrl-C             quit
+
+Mouse wheel scrolling works in the preview pane. Interactive commands
+(attach, merge, clean) temporarily leave the dashboard, run with the
+terminal attached, and restore it when the child exits.`,
 
   review: `dev review — show review status and findings
 

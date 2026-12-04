@@ -279,6 +279,35 @@ dev cost
 dev list [pattern]
     List tasks across projects; optional substring filter on the task id
     (alias: dev ls).
+
+dev ui [--repo <path>]
+    Interactive, zero-dependency terminal dashboard. By default it scans
+    every project like dev list. --repo scopes it to one project from
+    anywhere.
+
+    The left pane lists task slug, status marker, review status and captured
+    cost/usage. The right pane previews the selected task on one of three
+    tabs: Logs (dev logs), Diff (dev diff --stat), or Review (dev review).
+    The task list and active preview refresh every 2 seconds; selection and
+    preview scroll are preserved where possible.
+
+    Keys:
+      j/k, Up/Down          move task selection
+      J/K, PageUp/PageDown  scroll the preview pane
+      1/2/3, Tab            switch preview tab
+      a                     dev attach <slug>
+      m                     dev merge <slug>
+      s                     start the selected task; stop it when running
+      r                     dev retry <slug>
+      c                     dev clean <slug>
+      R                     force refresh
+      q, Ctrl-C             quit
+
+    Mouse-wheel scrolling works in the preview pane. The dashboard is a
+    pure view/dispatcher: it reads tasks.json and invokes existing dev
+    commands, never mutating state directly. Interactive commands (attach,
+    merge, clean) temporarily leave the alternate screen, run with the
+    terminal attached, and restore the dashboard when they exit.
 ```
 
 ### Review and merge

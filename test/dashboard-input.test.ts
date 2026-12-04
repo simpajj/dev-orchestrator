@@ -1,0 +1,107 @@
+import { test } from "node:test";
+import { strict as assert } from "node:assert";
+import {
+  PAGE_SCROLL_LINES,
+  keyToAction,
+  parseSgrMouseEvents,
+} from "../src/lib/dashboard/input.ts";
+import { actionArgs, previewArgs } from "../src/lib/dashboard/commands.ts";
+
+test("dashboard keys: navigation and scrolling map to pure actions", () => {
+  assert.deepEqual(keyToAction({ sequence: "j" }, "logs"), { type: "select", delta: 1 });
+  assert.deepEqual(keyToAction({ name: "down" }, "logs"), { type: "select", delta: 1 });
+  assert.deepEqual(keyToAction({ sequence: "k" }, "logs"), { type: "select", delta: -1 });
+  assert.deepEqual(keyToAction({ name: "up" }, "logs"), { type: "select", delta: -1 });
+  assert.deepEqual(keyToAction({ sequence: "J" }, "logs"), { type: "scroll", delta: PAGE_SCROLL_LINES });
+  assert.deepEqual(keyToAction({ name: "pagedown" }, "logs"), {
+    type: "scroll",
+    delta: PAGE_SCROLL_LINES,
+  });
+  assert.deepEqual(keyToAction({ sequence: "K" }, "logs"), {
+    type: "scroll",
+    delta: -PAGE_SCROLL_LINES,
+  });
+  assert.deepEqual(keyToAction({ name: "pageup" }, "logs"), {
+    type: "scroll",
+    delta: -PAGE_SCROLL_LINES,
+  });
+});
+
+test("dashboard keys: tabs switch directly and with Tab", () => {
+  assert.deepEqual(keyToAction({ sequence: "1" }, "review"), { type: "tab", tab: "logs" });
+  assert.deepEqual(keyToAction({ sequence: "2" }, "logs"), { type: "tab", tab: "diff" });
+  assert.deepEqual(keyToAction({ sequence: "3" }, "logs"), { type: "tab", tab: "review" });
+  assert.deepEqual(keyToAction({ sequence: "\t" }, "logs"), { type: "tab", tab: "diff" });
+  assert.deepEqual(keyToAction({ name: "tab" }, "review"), { type: "tab", tab: "logs" });
+});
+
+test("dashboard keys: action keys dispatch existing dev commands", () => {
+  const expected = {
+    a: "attach",
+    m: "merge",
+    r: "retry",
+    c: "clean",
+  } as const;
+  for (const [key, command] of Object.entries(expected)) {
+    assert.deepEqual(keyToAction({ sequence: key }, "logs"), { type: "command", command });
+    assert.deepEqual(actionArgs(command, "task-1"), [command, "task-1"]);
+  }
+  // Lowercase s toggles based on the selected task's state.
+  assert.deepEqual(keyToAction({ sequence: "s" }, "logs", { taskActive: true }), {
+    type: "command",
+    command: "stop",
+  });
+  assert.deepEqual(keyToAction({ sequence: "s" }, "logs", { taskActive: false }), {
+    type: "command",
+    command: "start",
+  });
+  assert.deepEqual(keyToAction({ sequence: "s" }, "logs"), {
+    type: "command",
+    command: "start",
+  });
+  assert.deepEqual(actionArgs("start", "task-1"), ["start", "task-1"]);
+  assert.deepEqual(keyToAction({ sequence: "R" }, "logs"), { type: "refresh" });
+  assert.deepEqual(keyToAction({ sequence: "q" }, "logs"), { type: "quit" });
+  assert.deepEqual(keyToAction({ sequence: "\u0003" }, "logs"), { type: "quit" });
+  assert.deepEqual(keyToAction({ name: "c", ctrl: true }, "logs"), { type: "quit" });
+  assert.deepEqual(keyToAction({ sequence: "x" }, "logs"), { type: "none" });
+});
+
+test("dashboard preview commands: each tab invokes the requested CLI command", () => {
+  assert.deepEqual(previewArgs("logs", "t1"), ["logs", "t1"]);
+  assert.deepEqual(previewArgs("diff", "t1"), ["diff", "t1", "--stat"]);
+  assert.deepEqual(previewArgs("review", "t1"), ["review", "t1"]);
+});
+
+test("dashboard mouse: SGR wheel up/down is parsed with coordinates", () => {
+  const parsed = parseSgrMouseEvents("\x1b[<64;12;7M\x1b[<65;13;8M");
+  assert.equal(parsed.rest, "");
+  assert.deepEqual(parsed.events, [
+    { type: "wheel-up", x: 12, y: 7 },
+    { type: "wheel-down", x: 13, y: 8 },
+  ]);
+});
+
+test("dashboard mouse: modifier bits do not change the wheel direction", () => {
+  const parsed = parseSgrMouseEvents("\x1b[<68;1;2M\x1b[<81;3;4M");
+  assert.deepEqual(parsed.events, [
+    { type: "wheel-up", x: 1, y: 2 },
+    { type: "wheel-down", x: 3, y: 4 },
+  ]);
+});
+
+test("dashboard mouse: partial sequences survive across input chunks", () => {
+  const first = parseSgrMouseEvents("\x1b[<64;10");
+  assert.deepEqual(first.events, []);
+  assert.equal(first.rest, "\x1b[<64;10");
+
+  const second = parseSgrMouseEvents(`${first.rest};5M`);
+  assert.equal(second.rest, "");
+  assert.deepEqual(second.events, [{ type: "wheel-up", x: 10, y: 5 }]);
+});
+
+test("dashboard mouse: keyboard text around mouse reports is ignored", () => {
+  const parsed = parseSgrMouseEvents("j\x1b[<64;1;2Mk");
+  assert.equal(parsed.rest, "");
+  assert.deepEqual(parsed.events, [{ type: "wheel-up", x: 1, y: 2 }]);
+});

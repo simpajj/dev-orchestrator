@@ -45,6 +45,7 @@ _dev() {
     'watch:Live monitor (events + completion waiters)'
     'cost:Token/cost totals across all projects'
     'list:All tasks, all projects'
+    'ui:Interactive dashboard for tasks, previews and actions'
     'clean:Remove worktree + branch + task'
     'help:Show help'
   )
@@ -198,6 +199,10 @@ _dev() {
           ;;
         list|ls)
           _arguments '1:pattern:'
+          ;;
+        ui)
+          _arguments \
+            '--repo[project directory]:dir:_directories'
           ;;
         *)
           _arguments '*:file:_files'

@@ -1,0 +1,81 @@
+/**
+ * Pure viewport/tab/selection state for the dashboard. No TTY access: the
+ * command layer feeds it keypresses and terminal dimensions, and tests can
+ * exercise scrolling and tab cycling directly.
+ */
+
+export const PREVIEW_TABS = ["logs", "diff", "review"] as const;
+export type PreviewTab = (typeof PREVIEW_TABS)[number];
+
+export function isPreviewTab(value: string): value is PreviewTab {
+  return (PREVIEW_TABS as readonly string[]).includes(value);
+}
+
+export function tabLabel(tab: PreviewTab): string {
+  return tab === "logs" ? "Logs" : tab === "diff" ? "Diff" : "Review";
+}
+
+export function nextTab(tab: PreviewTab): PreviewTab {
+  const index = PREVIEW_TABS.indexOf(tab);
+  return PREVIEW_TABS[(index + 1) % PREVIEW_TABS.length]!;
+}
+
+/** Resolve `1`/`2`/`3`/Tab (or their key names) to a preview tab. */
+export function tabForKey(key: string, current: PreviewTab): PreviewTab | null {
+  if (key === "1") return "logs";
+  if (key === "2") return "diff";
+  if (key === "3") return "review";
+  if (key === "\t" || key === "tab") return nextTab(current);
+  return null;
+}
+
+/** Move a list selection, clamping at both ends (never wrapping). */
+export function moveSelection(index: number, delta: number, count: number): number {
+  if (count <= 0) return 0;
+  return Math.min(count - 1, Math.max(0, Math.floor(index + delta)));
+}
+
+/** Clamp a scroll offset so the viewport never scrolls past its content. */
+export function clampViewport(offset: number, lineCount: number, height: number): number {
+  const lines = Math.max(0, Math.floor(lineCount));
+  const visible = Math.max(0, Math.floor(height));
+  const maxOffset = Math.max(0, lines - visible);
+  return Math.min(maxOffset, Math.max(0, Math.floor(offset)));
+}
+
+/** Apply a relative scroll, clamped to the viewport bounds. */
+export function scrollViewport(
+  offset: number,
+  delta: number,
+  lineCount: number,
+  height: number,
+): number {
+  return clampViewport(offset + delta, lineCount, height);
+}
+
+/** The visible slice for a scroll offset, clamped defensively. */
+export function viewportSlice<T>(lines: readonly T[], offset: number, height: number): T[] {
+  const visible = Math.max(0, Math.floor(height));
+  if (visible === 0) return [];
+  const start = clampViewport(offset, lines.length, visible);
+  return lines.slice(start, start + visible);
+}
+
+/**
+ * Keep the selected list row visible. With no known total count the lower
+ * bound is left to the caller's final clamp.
+ */
+export function ensureSelectionVisible(
+  offset: number,
+  selected: number,
+  height: number,
+  count = Number.MAX_SAFE_INTEGER,
+): number {
+  const visible = Math.max(0, Math.floor(height));
+  if (visible === 0) return 0;
+  let next = Math.max(0, Math.floor(offset));
+  const row = Math.max(0, Math.floor(selected));
+  if (row < next) next = row;
+  else if (row >= next + visible) next = row - visible + 1;
+  return clampViewport(next, count, visible);
+}

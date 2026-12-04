@@ -5,6 +5,7 @@ import { cmdNew, type NewOptions } from "./commands/new.ts";
 import { cmdEdit, type EditOptions } from "./commands/edit.ts";
 import { cmdRestart, type RestartOptions } from "./commands/restart.ts";
 import { cmdList } from "./commands/list.ts";
+import { cmdUi } from "./commands/ui.ts";
 import { cmdClean, type CleanOptions } from "./commands/clean.ts";
 import { cmdStart, type StartOptions } from "./commands/start.ts";
 import { cmdStatus, type StatusOptions } from "./commands/status.ts";
@@ -348,6 +349,12 @@ async function main(): Promise<void> {
     case "ls": {
       // Global by default (all projects); optional id-substring filter.
       await cmdList({ pattern: positional[0] });
+      return;
+    }
+    case "ui": {
+      // Interactive dashboard. Global by default like dev list; the explicit
+      // --repo flag (handled above) scopes it to one project.
+      await cmdUi({ scopeToRepo: repoFlag !== undefined });
       return;
     }
     case "clean": {

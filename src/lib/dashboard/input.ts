@@ -1,0 +1,134 @@
+import { tabForKey, type PreviewTab } from "./view.ts";
+
+/** Commands the dashboard dispatches through the existing CLI. */
+export type DashboardCommand = "attach" | "merge" | "start" | "stop" | "retry" | "clean";
+
+export interface DashboardKey {
+  sequence?: string | undefined;
+  name?: string | undefined;
+  ctrl?: boolean | undefined;
+  shift?: boolean | undefined;
+  meta?: boolean | undefined;
+}
+
+export type DashboardAction =
+  | { type: "quit" }
+  | { type: "refresh" }
+  | { type: "select"; delta: number }
+  | { type: "scroll"; delta: number }
+  | { type: "tab"; tab: PreviewTab }
+  | { type: "command"; command: DashboardCommand }
+  | { type: "none" };
+
+/** J/K and PageUp/PageDown move a screenful at a time. */
+export const PAGE_SCROLL_LINES = 10;
+/** Mouse wheel events are finer-grained than a page. */
+export const WHEEL_SCROLL_LINES = 3;
+
+const COMMANDS: Record<string, DashboardCommand> = {
+  a: "attach",
+  m: "merge",
+  r: "retry",
+  c: "clean",
+};
+
+export interface DashboardKeyContext {
+  /** Selected task is running/starting, so `s` means stop. */
+  taskActive?: boolean;
+}
+
+/**
+ * Map a readline keypress to a pure dashboard action. The TTY layer only
+ * applies the action; all key semantics live here so they are unit-testable.
+ * `s` is context-sensitive: it starts an inactive task and stops an active one.
+ */
+export function keyToAction(
+  key: DashboardKey,
+  currentTab: PreviewTab,
+  context: DashboardKeyContext = {},
+): DashboardAction {
+  const sequence = key.sequence ?? "";
+  const name = key.name ?? "";
+
+  if (sequence === "\u0003" || (key.ctrl === true && name === "c")) return { type: "quit" };
+  if (sequence === "q" || (name === "q" && !key.ctrl && !key.meta)) return { type: "quit" };
+  if (sequence === "R" || (name === "r" && key.shift === true && !key.ctrl && !key.meta)) {
+    return { type: "refresh" };
+  }
+
+  if (sequence === "j" || name === "down") return { type: "select", delta: 1 };
+  if (sequence === "k" || name === "up") return { type: "select", delta: -1 };
+  if (sequence === "J" || name === "pagedown") return { type: "scroll", delta: PAGE_SCROLL_LINES };
+  if (sequence === "K" || name === "pageup") return { type: "scroll", delta: -PAGE_SCROLL_LINES };
+
+  const tabKey = sequence === "\t" || name === "tab" ? "tab" : sequence || name;
+  const tab = tabForKey(tabKey, currentTab);
+  if (tab) return { type: "tab", tab };
+
+  const char = sequence.length === 1 ? sequence : name.length === 1 ? name : "";
+  if (!key.ctrl && !key.meta && char === "s") {
+    return { type: "command", command: context.taskActive === true ? "stop" : "start" };
+  }
+  if (!key.ctrl && !key.meta && char !== "" && COMMANDS[char] !== undefined) {
+    return { type: "command", command: COMMANDS[char]! };
+  }
+  return { type: "none" };
+}
+
+export interface SgrMouseEvent {
+  type: "wheel-up" | "wheel-down";
+  x: number;
+  y: number;
+}
+
+export interface SgrMouseParseResult {
+  events: SgrMouseEvent[];
+  /** Incomplete trailing mouse sequence to prepend to the next chunk. */
+  rest: string;
+}
+
+const MOUSE_START = "\x1b[<";
+const COMPLETE_SGR = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])/;
+
+function incompleteMousePrefix(input: string): string {
+  const start = input.lastIndexOf("\x1b");
+  if (start < 0) return "";
+  const tail = input.slice(start);
+  return /^\x1b(?:\[(?:<(?:\d*(?:;\d*(?:;\d*)?)?)?)?)?$/.test(tail) ? tail : "";
+}
+
+/**
+ * Parse SGR mouse reports (`\x1b[<b;x;yM`). Only wheel up/down are exposed;
+ * clicks and drags are ignored. Incomplete sequences are returned as `rest`
+ * so a sequence split across stdin chunks is never dropped.
+ */
+export function parseSgrMouseEvents(input: string): SgrMouseParseResult {
+  const events: SgrMouseEvent[] = [];
+  let index = 0;
+
+  while (index < input.length) {
+    const start = input.indexOf(MOUSE_START, index);
+    if (start < 0) return { events, rest: incompleteMousePrefix(input) };
+
+    const match = COMPLETE_SGR.exec(input.slice(start));
+    if (!match) {
+      const tail = input.slice(start);
+      if (/^\x1b\[<\d*(?:;\d*(?:;\d*)?)?$/.test(tail)) return { events, rest: tail };
+      index = start + MOUSE_START.length;
+      continue;
+    }
+
+    const button = Number.parseInt(match[1]!, 10);
+    const x = Number.parseInt(match[2]!, 10);
+    const y = Number.parseInt(match[3]!, 10);
+    const press = match[4] === "M";
+    if (press && (button & 64) !== 0) {
+      const wheel = button & 3;
+      if (wheel === 0) events.push({ type: "wheel-up", x, y });
+      else if (wheel === 1) events.push({ type: "wheel-down", x, y });
+    }
+    index = start + match[0].length;
+  }
+
+  return { events, rest: "" };
+}
