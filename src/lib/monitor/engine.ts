@@ -30,7 +30,7 @@ import {
   type MonitorThresholds,
   type StreamEvent,
 } from "./types.ts";
-import { assessDeviation, type RepoCommands } from "./conventions.ts";
+import { assessDeviation, detectGitStash, type RepoCommands } from "./conventions.ts";
 import { assessLanguage, DEFAULT_LANGUAGE_CONFIG, type LanguageAssessment, type LanguageConfig } from "./lang.ts";
 
 /** A bash command execution the engine has seen (bounded history). */
@@ -299,37 +299,54 @@ export class ExecutionMonitor {
   }
 
   private checkConvention(command: string, toolCallId: string): MonitorDecision[] {
+    const decisions: MonitorDecision[] = [];
+
+    // Worktree safety: Git has ONE stash stack per repository, shared by
+    // every worktree. A parallel worker's stash can capture or overwrite
+    // another worker's changes, so any `git stash` form is a violation.
+    if (detectGitStash(command)) {
+      this.conventionDeviations++;
+      decisions.push({
+        action: "warn",
+        kind: "convention-deviation",
+        message:
+          "Do not use `git stash` in any form — Git shares one stash stack across all worktrees, so another " +
+          "worker's stash can collide with yours. If you need to save or set work aside, make a temporary commit " +
+          "on your task branch instead.",
+        detail: command.slice(0, 200),
+      });
+    }
+
     const repo = this.repoCommands?.() ?? null;
-    if (!repo) return [];
+    if (!repo) return decisions;
     const assessment = assessDeviation(command, repo);
-    if (!assessment.deviation) return [];
+    if (!assessment.deviation) return decisions;
     this.conventionDeviations++;
     const established = assessment.established[0]!;
     const count = (this.deviationsByEstablished.get(established) ?? 0) + 1;
     this.deviationsByEstablished.set(established, count);
     if (count >= this.thresholds.conventionDeviationBlock) {
-      return [
-        {
-          action: "block-tool",
-          kind: "convention-deviation",
-          toolCallId,
-          reason: `${assessment.reason}. You have bypassed it ${count} times now. If the repository's command is ` +
-            `genuinely broken, run it once as-is, capture the error, and report it in your final answer ` +
-            `instead of reconstructing the toolchain yourself.`,
-        },
-      ];
+      decisions.push({
+        action: "block-tool",
+        kind: "convention-deviation",
+        toolCallId,
+        reason: `${assessment.reason}. You have bypassed it ${count} times now. If the repository's command is ` +
+          `genuinely broken, run it once as-is, capture the error, and report it in your final answer ` +
+          `instead of reconstructing the toolchain yourself.`,
+      });
+      return decisions;
     }
     if (!this.notedDeviations.has(established)) {
       this.notedDeviations.add(established);
-      return [
-        {
-          action: "warn",
-          kind: "convention-deviation",
-          message: `${assessment.reason} (allowed this time; repeated bypasses will be blocked)`,
-        },
-      ];
+      decisions.push({
+        action: "warn",
+        kind: "convention-deviation",
+        message: `${assessment.reason} (allowed this time; repeated bypasses will be blocked)`,
+      });
+      return decisions;
     }
-    return [{ action: "log", kind: "convention-deviation", detail: command.slice(0, 200) }];
+    decisions.push({ action: "log", kind: "convention-deviation", detail: command.slice(0, 200) });
+    return decisions;
   }
 
   private onToolEnd(ev: Extract<StreamEvent, { type: "tool_end" }>): MonitorDecision[] {

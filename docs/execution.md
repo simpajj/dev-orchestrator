@@ -93,6 +93,12 @@ What is monitored (all thresholds configurable in
   (`npx jest` when `npm test` exists) are noted once, then blocked when
   repeated. Direct invocations are legal when the repo defines no
   wrapping script.
+- **Worktree safety** — shell commands that invoke `git stash` in any form
+  (`git stash`, `git stash push`, `git stash pop`, `git stash apply`) are
+  flagged as convention violations and counted in the run summary. Git
+  keeps one stash stack per repository, shared by every worktree, so a
+  stash can capture or overwrite another worker's changes. The agent is
+  told to make a temporary commit on its task branch instead.
 
 What the harness enforces OUTSIDE the agent (never model-dependent):
 

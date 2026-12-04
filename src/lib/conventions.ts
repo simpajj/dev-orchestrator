@@ -26,8 +26,8 @@ import type { Config } from "./config.ts";
  * the built-in section entirely) > built-in defaults > repository AGENTS.md (wins
  * where it specifies a DIFFERENT format — a repo's history is still the
  * repo's). This applies to the commit, PR and verification sections
- * only; the risk guidelines and GitHub access sections are always
- * appended.
+ * only; the risk guidelines, worktree safety and GitHub access sections
+ * are always appended.
  */
 
 export const DEFAULT_COMMIT_CONVENTIONS = `Commit message rules — apply to every commit you make:
@@ -43,6 +43,11 @@ export const DEFAULT_COMMIT_CONVENTIONS = `Commit message rules — apply to eve
   behavior before/after, the alternative rejected, the bug it fixes.
 - Reference the task id in a footer line: "Refs: <task id>".
 - Never add tool footers ("Generated with ...") unless explicitly asked.
+- Never use \`git stash\` in any form (\`git stash\`, \`git stash push\`,
+  \`git stash pop\`, \`git stash apply\`). Git shares one stash stack across
+  all worktrees, so a stash can collide with another worker's. If you need
+  to save or set work aside, make a temporary commit on your task branch
+  instead.
 - If the repository's AGENTS.md defines a commit format, it wins.`;
 
 export const DEFAULT_PR_CONVENTIONS = `Pull-request description rules. Reviewability is the goal.
@@ -158,6 +163,20 @@ export const DEFAULT_REPORT_CONVENTIONS = `Investigation report rules — the re
 - **End with scope and gaps:** Finish with a brief \`## Scope and gaps\` section. List paths you did not examine, dynamic calls or generated code you could not trace, and assumptions the reader should verify.
 - **Task format wins:** If the task prompt or profile specifies a different output format (JSON, ticket drafts, an existing template), follow that format instead of these defaults.`;
 
+/**
+ * Worktree safety — always-on because parallel workers share one Git
+ * repository. A config override may restyle commit/PR prose, but it cannot
+ * make the shared stash stack safe: `git stash` in one worktree can capture
+ * or overwrite another worker's changes.
+ */
+export const DEFAULT_WORKTREE_CONVENTIONS = `## Worktree safety
+
+- Never run \`git stash\` in any form (\`git stash\`, \`git stash push\`,
+  \`git stash pop\`, \`git stash apply\`). Git keeps a single stash stack
+  per repository, shared by every worktree, so a stash can capture or
+  overwrite another worker's changes. If you need to save or set work
+  aside, make a temporary commit on your task branch instead.`;
+
 export const DEFAULT_GH_ACCESS = `GitHub access — how authentication works in your sandbox:
 
 - gh is authenticated server-side: the GH_TOKEN in your env is a placeholder
@@ -176,7 +195,7 @@ export function conventionsDocument(prompts?: Config["prompts"]): string {
   const pr = prompts?.pullRequest?.trim() || DEFAULT_PR_CONVENTIONS;
   const verification =
     prompts?.verification?.trim() || DEFAULT_VERIFICATION_CONVENTIONS;
-  return `# Commit and pull-request conventions\n\n## Commit messages\n\n${commit}\n\n## Pull-request descriptions\n\n${pr}\n\n# Verification conventions\n\n${verification}\n\n${DEFAULT_RISK_GUIDELINES}\n\n## GitHub access\n\n${DEFAULT_GH_ACCESS}\n`;
+  return `# Commit and pull-request conventions\n\n## Commit messages\n\n${commit}\n\n## Pull-request descriptions\n\n${pr}\n\n# Verification conventions\n\n${verification}\n\n${DEFAULT_WORKTREE_CONVENTIONS}\n\n${DEFAULT_RISK_GUIDELINES}\n\n## GitHub access\n\n${DEFAULT_GH_ACCESS}\n`;
 }
 
 /**

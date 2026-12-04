@@ -235,6 +235,31 @@ test("agent-written recovery-needed markers trigger recovery", async () => {
   assert.match(fx.relaunches[0]!.args[7]!, /language drift|drift persisted|unexpected language/i);
 });
 
+// --- worktree safety -------------------------------------------------------------
+
+test("git stash is counted once as a convention deviation in the execution summary", async () => {
+  const fx = new Fixture();
+  const stashEvent = JSON.stringify({
+    type: "tool_execution_start",
+    toolCallId: "c1",
+    toolName: "bash",
+    args: { command: "git add . && git stash" },
+  });
+  // The extension also logs the same violation; the supervisor must not
+  // count it twice when it already saw the raw tool call.
+  const stashLog = JSON.stringify({
+    ts: "t",
+    type: "convention-deviation",
+    message: "Do not use `git stash` in any form",
+  });
+  fx.script = [
+    { lines: [stashEvent, COMPLETION_EVENTS].join("\n"), monitorLines: stashLog, result: "exited", exitCode: 0 },
+  ];
+  const result = await superviseImplRun(fx.task.id, fx.deps());
+  assert.equal(result.status, "completed");
+  assert.equal(result.summary?.conventionDeviations, 1);
+});
+
 // --- command backstop -------------------------------------------------------------
 
 test("stalled command backstop: kills the command subtree, not the agent", async () => {

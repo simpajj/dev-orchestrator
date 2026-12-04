@@ -257,6 +257,234 @@ export function primaryCommand(command: string): string | null {
   return rest.length > 0 ? rest : null;
 }
 
+/** Git global options that consume the following token as their value. */
+const GIT_GLOBAL_OPTIONS_WITH_VALUE = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--exec-path",
+  "--config-env",
+  "--super-prefix",
+  "--attr-source",
+]);
+
+/** Wrappers whose own options may precede the real command word. */
+const COMMAND_WRAPPERS = new Set([
+  "sudo",
+  "command",
+  "builtin",
+  "exec",
+  "nohup",
+  "time",
+  "env",
+  "nice",
+  "ionice",
+  "stdbuf",
+]);
+
+/** Per-wrapper options that consume the following token as their value. */
+const WRAPPER_VALUE_OPTIONS: Record<string, ReadonlySet<string>> = {
+  sudo: new Set([
+    "-u",
+    "-g",
+    "-p",
+    "-C",
+    "-U",
+    "-r",
+    "-t",
+    "--user",
+    "--group",
+    "--prompt",
+    "--close-from",
+    "--host",
+    "--role",
+    "--type",
+    "--other-user",
+    "--chdir",
+  ]),
+  env: new Set(["-u", "-C", "-S", "--unset", "--chdir", "--split-string"]),
+  nice: new Set(["-n", "--adjustment"]),
+  ionice: new Set(["-c", "-n", "-p", "--class", "--classdata", "--pid"]),
+  stdbuf: new Set(["-i", "-o", "-e", "--input", "--output", "--error"]),
+  exec: new Set(["-a"]),
+};
+
+const NO_WRAPPER_VALUE_OPTIONS: ReadonlySet<string> = new Set();
+
+const SHELL_COMMANDS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
+
+function basename(word: string): string {
+  return word.split("/").pop() ?? word;
+}
+
+/**
+ * Split a shell command into tokenized command segments. Quotes are
+ * respected (so a commit message mentioning "git stash" stays one token),
+ * and sequencing/pipes/subshells/command substitutions start a new
+ * segment. This is deliberately a small shell lexer, not a full parser.
+ */
+function shellSegments(command: string): string[][] {
+  const segments: string[][] = [];
+  let tokens: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+  let escaped = false;
+
+  const pushToken = (): void => {
+    if (current.length > 0) {
+      tokens.push(current);
+      current = "";
+    }
+  };
+  const pushSegment = (): void => {
+    pushToken();
+    if (tokens.length > 0) segments.push(tokens);
+    tokens = [];
+  };
+
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    if (escaped) {
+      if (ch !== "\n") current += ch; // line continuation
+      escaped = false;
+      continue;
+    }
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      else current += ch;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') quote = null;
+      else if (ch === "\\") escaped = true;
+      else current += ch;
+      continue;
+    }
+    if (ch === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (ch === "\n" || ch === "\r") {
+      pushSegment();
+      continue;
+    }
+    if (ch === ";" || ch === "|" || ch === "&") {
+      pushSegment();
+      if ((ch === "&" || ch === "|") && command[i + 1] === ch) i++;
+      continue;
+    }
+    if (ch === "(" || ch === ")" || ch === "`") {
+      pushSegment();
+      continue;
+    }
+    if (ch === "$" && command[i + 1] === "(") {
+      pushSegment();
+      i++;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      pushToken();
+      continue;
+    }
+    current += ch;
+  }
+  pushSegment();
+  return segments;
+}
+
+/** Index of the command word after env assignments and wrappers. */
+function commandWordIndex(tokens: string[]): number | null {
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i]!;
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+      i++;
+      continue;
+    }
+    const wrapper = basename(token);
+    if (COMMAND_WRAPPERS.has(wrapper)) {
+      i++;
+      const valueOptions = WRAPPER_VALUE_OPTIONS[wrapper] ?? NO_WRAPPER_VALUE_OPTIONS;
+      while (i < tokens.length && tokens[i]!.startsWith("-")) {
+        const option = tokens[i]!;
+        i++;
+        if (valueOptions.has(option) && i < tokens.length) i++;
+      }
+      while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i]!)) i++;
+      continue;
+    }
+    return i;
+  }
+  return null;
+}
+
+/** Git subcommand after global options; null when there is none. */
+function gitSubcommand(tokens: string[], commandIndex: number): string | null {
+  let i = commandIndex + 1;
+  while (i < tokens.length) {
+    const token = tokens[i]!;
+    if (token === "--") {
+      i++;
+      break;
+    }
+    if (!token.startsWith("-")) return token;
+    if (GIT_GLOBAL_OPTIONS_WITH_VALUE.has(token)) {
+      i += 2;
+      continue;
+    }
+    if (/^-[Cc].+/.test(token)) {
+      i++;
+      continue;
+    }
+    i++;
+  }
+  return i < tokens.length ? tokens[i]! : null;
+}
+
+/**
+ * Does this shell command invoke `git stash`? Detects every stash form,
+ * including chained commands (`git add . && git stash`), wrappers
+ * (`sudo git stash`) and nested `sh -c 'git stash'`. Quoted prose is not
+ * treated as a command, so `git status` and commit messages that merely
+ * mention "stash" are ignored.
+ *
+ * Why it matters: Git has ONE stash stack per repository, shared by every
+ * worktree. Parallel workers stashing into it can capture or overwrite each
+ * other's changes.
+ */
+export function detectGitStash(command: string): boolean {
+  for (const tokens of shellSegments(command)) {
+    const index = commandWordIndex(tokens);
+    if (index === null) continue;
+    const name = basename(tokens[index]!);
+    if (name === "git") {
+      if (gitSubcommand(tokens, index) === "stash") return true;
+      continue;
+    }
+    if (SHELL_COMMANDS.has(name)) {
+      const args = tokens.slice(index + 1);
+      const cIndex = args.findIndex((arg) => /^-[A-Za-z]*c[A-Za-z]*$/.test(arg) || /^-c.+/.test(arg));
+      if (cIndex >= 0) {
+        const flag = args[cIndex]!;
+        const inline = /^-c(.+)$/.exec(flag)?.[1];
+        const script = inline ?? args[cIndex + 1];
+        if (script && detectGitStash(script)) return true;
+      }
+      continue;
+    }
+    if (name === "eval") {
+      if (detectGitStash(tokens.slice(index + 1).join(" "))) return true;
+    }
+  }
+  return false;
+}
+
 export interface DeviationAssessment {
   deviation: boolean;
   /** Established command(s) the repo defines for this runner. */

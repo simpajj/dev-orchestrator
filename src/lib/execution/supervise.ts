@@ -202,6 +202,7 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
     };
     // Agent-side evidence (command timeouts, anomalies, deviations).
     let monitorLogOffset = 0;
+    let monitorLogConventionDeviations = 0;
 
     const startMs = deps.now();
     const durationLimitMs = exec.limits.maxDurationMinutes !== null ? exec.limits.maxDurationMinutes * 60_000 : null;
@@ -242,7 +243,10 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
         summary.toolErrors = snap.toolErrors;
         summary.commandsExecuted = snap.commands.length;
         summary.languageAnomalies = snap.languageAnomalies;
-        summary.conventionDeviations = snap.conventionDeviations;
+        // The supervisor sees git-stash violations directly in the raw
+        // stream; the extension also logs them. Take the larger count so
+        // one violation is not counted twice.
+        summary.conventionDeviations = Math.max(snap.conventionDeviations, monitorLogConventionDeviations);
         summary.usage = { totalTokens: snap.totalTokens, estimatedCostUsd: snap.estimatedCostUsd };
         if (snap.model) summary.model = snap.model;
         if (snap.provider) summary.provider = snap.provider;
@@ -254,11 +258,12 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
       monitorLogOffset = logEntries.nextOffset;
       for (const entry of logEntries.entries) {
         if (entry.type === "command-timeout") summary.commandTimeouts++;
-        if (entry.type === "convention-deviation") summary.conventionDeviations++;
+        if (entry.type === "convention-deviation") monitorLogConventionDeviations++;
         if (entry.type === "recovery-needed" && !pendingRecovery) {
           pendingRecovery = { kind: String(entry.kind ?? "unknown"), reason: String(entry.reason ?? "agent flagged recovery") };
         }
       }
+      summary.conventionDeviations = Math.max(summary.conventionDeviations, monitorLogConventionDeviations);
 
       // 3. Command backstop: tool_start with no tool_end past deadline.
       if (exec.process.commandTimeoutSeconds !== null && watched.length > 0) {

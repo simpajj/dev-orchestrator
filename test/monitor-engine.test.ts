@@ -285,6 +285,25 @@ test("npm test never counts as a deviation", () => {
   assert.equal(m.snapshot().conventionDeviations, 0);
 });
 
+test("git stash is warned as a convention violation and counted in the snapshot", () => {
+  const m = new ExecutionMonitor({ thresholds: TH });
+  const decisions = m.consume(bashStart("s1", "git stash"));
+  assert.deepEqual(kinds(decisions), ["convention-deviation"]);
+  assert.equal((decisions[0] as { action: string }).action, "warn");
+  assert.match((decisions[0] as { message: string }).message, /git stash/);
+  assert.match((decisions[0] as { message: string }).message, /temporary commit/);
+  assert.equal(m.snapshot().conventionDeviations, 1);
+});
+
+test("git stash detection covers chained commands and ignores harmless mentions", () => {
+  const m = new ExecutionMonitor({ thresholds: TH });
+  assert.deepEqual(kinds(m.consume(bashStart("s1", "git add . && git stash"))), ["convention-deviation"]);
+  assert.deepEqual(kinds(m.consume(bashStart("s2", "git stash pop"))), ["convention-deviation"]);
+  assert.deepEqual(kinds(m.consume(bashStart("s3", "git status"))), []);
+  assert.deepEqual(kinds(m.consume(bashStart("s4", "git commit -m 'stash cleanup'"))), []);
+  assert.equal(m.snapshot().conventionDeviations, 2);
+});
+
 // --- usage / model tracking --------------------------------------------------
 
 test("usage, provider and model are tracked from assistant messages", () => {

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   analyzeCommand,
   assessDeviation,
+  detectGitStash,
   discoverRepoCommands,
   emptyRepoCommands,
   scriptInvocation,
@@ -112,6 +113,39 @@ test("non-runner binaries produce no direct runner", () => {
   assert.equal(analyzeCommand("git status").directRunner, null);
   assert.equal(analyzeCommand("node scripts/migrate.js").directRunner, null);
   assert.equal(analyzeCommand("ls -la").directRunner, null);
+});
+
+// --- worktree safety ---------------------------------------------------------
+
+test("git stash detection: every stash form, including chained commands", () => {
+  for (const command of [
+    "git stash",
+    "git stash push -m wip",
+    "git stash pop",
+    "git stash apply",
+    "git add . && git stash",
+    "cd /repo && git stash",
+    "FOO=bar git stash",
+    "sudo git stash",
+    "git -C /repo stash",
+    "git -c core.pager=cat stash",
+    "bash -c 'git stash'",
+  ]) {
+    assert.equal(detectGitStash(command), true, command);
+  }
+});
+
+test("git stash detection ignores status and prose that mentions stash", () => {
+  for (const command of [
+    "git status",
+    "git commit -m 'stash cleanup'",
+    'git commit -m "do not git stash"',
+    "git log --grep stash",
+    "echo 'git stash'",
+    "git diff -- stash",
+  ]) {
+    assert.equal(detectGitStash(command), false, command);
+  }
 });
 
 // --- deviation assessment ----------------------------------------------------

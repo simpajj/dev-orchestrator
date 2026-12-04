@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { conventionsDocument, DEFAULT_COMMIT_CONVENTIONS, DEFAULT_PR_CONVENTIONS, DEFAULT_RISK_GUIDELINES, DEFAULT_GH_ACCESS, DEFAULT_VERIFICATION_CONVENTIONS } from "../src/lib/conventions.ts";
+import { conventionsDocument, DEFAULT_COMMIT_CONVENTIONS, DEFAULT_PR_CONVENTIONS, DEFAULT_RISK_GUIDELINES, DEFAULT_GH_ACCESS, DEFAULT_VERIFICATION_CONVENTIONS, DEFAULT_WORKTREE_CONVENTIONS } from "../src/lib/conventions.ts";
 
 test("default GitHub access section: the truth agents need (zero-secret model)", () => {
   const t = DEFAULT_GH_ACCESS;
@@ -33,6 +33,17 @@ test("default commit conventions: the rules that keep runs consistent", () => {
   assert.match(t, /Never add tool footers/);
   // repo sovereignty: AGENTS.md wins where it defines a format
   assert.match(t, /AGENTS\.md defines a commit format, it wins/);
+});
+
+test("worktree safety: git stash is banned because the stash stack is shared", () => {
+  for (const t of [DEFAULT_COMMIT_CONVENTIONS, DEFAULT_WORKTREE_CONVENTIONS, conventionsDocument()]) {
+    assert.match(t, /git stash/);
+    assert.match(t, /temporary commit/);
+  }
+  // The always-on rule survives a commit-convention override.
+  const custom = conventionsDocument({ commit: "Use CONVENTIONAL COMMITS for this org." });
+  assert.match(custom, /## Worktree safety/);
+  assert.match(custom, /git stash/);
 });
 
 test("default PR conventions: why-first, anti-LLMism", () => {
