@@ -147,6 +147,7 @@ async function main(): Promise<void> {
         sandbox: str(flags, "sandbox"),
         model: str(flags, "model"),
         thinking: str(flags, "thinking"),
+        fromReview: bool(flags, "from-review"),
       };
       await cmdRetry(opts);
       return;

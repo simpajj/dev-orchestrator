@@ -66,6 +66,12 @@ export interface Task {
   /** Implementation → review workflow, present when opted in via --review. */
   workflow?: TaskWorkflow;
   /**
+   * Review-fix launches performed for this task (dev retry --from-review).
+   * Bounded by execution.recovery.maxReviewFixAttempts so the
+   * review → fix → re-review loop cannot spin forever. Absent = 0.
+   */
+  reviewFixAttempts?: number;
+  /**
    * Execution-reliability bookkeeping (monitoring/recovery), owned by the
    * detached supervisor. Additive-optional: older records read as absent.
    * `recoveryInProgress` is a short-lived CAS guard against double recovery.

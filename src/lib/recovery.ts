@@ -26,6 +26,12 @@ export interface RecoveryConfig {
   /** Model for escalated recoveries (null → never escalate, give up). */
   fallbackModel: string | null;
   fallbackThinking: string | null;
+  /**
+   * How many times `dev retry <slug> --from-review` may feed review findings
+   * back into the worker for one task. Bounds the review → fix → re-review
+   * loop so it cannot spin forever. Default 2.
+   */
+  maxReviewFixAttempts: number;
 }
 
 export const DEFAULT_RECOVERY_CONFIG: RecoveryConfig = {
@@ -34,6 +40,7 @@ export const DEFAULT_RECOVERY_CONFIG: RecoveryConfig = {
   maxEscalations: 1,
   fallbackModel: null,
   fallbackThinking: null,
+  maxReviewFixAttempts: 2,
 };
 
 export interface RecoveryHistory {

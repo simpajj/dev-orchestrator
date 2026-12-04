@@ -260,12 +260,34 @@ dev restart <slug> to apply them now.`,
 
 Usage:
   dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
+            [--from-review]
 
 Re-runs the task's last headless run with the SAME prompt, recomposed with
 the current conventions, context and model — intended for failed or
 interrupted runs. The previous pi conversation is resumed so the agent
 keeps its memory of partial work (--fresh starts clean). Completed runs
-belong to the task: use dev spawn for a new assignment.`,
+belong to the task: use dev spawn for a new assignment — or, after a
+review with blocking findings, --from-review.
+
+Options:
+  --from-review
+      Re-enter the worker with the LATEST review's findings instead of the
+      original prompt: every blocking finding must be addressed; minor
+      findings ride along, clearly labeled non-blocking (fix only if
+      trivial). Resumes the previous pi conversation by default; --fresh
+      starts clean. The fix run is itself reviewed again, and each
+      --from-review launch counts against a per-task cap —
+      execution.recovery.maxReviewFixAttempts in ~/.dev/config.json
+      (default 2) — so the review → fix → re-review loop cannot spin
+      forever.
+
+  --from-review refuses (with the reason) when:
+    - the task has no review run,
+    - the review is still running or launching,
+    - the review wrote no findings file,
+    - there are no blocking findings (nothing to fix — dev merge if it
+      looks good), or
+    - the review-fix attempt cap is reached.`,
 
   attach: `dev attach — focus the task's session in this terminal or the Rex app
 

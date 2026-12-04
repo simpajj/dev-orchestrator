@@ -118,11 +118,27 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
     summary.
 
 dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
+          [--from-review]
     Re-run the last headless worker with its ORIGINAL prompt, recomposed
     with current conventions/context/model. Resumes the previous pi
     conversation when the last run did not complete; --fresh starts clean.
     Refuses completed runs, merged tasks, active workers, and tasks whose
     review is running.
+
+    --from-review
+        Re-enter the worker with the LATEST review's findings instead of
+        the original prompt (the way back in after a completed run was
+        reviewed with blocking findings): blocking findings must be
+        addressed; minor findings ride along, clearly labeled
+        non-blocking. Resumes the previous pi conversation by default;
+        --fresh starts clean. The fix run is itself reviewed again, and
+        each --from-review launch counts against a per-task cap —
+        execution.recovery.maxReviewFixAttempts (default 2) — so the
+        review → fix → re-review loop cannot spin forever. Refuses when
+        no review exists, the review is still running, the review wrote
+        no findings file, there are no blocking findings, or the cap is
+        reached. Findings live in ~/.dev/reviews/<task-id>/<started-at>/
+        findings.md.
 ```
 
 ### Sessions
@@ -311,7 +327,7 @@ Configuration lives in `~/.dev/`:
   },
   "execution": {
     "monitoring": { "enabled": true, "thresholds": { "identicalToolCallWarn": 3 } },
-    "recovery": { "enabled": true, "maxAttempts": 1, "fallbackModel": null },
+    "recovery": { "enabled": true, "maxAttempts": 1, "fallbackModel": null, "maxReviewFixAttempts": 2 },
     "language": { "enabled": true, "expectedLanguage": "en" },
     "process": { "commandTimeoutSeconds": 600, "terminationGraceSeconds": 5, "cleanupTimeoutSeconds": 10 },
     "limits": { "maxDurationMinutes": null, "maxEstimatedCostUsd": null }

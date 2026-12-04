@@ -1,7 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { repoRootFrom } from "../lib/git.ts";
-import { latestWorkerRun, resolveTask, resolutionError, type Task } from "../lib/state.ts";
+import { loadConfig, resolveExecution } from "../lib/config.ts";
+import { latestWorkerRun, mutateTaskIf, resolveTask, resolutionError, type Task } from "../lib/state.ts";
 import { readWorkerOutcome } from "../lib/workers/store.ts";
 import type { WorkerStatus } from "../lib/workers/classify.ts";
+import { planReviewFix } from "../lib/review/findings.ts";
+import { owningRootOf } from "../lib/review/workflow.ts";
 import { cmdSpawn, type SpawnOptions } from "./spawn.ts";
 import { fail, info } from "../lib/ui.ts";
 
@@ -12,6 +17,8 @@ export interface RetryOptions {
   sandbox?: string;
   model?: string;
   thinking?: string;
+  /** Feed the latest review's blocking findings back into the worker. */
+  fromReview?: boolean;
 }
 
 export type RetryPlan =
@@ -24,7 +31,8 @@ export type RetryPlan =
  *
  * Retry is for RECOVERY: the last implementation run failed, was
  * interrupted, or its evidence is unknown. A completed run means the prompt
- * was fulfilled — new work goes through dev spawn instead.
+ * was fulfilled — new work goes through dev spawn instead (or, after a
+ * review with blocking findings, through --from-review).
  */
 export function planRetry(task: Task, lastOutcome: WorkerStatus | null): RetryPlan {
   if (task.status === "merged") {
@@ -62,11 +70,21 @@ export function planRetry(task: Task, lastOutcome: WorkerStatus | null): RetryPl
  * (recomposed fresh — current conventions, context dirs, model defaults),
  * resuming the previous pi conversation so the agent keeps its memory of
  * partial work. Same launch machinery as dev spawn; --fresh starts clean.
+ *
+ * --from-review replaces the original prompt with the latest review's
+ * blocking findings: the worker must address them and commit; the run is
+ * itself reviewed again (the review → fix → re-review loop is bounded by
+ * execution.recovery.maxReviewFixAttempts, tracked on the task record).
  */
 export async function cmdRetry(opts: RetryOptions): Promise<void> {
   const resolution = resolveTask(opts.slug, await repoRootFrom(process.cwd()));
   if (resolution.kind !== "found") fail(resolutionError(opts.slug, resolution)!);
   const { task } = resolution;
+
+  if (opts.fromReview) {
+    await retryFromReview(task, opts);
+    return;
+  }
 
   const run = latestWorkerRun(task, "implementation");
   const lastOutcome = run ? readWorkerOutcome(run.dir)?.status ?? run.outcome ?? null : null;
@@ -87,4 +105,53 @@ export async function cmdRetry(opts: RetryOptions): Promise<void> {
     fresh: opts.fresh,
   };
   await cmdSpawn(spawnOpts);
+}
+
+/**
+ * --from-review path: read the latest review's findings, gate (no review /
+ * still running / no blocking findings / attempt cap), compose the
+ * follow-up prompt, launch through the normal spawn machinery (resume by
+ * default), then count the attempt on the task record.
+ */
+async function retryFromReview(task: Task, opts: RetryOptions): Promise<void> {
+  const maxAttempts = resolveExecution(loadConfig().execution).recovery.maxReviewFixAttempts;
+  const reviewRun = latestWorkerRun(task, "review");
+  let findingsText: string | null = null;
+  if (reviewRun) {
+    try {
+      findingsText = readFileSync(join(reviewRun.dir, "findings.md"), "utf8");
+    } catch {
+      findingsText = null; // findings file not written (or unreadable)
+    }
+  }
+  const plan = planReviewFix({ task, reviewRun: reviewRun ?? null, findingsText, maxAttempts });
+  if (!plan.ok) fail(plan.reason);
+
+  info(
+    `Retrying ${task.id} from review findings (attempt ${(task.reviewFixAttempts ?? 0) + 1} of ${maxAttempts}) — ` +
+      (opts.fresh === true ? "fresh conversation." : "resuming the previous pi conversation when possible."),
+  );
+  const spawnOpts: SpawnOptions = {
+    slug: opts.slug,
+    prompt: plan.prompt,
+    // The fix run is itself reviewed: cmdSpawn re-arms the workflow
+    // (implementation/pending) on launch, so the supervisor re-reviews the
+    // fixed state. The loop stays bounded because every cycle passes
+    // through THIS command, whose cap planReviewFix enforces.
+    review: true,
+    sandbox: opts.sandbox,
+    model: opts.model,
+    thinking: opts.thinking,
+    fresh: opts.fresh,
+  };
+  await cmdSpawn(spawnOpts);
+  // Count the attempt only after the launch succeeded (cmdSpawn fails hard
+  // and exits otherwise). CAS under the state lock against a FRESH read so
+  // the launch's own task writes are never clobbered.
+  const mutated = mutateTaskIf(owningRootOf(task), task.id, () => true, (fresh) => {
+    fresh.reviewFixAttempts = (fresh.reviewFixAttempts ?? 0) + 1;
+  });
+  if (!mutated) {
+    info("Warning: could not record the review-fix attempt (state changed concurrently) — the cap may undercount.");
+  }
 }

@@ -123,6 +123,7 @@ _dev() {
         retry)
           _arguments \
             '--fresh[start a fresh pi conversation]' \
+            '--from-review[re-enter the worker with the latest review blocking findings]' \
             '--model[model id]:model:' \
             '--thinking[thinking level]:(off minimal low medium high xhigh max)' \
             '--sandbox[sandboxing]:mode:(off)' \
