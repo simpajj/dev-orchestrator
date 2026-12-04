@@ -207,6 +207,37 @@ Use `--review` with `dev spawn` or `dev start` to run implementation followed by
 
 Set `requireReview: true` in `~/.dev/policy.json` to prevent merges without a completed review workflow.
 
+## Pull request feedback
+
+Once a worker has opened a PR, reviewers and CI can find problems that need
+another pass. `dev sync-pr` turns that remote feedback into the next worker
+assignment instead of copy-pasting comments by hand:
+
+```sh
+dev sync-pr fix-login                  # unresolved comments + failed CI
+dev sync-pr fix-login --comments-only  # review feedback only
+dev sync-pr fix-login --ci-only        # failed GitHub Actions only
+dev sync-pr fix-login --dry-run        # show the exact prompt, launch nothing
+```
+
+The command finds the open PR whose head is the task's branch (`dev/<slug>`)
+through the orchestrator's brokered `gh` credential — the same
+`ghToken`/`DEV_GH_TOKEN` used by the sandbox grant, never exposed to the
+worker. It collects every unresolved review thread (file path, line, author,
+comment body) and every failed GitHub Actions check with a failure log,
+truncated per check so the prompt stays within a sensible token budget.
+
+The previous Pi conversation is resumed by default, so the agent keeps the
+context of the work that produced the PR; `--fresh` starts a clean
+conversation. The composed follow-up asks the agent to address every finding,
+run the relevant tests, commit, and push to the existing PR branch. It does
+not open another PR or merge.
+
+`dev sync-pr` refuses rather than launching an empty run when there is no open
+PR, when `gh` is not configured, when the task's worker is active, when both
+filters are supplied, or when the selected feedback is empty. `--dry-run`
+fetches and formats the feedback but creates no session or worker run.
+
 ## Context directories
 
 Give agents read-only reference to code outside the task's worktrees — a

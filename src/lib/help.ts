@@ -68,6 +68,7 @@ const SECTIONS: HelpSection[] = [
     title: "Review & merge",
     commands: [
       { name: "review", args: "<slug>", summary: "show review status and findings" },
+      { name: "sync-pr", args: "<slug>", summary: "pull PR comments and failed CI into a worker" },
       { name: "merge", args: "<slug>", summary: "merge the task locally; nothing is ever pushed" },
       { name: "audit", summary: "verify the integrity of the merge audit log" },
     ],
@@ -437,6 +438,40 @@ Shows the implementation → review workflow's status and any findings
 
   --retry     relaunch a failed review
   --force     launch a review now, bypassing implementation state`,
+
+  "sync-pr": `dev sync-pr — pull PR review comments and failed CI into a worker
+
+Usage:
+  dev sync-pr <slug> [--ci-only | --comments-only] [--fresh] [--dry-run]
+
+Finds the open pull request whose head is the task's branch (dev/<slug>)
+using the orchestrator's brokered gh credential, then re-enters the task's
+worker with a structured follow-up containing:
+
+  - every UNRESOLVED review thread: file path, line, author and comment
+    body;
+  - every failed GitHub Actions check run and its failure log, truncated
+    per check to keep the prompt within a sensible token budget.
+
+The previous pi conversation is resumed by default, so the agent keeps the
+context of the work that produced the PR. --fresh starts a new conversation.
+
+Options:
+  --ci-only        pull failed checks only
+  --comments-only  pull unresolved review comments only
+  --fresh          start a new pi conversation
+  --dry-run        print the composed prompt and exit; launch nothing
+
+Refuses when there is no open PR (push/open one first), when gh is not
+configured (sandbox.toolGrants.ghToken / DEV_GH_TOKEN), when the task's
+worker is active, or when the selected feedback is empty. The follow-up
+asks the worker to fix the findings, run tests, commit, and push to the
+existing PR branch — it does not open another PR or merge.
+
+Examples:
+  dev sync-pr my-feature
+  dev sync-pr my-feature --comments-only --fresh
+  dev sync-pr my-feature --dry-run`,
 
   merge: `dev merge — merge the task locally; nothing is ever pushed
 

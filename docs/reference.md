@@ -272,6 +272,33 @@ dev review <slug> [--retry] [--force]
     run. --retry relaunches a failed review; --force launches a review now,
     bypassing implementation state.
 
+dev sync-pr <slug> [--ci-only | --comments-only] [--fresh] [--dry-run]
+    Find the open pull request whose head is the task's branch (dev/<slug>)
+    and pull its outstanding feedback into a worker. The lookup uses the
+    orchestrator's brokered gh credential (sandbox.toolGrants.ghToken or
+    DEV_GH_TOKEN); workers never receive it.
+
+    The follow-up prompt contains every unresolved review thread (file path,
+    line, author, comment body) and every failed GitHub Actions check with
+    its failure log, truncated per check to keep the prompt within a sensible
+    token budget. The previous pi conversation is resumed by default.
+
+    --ci-only
+        Pull failed GitHub Actions checks only.
+    --comments-only
+        Pull unresolved review comments only.
+    --fresh
+        Start a new pi conversation instead of resuming the previous one.
+    --dry-run
+        Fetch the feedback, print the fully composed prompt, and exit without
+        launching a worker or creating a session.
+
+    Refuses when there is no open PR for the branch, when gh is not
+    configured, when the task's worker is active, when both filters are
+    supplied, or when the selected feedback is empty. The worker is asked to
+    fix the findings, run the relevant tests, commit, and push to the
+    existing PR branch — not to open another PR or merge.
+
 dev merge <slug> [--into <ref>] [--yes]
     Merge locally. Confirmation is required unless --yes is used. Uses git
     merge when the target is checked out in the main worktree; otherwise

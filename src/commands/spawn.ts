@@ -62,6 +62,18 @@ export interface SpawnOptions {
   backend?: string;
   /** Start a FRESH pi conversation even when the previous run warrants resume. */
   fresh?: boolean;
+  /**
+   * Force resume of the previous pi conversation even when its run was
+   * classified completed (dev sync-pr follows up on a finished run).
+   * --fresh still wins.
+   */
+  resume?: boolean;
+  /**
+   * Internal closing-instruction override (dev sync-pr supplies its own
+   * commit-and-push instruction). Profiles and the built-in default apply
+   * when omitted.
+   */
+  closing?: "commit" | "pr" | "none";
   /** Named workflow profile from config (repos, prompt, closing, review, model). */
   profile?: string;
   /** Linear issue id/URL: derives the slug and substitutes prompt placeholders. */
@@ -349,7 +361,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   // commit-push-draft-PR (closing: "pr") or omit it entirely (closing:
   // "none"). --raw still skips conventions AND the closing instruction.
   // Plan-only runs carry the planning instruction instead (never suppressed).
-  const closing = profile?.closing ?? "commit";
+  const closing = opts.closing ?? profile?.closing ?? "commit";
   const fullPrompt = composeWorkerPrompt({ prompt, taskRepos, raw: opts.raw === true, config, closing, contextDirs, planOnly: planMode });
 
   // Worker run artifacts live OUTSIDE the worktree (survive dev clean) under
@@ -449,10 +461,12 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   const prevOutcome = prevImplRun
     ? readWorkerOutcome(latestWorkerDir(task, "implementation"))?.status ?? prevImplRun.outcome ?? null
     : null;
-  const resumeRef =
-    opts.fresh === true || prevOutcome === null || prevOutcome === "completed"
-      ? undefined
-      : resolvePiSessionResume(latestWorkerDir(task, "implementation"), sandboxOn ? sandboxAgentDir : undefined).ref;
+  const shouldResume =
+    opts.fresh !== true &&
+    (opts.resume === true || (prevOutcome !== null && prevOutcome !== "completed"));
+  const resumeRef = shouldResume
+    ? resolvePiSessionResume(latestWorkerDir(task, "implementation"), sandboxOn ? sandboxAgentDir : undefined).ref
+    : undefined;
 
   const workerArgs = [
     "bash", runShPath,
@@ -601,7 +615,7 @@ interface SpawnDryRunInput {
 async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
   const { slug, opts, config, profile, model, thinking, prompt, issueRef, resolution, repoList, cwdRepoRoot } = input;
   const exec = resolveExecution(config.execution);
-  const closing = profile?.closing ?? "commit";
+  const closing = opts.closing ?? profile?.closing ?? "commit";
   const review = opts.review === true || (profile?.review ?? false);
   const planMode = opts.plan === true || (opts.plan === undefined && (profile?.plan ?? false));
   const sandboxOn = opts.sandbox !== "off";

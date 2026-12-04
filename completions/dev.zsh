@@ -38,6 +38,7 @@ _dev() {
     'diff:Review commits + working-tree changes'
     'merge:Local merge; nothing is ever pushed'
     'review:Show review status + findings'
+    'sync-pr:Pull PR review comments and failed CI into a worker'
     'audit:Verify the tamper-evident merge audit log'
     'doctor:Diagnose lifecycle problems across all projects'
     'watch:Live monitor (events + completion waiters)'
@@ -159,6 +160,14 @@ _dev() {
         review)
           _arguments \
             '--retry[relaunch review]' \
+            '1:task id:_dev_slugs'
+          ;;
+        sync-pr)
+          _arguments \
+            '--ci-only[pull failed GitHub Actions checks only]' \
+            '--comments-only[pull unresolved review comments only]' \
+            '--fresh[start a fresh pi conversation]' \
+            '--dry-run[print the composed prompt without launching a worker]' \
             '1:task id:_dev_slugs'
           ;;
         clean)

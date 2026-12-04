@@ -144,6 +144,7 @@ Run `dev --help` for all commands, `dev help <command>` for options, or see the 
 | `dev status [slug]` | Show task status (`--deep` checks live state).        |
 | `dev diff <slug>`   | Show commits, changes, and captured token usage.      |
 | `dev review <slug>` | Inspect automated review status and findings.         |
+| `dev sync-pr <slug>` | Pull PR comments and failed CI into a worker.        |
 | `dev merge <slug>`  | Merge a task locally.                                 |
 | `dev clean <slug>`  | Remove a task, worktree, and branch.                  |
 

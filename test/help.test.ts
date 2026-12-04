@@ -9,7 +9,7 @@ test("overview: commands are complete and internal commands stay hidden", () => 
     "start", "spawn", "restart", "retry", "attach", "detach", "stop",
     "plan", "approve",
     "status", "logs", "diff", "wait", "watch", "cost", "list",
-    "review", "merge", "audit",
+    "review", "sync-pr", "merge", "audit",
     "edit", "clean", "doctor",
   ]);
   for (const hidden of ["__slugs", "_gateway", "_workflow-supervisor"]) {

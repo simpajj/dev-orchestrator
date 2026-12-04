@@ -23,6 +23,7 @@ import { cmdWatch, type WatchOptions as WatchCmdOptions } from "./commands/watch
 import { cmdRetry, type RetryOptions } from "./commands/retry.ts";
 import { cmdCost } from "./commands/cost.ts";
 import { cmdReview, type ReviewOptions } from "./commands/review.ts";
+import { cmdSyncPr, type SyncPrOptions } from "./commands/sync-pr.ts";
 import { cmdAudit, type AuditOptions } from "./commands/audit.ts";
 import { cmdSupervisor } from "./commands/_supervisor.ts";
 import { cmdGateway } from "./commands/_gateway.ts";
@@ -297,6 +298,19 @@ async function main(): Promise<void> {
       const slug = positional[0];
       if (!slug) usageExit("review");
       await cmdReview({ slug, retry: bool(flags, "retry"), force: bool(flags, "force") } satisfies ReviewOptions);
+      return;
+    }
+    case "sync-pr": {
+      const slug = positional[0];
+      if (!slug) usageExit("sync-pr");
+      const opts: SyncPrOptions = {
+        slug,
+        ciOnly: bool(flags, "ci-only"),
+        commentsOnly: bool(flags, "comments-only"),
+        fresh: bool(flags, "fresh"),
+        dryRun: bool(flags, "dry-run"),
+      };
+      await cmdSyncPr(opts);
       return;
     }
     case "audit": {
