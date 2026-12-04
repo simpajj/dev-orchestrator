@@ -45,40 +45,23 @@ export const DEFAULT_COMMIT_CONVENTIONS = `Commit message rules — apply to eve
 - Never add tool footers ("Generated with ...") unless explicitly asked.
 - If the repository's AGENTS.md defines a commit format, it wins.`;
 
-export const DEFAULT_PR_CONVENTIONS = `Pull-request description rules — reviewability is the goal:
+export const DEFAULT_PR_CONVENTIONS = `Pull-request description rules. Reviewability is the goal.
 
-- Lead with WHY: the problem, the context, what prompted the change. The
-  diff already describes the WHAT in detail — do not restate it file by
-  file or commit by commit.
-- Structure (omit a section only if it would be empty — except ## Risk,
-  which is never omitted):
-  ## Why    — the problem and context; link the Linear issue by task id.
-  ## What   — at most a short paragraph or a few bullets; the interesting
-              decisions, not the inventory.
-  ## Testing — what CI cannot see: significant test changes (new,
-              changed, or deleted coverage, and the reasoning — never a
-              tally of which suites ran; CI already shows green/red)
-              and any manual verification outside the CI suites
-              (commands against running systems, checks that resist
-              automation). If neither applies, one plain line saying
-              so; "not tested" if that is the truth.
-  ## Risk   — the human-review verdict and its audit trail, as
-              governed by the Risk assessment guidelines section below.
-              State the verdict first — "Human review required" or
-              "No human review needed" — then justify it through the
-              five risk dimensions. Never omit this section.
-  ## Notes  — follow-ups, rollout/rollback concerns (the risk assessment
-              lives in ## Risk).
-- Tone: plain and brief. No "This PR ...", no "seamlessly"/"robustly"-
-  style adjectives, no emoji, no AI footers, no summary tables of files.
-- Line width: NEVER hard-wrap PR prose. Write each paragraph as a single
-  line and let the renderer wrap it to the window — GitHub renders every
-  newline inside a paragraph as a line break, so commit-style wrapping
-  produces ragged right edges and orphaned words mid-sentence. The
-  72-column wrap belongs to COMMIT MESSAGES only. Exception: lists,
-  tables and code fences keep one item/row per line; keep table rows
-  short enough to stay readable (roughly under 100 characters).
-- If the repository's AGENTS.md defines a PR format, it wins.`;
+- **Lead with WHY:** Explain the problem, the context, and what prompted the change. Start ## Why with a 1-2 sentence plain-English summary before naming classes, endpoints, or ticket IDs. The diff already shows WHAT changed, so never restate it file by file or commit by commit.
+- **Structure:** Omit any section that would be empty, except ## Risk. Never omit ## Risk.
+  - **## Why:** The problem and context. Link the Linear issue by task id.
+  - **## What:** A short paragraph or a few bullets covering key decisions, not a file inventory.
+  - **## Testing:** What CI cannot see. Cover significant test changes (new, changed, or deleted coverage and why) and any manual checks run outside CI. Never tally which suites ran, because CI already shows green or red. If neither applies, write one plain line saying so, or "not tested" if true.
+  - **## Risk:** The human-review verdict and its audit trail, following the Risk assessment guidelines below. State the verdict first ("Human review required" or "No human review needed"), then justify it across the five dimensions.
+  - **## Notes:** Follow-ups and rollout or rollback notes. Keep the risk assessment in ## Risk.
+- **Tone:** Write plainly and directly. Do not use "This PR ...", filler adjectives like "seamlessly" or "robustly", emoji, AI footers, or summary tables of changed files.
+- **Readability:**
+  - Put one idea per sentence. Keep sentences under 25 words.
+  - Never use semicolons in prose. Never nest parentheticals. Use at most one em-dash per paragraph.
+  - Keep bullets to 1-2 short sentences. Split longer bullets into sub-bullets or a small table.
+  - Start bullets with a bold 1-3 word lead-in (like **Read path:** or **Impact:**) so reviewers can scan the structure first.
+- **Line width:** Never hard-wrap PR prose. Write each paragraph as a single line so GitHub wraps it to the window. The 72-column wrap applies to commit messages only. Keep lists, tables, and code fences to one item or row per line, with table rows roughly under 100 characters.
+- **Repo override:** If the repository's AGENTS.md defines a PR format, it wins.`;
 
 /**
  * Risk assessment — the governance section that decides when human
@@ -89,104 +72,47 @@ export const DEFAULT_PR_CONVENTIONS = `Pull-request description rules — review
  */
 export const DEFAULT_RISK_GUIDELINES = `## Risk assessment guidelines
 
-- **Purpose** — the risk assessment describes the potential consequences
-  of a change, how those consequences can be mitigated, and what
-  recovery looks like if something goes wrong. It also determines
-  whether human review is required. These are related but separate
-  concerns: a change that doesn't require human review can still carry
-  meaningful operational risk.
+- **Purpose:** Describe what could go wrong, how to mitigate it, and how to recover. Also decide whether human review is required. These are separate concerns. A change that does not require human review can still carry real operational risk.
 
-- **Risk dimensions** — assess every change across the following
-  dimensions:
+### Risk dimensions
 
-  - **State mutation:** Does the change mutate state, directly or
-    indirectly? Consider writes to our own systems (databases, queues,
-    configuration, deployments) as well as actions on third-party
-    systems (orders, payments, webhooks, emails). Third-party mutation
-    is generally riskier: the external system may act on it immediately,
-    and we may not be able to undo it.
+Assess every change across all five dimensions:
 
-    Name what state the change touches, what a bad write would do, and
-    whether the change directly or indirectly influences state-changing
-    operations. This includes read-only paths consumed by state-changing
-    processes, where changing the data or decisions they produce can
-    have the same consequences as changing the mutation itself.
+- **State mutation:** Check whether the change mutates state directly or indirectly. Include writes to our own systems (databases, queues, config, deployments) and actions on third-party systems (orders, payments, webhooks, emails). Third-party mutations carry higher risk because external systems act immediately and may not be reversible. Name the touched state, what a bad write would do, and whether read-only paths feed into state-changing processes.
+- **Reversibility:** Distinguish between reverting code and recovering state. A revert commit or flag flip restores code, not database writes or external side effects. If rollback requires a data backfill, migration reversal, or manual third-party cleanup, it is not easily reversible. External state may not be reversible at all.
+- **Scope:** Measure the scope of affected state, users, tenants, and downstream systems. Changes to shared or system-wide state carry more risk than changes isolated to one resource. Trace how a failure could propagate through downstream consumers and integrations.
+- **Impact:** State what happens if the change behaves incorrectly. Consider data integrity, financial loss, security, availability, customer impact, and operational disruption. Distinguish between loud, immediate failures and silent data corruption.
+- **Uncertainty:** Identify what is not fully understood. Consider unknown downstream consumers, implicit domain invariants, production config, and unverified assumptions. Lack of evidence is not evidence of low risk.
 
-  - **Reversibility:** How easily can we recover if the change goes
-    wrong? Distinguish between reverting code and recovering state: a
-    revert commit or flag flip may restore the previous implementation,
-    but does not undo database writes, external actions or other side
-    effects already produced.
+### Mandatory human review
 
-    A rollback that requires data backfill, migration reversal or manual
-    third-party cleanup is not easily reversible. State already mutated
-    outside our control may not be reversible at all. Assess whether
-    affected state can actually be restored, not just whether the
-    previous implementation can be redeployed.
+Human review is required, without exceptions, when a change touches:
 
-  - **Blast radius:** Consider the scope of affected state, users,
-    tenants and downstream systems. A change affecting shared or
-    system-wide state carries greater risk than one isolated to a single
-    resource. Consider how widely a failure could propagate, including
-    through downstream consumers and integrations.
+- **Trading:** Trade orders, rebalancing, or anything that places, alters, or cancels orders or changes portfolio state.
+- **Authentication and authorization:** Login, sessions, tokens, permission checks, or any change to resource access rights.
+- **Data migrations:** Scripts that write, transform, or delete data. Schema-only changes do not automatically count as data migrations, but still require assessment for data loss, locking, availability, and compatibility.
 
-  - **Impact:** What happens if the change behaves incorrectly? Consider
-    the severity of potential consequences, including data integrity,
-    financial impact, security, availability, customer impact and
-    operational disruption. Distinguish between a failure that is
-    immediately visible and one that can silently produce incorrect
-    results.
+### Review decision
 
-  - **Uncertainty:** How well understood are the change's behaviour and
-    consequences? Consider unknown downstream consumers, implicit domain
-    invariants, production configuration and assumptions that haven't
-    been verified. Lack of evidence is not evidence of low risk.
+Assess all other changes on their own merits.
 
-- **Mandatory human review:** Regardless of the overall risk assessment,
-  human review is required, without exceptions, when the change touches:
+- **No human review needed:** Acceptable only when impact is limited, the change is read-only or trivially reversible, and its behavior and consequences are well understood.
+- **Tests are not a waiver:** Passing tests provide supporting evidence, but do not independently justify skipping human review.
+- **Default to review on uncertainty:** If you cannot confidently determine the affected state, downstream consumers, impact, or recovery path, require human review. Never treat uncertainty as low risk.
 
-  - Trading (trade orders, rebalancing — anything that places, alters or
-    cancels orders or changes portfolio state).
-  - Authentication and authorization (login, sessions, tokens,
-    permission checks — including any change to access rights on a
-    resource).
-  - Data migrations (scripts that write, transform or delete data).
+### Formatting ## Risk
 
-  Schema-only changes do not automatically count as data migrations, but
-  must still be assessed for data loss, locking, availability and
-  compatibility risks.
+The \`## Risk\` section is the audit trail for both the assessment and the verdict. Never reduce it to a one-line verdict or a generic "low risk" claim.
 
-- **Review decision:** Everything else is assessed on its own merits.
-  "No human review needed" is acceptable when the change has limited
-  impact, is read-only or trivially reversible, and its behaviour and
-  consequences are sufficiently understood. Tests provide supporting
-  evidence but do not independently justify waiving human review.
+State the verdict on the first line, then use these exact bold lead-ins:
 
-  If the agent cannot confidently determine the affected state,
-  downstream consumers, potential impact or recovery path, human review
-  is required. Uncertainty must not be interpreted as low risk.
+- **Impact:** What could go wrong, and how severe would it be?
+- **Affected state and systems:** What systems, data, and downstream processes are involved? Does it mutate state directly or indirectly?
+- **Scope:** Who or what is affected, and how widely could a failure spread?
+- **Reversibility:** How do we recover? Can we restore affected state, or only revert code?
+- **Uncertainty:** What assumptions or unknowns remain?
 
-- **PR description:** The \`## Risk\` section is the audit trail for both
-  the risk assessment and the review decision. It must not be reduced to
-  a verdict or a generic statement that the change is low risk.
-
-  It should communicate:
-
-  - **Impact:** What could go wrong, and how severe would the
-    consequences be?
-  - **Affected state and systems:** What systems, data and downstream
-    processes are involved? Does the change mutate state directly or
-    indirectly?
-  - **Blast radius:** Who or what could be affected, and how widely
-    could a failure propagate?
-  - **Reversibility:** How would we recover? Can we restore affected
-    state, or only revert the code?
-  - **Uncertainty:** What assumptions or unknowns remain?
-  - **Review verdict:** Is human review required? Why or why not?
-
-  The assessment should be proportionate to the change, but substantive
-  enough to be useful. A missing or unexplained assessment or verdict
-  defeats the process.`;
+Keep the detail proportionate to the change, but always substantive. A missing or unexplained assessment defeats the process.`;
 
 export const DEFAULT_VERIFICATION_CONVENTIONS = `Verification conventions — how to run tests and checks in our repos:
 
@@ -234,6 +160,7 @@ export const DEFAULT_GH_ACCESS = `GitHub access — how authentication works in 
 export function conventionsDocument(prompts?: Config["prompts"]): string {
   const commit = prompts?.commit?.trim() || DEFAULT_COMMIT_CONVENTIONS;
   const pr = prompts?.pullRequest?.trim() || DEFAULT_PR_CONVENTIONS;
-  const verification = prompts?.verification?.trim() || DEFAULT_VERIFICATION_CONVENTIONS;
+  const verification =
+    prompts?.verification?.trim() || DEFAULT_VERIFICATION_CONVENTIONS;
   return `# Commit and pull-request conventions\n\n## Commit messages\n\n${commit}\n\n## Pull-request descriptions\n\n${pr}\n\n# Verification conventions\n\n${verification}\n\n${DEFAULT_RISK_GUIDELINES}\n\n## GitHub access\n\n${DEFAULT_GH_ACCESS}\n`;
 }
