@@ -37,6 +37,7 @@ async function gitRootFor(repoRoot: string): Promise<string | null> {
   }
 }
 import { backendForTask, backendKindOfTask } from "../lib/backends/index.ts";
+import { appendTelemetryRecord, extractTelemetryRecord, type TelemetryRunRecord } from "../lib/telemetry.ts";
 import { findTask, findTaskAnywhere, removeTask, reposOf, type Task } from "../lib/state.ts";
 import { confirm, fail, info } from "../lib/ui.ts";
 
@@ -96,6 +97,19 @@ export async function cmdClean(opts: CleanOptions): Promise<void> {
     }
   }
 
+  // Telemetry is evidence, not a precondition: capture what the task left
+  // behind now (while branches/run artifacts still exist), then append the
+  // ledger line just before the task record is removed.
+  let telemetry: TelemetryRunRecord | undefined;
+  try {
+    telemetry = await extractTelemetryRecord(task, { repoRoot: repos[0]?.repoRoot });
+  } catch (err) {
+    info(
+      `Warning: telemetry extraction failed (${err instanceof Error ? err.message : String(err)}); ` +
+        "continuing with cleanup.",
+    );
+  }
+
   for (const r of repos) {
     const root = await gitRootFor(r.repoRoot);
     if (!root) {
@@ -144,6 +158,19 @@ export async function cmdClean(opts: CleanOptions): Promise<void> {
     }
   }
 
-removeTask(repos[0]!.repoRoot, slug);
+  if (telemetry) {
+    try {
+      appendTelemetryRecord(telemetry);
+      info(`Archived telemetry for ${slug}.`);
+    } catch (err) {
+      // Never let observability failure block cleanup.
+      info(
+        `Warning: could not archive telemetry (${err instanceof Error ? err.message : String(err)}); ` +
+          "continuing with cleanup.",
+      );
+    }
+  }
+
+  removeTask(repos[0]!.repoRoot, slug);
   info(`Task ${slug} removed.`);
 }

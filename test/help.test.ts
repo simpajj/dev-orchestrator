@@ -8,7 +8,7 @@ test("overview: commands are complete and internal commands stay hidden", () => 
     "new",
     "start", "spawn", "restart", "retry", "attach", "detach", "stop",
     "plan", "approve",
-    "status", "logs", "report", "diff", "wait", "watch", "cost", "list", "ui",
+    "status", "logs", "report", "diff", "wait", "watch", "cost", "retro", "list", "ui",
     "answer",
     "review", "sync-pr", "merge", "audit",
     "sandbox",
@@ -114,6 +114,21 @@ test("command help: lifecycle distinctions are explicit", () => {
   assert.match(commandHelp("retry")!, /Completed runs\s*\n?belong to the task/);
   // start resumes the previous conversation unless --fresh
   assert.match(commandHelp("start")!, /Resumes the previous pi conversation unless --fresh/);
+});
+
+test("retro help: deterministic summary, JSON, and the immutable security boundaries", () => {
+  const t = commandHelp("retro")!;
+  assert.match(t, /--last <n>/);
+  assert.match(t, /--repo <path>/);
+  assert.match(t, /--json/);
+  assert.match(t, /--analyze/);
+  assert.match(t, /runs\.jsonl/);
+  assert.match(t, /Seatbelt profiles/);
+  assert.match(t, /credential brokers/);
+  assert.match(t, /policy\.json/);
+  assert.match(t, /DEFAULT_RISK_GUIDELINES/);
+  assert.match(t, /immutable and off-limits/);
+  assert.match(t, /never blocks dev clean/);
 });
 
 test("command help: standardized descriptions from the UX convention", () => {

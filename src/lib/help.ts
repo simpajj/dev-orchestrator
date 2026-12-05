@@ -62,6 +62,7 @@ const SECTIONS: HelpSection[] = [
       { name: "wait", args: "<slug>", summary: "wait for the agent to finish" },
       { name: "watch", args: "[slug]", summary: "live monitor with completion notifications" },
       { name: "cost", summary: "token and cost totals across all projects" },
+      { name: "retro", args: "[options]", summary: "recurring friction from cleaned-run telemetry" },
       { name: "list", args: "[pattern]", summary: "list all tasks across all projects (alias: ls)" },
       { name: "ui", summary: "interactive dashboard for tasks, previews and actions" },
     ],
@@ -476,6 +477,35 @@ Usage:
 
 Aggregates token usage and cost from captured worker runs.`,
 
+  retro: `dev retro — surface recurring friction from cleaned-run telemetry
+
+Usage:
+  dev retro [--last <n>] [--repo <path>] [--json] [--analyze]
+
+Reads the append-only telemetry ledger (~/.dev/telemetry/runs.jsonl) that
+dev clean writes once per cleaned task. The default output is deterministic
+and makes no model call: run count, completion/merge/retry rates, median and
+total cost, median turns and duration, top monitor warnings and tool calls,
+recurring review blocking categories and failure reasons.
+
+Options:
+  --last <n>      Most recent n records (default 20).
+  --repo <path>   Only records whose primary repo matches this path.
+  --json          Print the aggregated metrics as JSON.
+  --analyze       Send filtered records and a summary to a read-only Pi
+                  worker that clusters recurring friction patterns and
+                  proposes 1-3 concrete improvements to dev (tools, prompts,
+                  monitor heuristics, workflows). Raw worker-authored
+                  prompts, failure reasons and finding titles are excluded,
+                  and the host validates the output against allowlists.
+                  This sends the selected telemetry to the configured
+                  model. Seatbelt profiles, credential brokers, policy.json
+                  and DEFAULT_RISK_GUIDELINES are immutable and off-limits:
+                  the host discards any output that references them.
+
+Malformed ledger lines are skipped with a warning. The ledger is written
+best-effort: a telemetry failure never blocks dev clean.`,
+
   list: `dev list — list all tasks across all projects
 
 Usage:
@@ -699,6 +729,8 @@ State and configuration
   ~/.dev/config.json                       model, thinking level, terminal
                                            backend, notifications, sandbox
                                            grants, workflow profiles
+  ~/.dev/telemetry/runs.jsonl              cleaned-run telemetry ledger
+                                           (dev retro)
 
 Details per command:  dev help <command>    (dev help lists all commands)
 Further reading:      README.md and docs/ in the dev-orchestrator

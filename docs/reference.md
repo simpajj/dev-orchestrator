@@ -297,6 +297,33 @@ dev watch [slug]
 dev cost
     Token/cost totals across all projects, from captured run evidence.
 
+dev retro [--last <n>] [--repo <path>] [--json] [--analyze]
+    Surface recurring friction from the cleaned-run telemetry ledger
+    (~/.dev/telemetry/runs.jsonl). dev clean appends one redacted JSON line
+    per cleaned task before removing its state. The default output is
+    deterministic and makes no model call: run count, completion/merge/
+    retry rates, median/total cost, median turns and duration, top monitor
+    warnings and tool calls, recurring review blocking categories and
+    failure reasons.
+
+    --last <n>     Most recent n records (default 20).
+    --repo <path>  Only records whose primary repo matches this path.
+    --json         Print the aggregated metrics as JSON.
+    --analyze      Send filtered records and a summary to a read-only Pi
+                   worker that clusters recurring friction patterns and
+                   proposes 1-3 concrete improvements to dev (tools,
+                   prompts, monitor heuristics, workflows). Raw
+                   worker-authored prompts, failure reasons and finding
+                   titles are excluded, and the host validates the output
+                   against allowlists. This sends the selected telemetry
+                   to the configured model. Seatbelt profiles, credential
+                   brokers, policy.json and DEFAULT_RISK_GUIDELINES are
+                   immutable and off-limits: the host discards any output
+                   that references them.
+
+    Malformed ledger lines are skipped with a warning. Telemetry writing is
+    best-effort: extraction or write failures never block dev clean.
+
 dev list [pattern]
     List tasks across projects; optional substring filter on the task id
     (alias: dev ls).
@@ -393,7 +420,10 @@ dev edit <slug> [--add-context <dir>[:<dir>…]] [--rm-context <dir>…]
 
 dev clean <slug> [--yes] [--force]
     Remove the worktree, branch, and task. Refuses dirty worktrees unless
-    --force. Stops the task's session if one is running.
+    --force. Stops the task's session if one is running. Before removing the
+    task record, appends one redacted record to the telemetry ledger
+    (~/.dev/telemetry/runs.jsonl) for dev retro. Telemetry failure is a
+    warning, never a cleanup blocker.
 
 dev doctor [slug] [--fix] [--kill-runners]
     Diagnose lifecycle problems across all projects: missing worktrees,

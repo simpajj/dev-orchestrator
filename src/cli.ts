@@ -25,6 +25,7 @@ import { cmdDoctor, type DoctorOptions } from "./commands/doctor.ts";
 import { cmdWatch, type WatchOptions as WatchCmdOptions } from "./commands/watch.ts";
 import { cmdRetry, type RetryOptions } from "./commands/retry.ts";
 import { cmdCost } from "./commands/cost.ts";
+import { cmdRetro, type RetroOptions } from "./commands/retro.ts";
 import { cmdReview, type ReviewOptions } from "./commands/review.ts";
 import { cmdSyncPr, type SyncPrOptions } from "./commands/sync-pr.ts";
 import { cmdAudit, type AuditOptions } from "./commands/audit.ts";
@@ -52,7 +53,9 @@ async function main(): Promise<void> {
   // the current working directory. All commands resolve the repo from cwd,
   // so chdir once, up front.
   const repoFlag = str(flags, "repo");
-  if (repoFlag) {
+  // `dev retro --repo <path>` filters the telemetry ledger; it must not
+  // chdir (the path may be a historical repo that no longer exists).
+  if (repoFlag && command !== "retro") {
     // Tilde expansion: --repo=~/x (equals form) never reaches the shell's
     // word-start expansion, so expand here. --repo ~/x would already be
     // expanded by the shell; expanding again is harmless.
@@ -161,6 +164,17 @@ async function main(): Promise<void> {
     }
     case "cost": {
       await cmdCost();
+      return;
+    }
+    case "retro": {
+      const lastRaw = str(flags, "last");
+      const opts: RetroOptions = {
+        json: bool(flags, "json"),
+        analyze: bool(flags, "analyze"),
+        ...(repoFlag !== undefined ? { repo: repoFlag } : {}),
+        ...(lastRaw !== undefined ? { last: Number.parseInt(lastRaw, 10) } : {}),
+      };
+      await cmdRetro(opts);
       return;
     }
     case "watch": {

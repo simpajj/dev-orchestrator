@@ -46,6 +46,7 @@ _dev() {
     'sandbox:Manage the local MITM CA trusted by the sandbox'
     'watch:Live monitor (events + completion waiters)'
     'cost:Token/cost totals across all projects'
+    'retro:Recurring friction patterns from cleaned-run telemetry'
     'list:All tasks, all projects'
     'ui:Interactive dashboard for tasks, previews and actions'
     'clean:Remove worktree + branch + task'
@@ -207,6 +208,13 @@ _dev() {
         cost)
           # cost takes no arguments
           _arguments
+          ;;
+        retro)
+          _arguments \
+            '--last[most recent N records]:count:' \
+            '--repo[filter by repository path]:dir:_directories' \
+            '--json[print aggregated metrics as JSON]' \
+            '--analyze[cluster friction patterns with a read-only Pi worker]'
           ;;
         audit)
           _arguments '--verify[fail on tampering]'

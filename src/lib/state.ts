@@ -79,6 +79,8 @@ export interface Task {
   createdAt: string;
   /** Canonical Linear issue identifier driving the task (dev spawn --issue). */
   issue?: string;
+  /** Last workflow profile used to spawn this task (telemetry/replay). */
+  profile?: string;
   /** All repos this task touches, in work order (primary first). */
   repos?: TaskRepo[];
   /** Terminal backend this task's sessions run on (absent ⇒ legacy rex). */

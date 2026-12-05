@@ -28,6 +28,8 @@ export interface GatewayPorts {
   gatewayPort: number;
   /** Present when a linearKey was provided (broker hosted in the gateway). */
   linearBrokerPort?: number;
+  /** Detached gateway pid (host-side cleanup; absent if the child has no pid). */
+  pid?: number;
 }
 
 export function gatewaySpawnArgs(
@@ -97,6 +99,7 @@ export async function spawnGatewayDetached(
             : undefined;
           return {
             gatewayPort: port,
+            ...(child.pid !== undefined ? { pid: child.pid } : {}),
             linearBrokerPort: linearBrokerPort !== undefined && Number.isFinite(linearBrokerPort) && linearBrokerPort > 0
               ? linearBrokerPort
               : undefined,

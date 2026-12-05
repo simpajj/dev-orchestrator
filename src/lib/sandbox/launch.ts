@@ -41,6 +41,8 @@ export interface SandboxLaunchContext {
 
 export interface PreparedSandbox {
   gatewayPort: number;
+  /** Detached gateway pid, for host-side cleanup by short-lived callers. */
+  gatewayPid?: number;
   prefix: string[];
   prepared?: SandboxPrepared;
   /** Worker-private pi agent dir (PI_CODING_AGENT_DIR). */
@@ -266,6 +268,7 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
   );
   return {
     gatewayPort,
+    ...(gw.pid !== undefined ? { gatewayPid: gw.pid } : {}),
     prefix: prepared.argvPrefix,
     prepared,
     agentDir: join(ctx.runDir, "pi-agent"),

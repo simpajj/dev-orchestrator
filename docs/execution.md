@@ -77,6 +77,56 @@ evidence:
   Tool-error events carry no timestamps, so this is a cumulative count,
   not a per-window rate.
 
+## Telemetry ledger and `dev retro`
+
+`dev clean <slug>` preserves the task's execution evidence before deleting
+its state and worktrees: it appends one JSON object per cleaned task to
+`~/.dev/telemetry/runs.jsonl` (append-only, next to the merge audit log).
+The record is deliberately replay-oriented:
+
+- identity/config: `schemaVersion`, `taskId`, `repo`, `profile`, `model`,
+  `thinking`, `createdAt`, `cleanedAt`;
+- outcome: `finalStatus`, `merged`, `retryCount`;
+- efficiency: `turns`, `durationSeconds`, `tokensIn`, `tokensOut`,
+  `estimatedCostUsd`;
+- friction: `monitorWarnings` (type → count), `toolCallCounts` (tool →
+  count), `reviewSummary` (blocking/minor counts + short blocking titles),
+  and a bounded `failureReason`;
+- replay seed: `baseCommit`, `mergedCommit` (when merged), `issueId`, and
+  the recorded `prompt`.
+
+Fields are omitted when no evidence exists. `prompt`, `failureReason` and
+review titles pass through the same secret-redaction helpers as captured
+worker logs (GitHub/Linear/OpenAI tokens, Bearer headers, 1Password
+references and key/value secrets). Extraction and writing are best-effort:
+a failure logs a warning and cleanup proceeds.
+
+`dev retro [--last <n>] [--repo <path>] [--json] [--analyze]` reads that
+ledger. Default output is deterministic and model-free: rates, median/total
+cost, median turns/duration, and the top monitor warnings, tool calls,
+review blocking categories and failure reasons. Malformed lines are skipped
+with a warning. `--json` prints the aggregate for scripting.
+
+`--analyze` is additive: the filtered records and aggregate go to a
+short-lived Pi process whose tools, extensions, skills, prompt templates,
+context files and MCP are all disabled. It is therefore read-only by
+construction — it can only reason over the supplied telemetry and return
+text. The process still runs under the same Seatbelt + task-gateway sandbox
+as a worker (no writable worktree, no tool grants), so analysis does not
+become an unsandboxed egress path. `--analyze` necessarily sends the
+selected telemetry (already redacted) to the configured model.
+
+The analyzer input is a data-only projection. Raw worker-authored prompts,
+failure reasons and finding titles are excluded — a malicious worker can
+put instructions there — and replaced by deterministic categories. Its
+output must be a JSON object whose targets pass a narrow allowlist. Any
+output that mentions or targets sandboxing, Seatbelt, credentials,
+`policy.json`, `DEFAULT_RISK_GUIDELINES`, gateways, secret redaction,
+keychains or auth files is discarded in full. The prompt asks for the same,
+but the host enforces it; a prompt-injected analyzer cannot surface those
+recommendations. The analyzer is asked for 1-3 concrete improvements to
+dev's tools, prompts, monitor heuristics or workflows.
+
 ## Execution monitoring and recovery
 
 Headless workers are supervised by a detached process (spawned with the

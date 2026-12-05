@@ -26,6 +26,12 @@ const BUILT_IN: Array<{ name: string; re: RegExp; replace?: string }> = [
   { name: "api-key", re: /\b(sk-[a-zA-Z0-9_-]{20,128})\b/g },
   // GitHub personal access tokens (classic and fine-grained).
   { name: "github-token", re: /\b(gh[pousr]_[A-Za-z0-9_]{36,}|github_pat_[A-Za-z0-9_]{22,})\b/g },
+  // Linear API keys.
+  { name: "linear-token", re: /\b(lin_api_[A-Za-z0-9]{20,})\b/g },
+  // 1Password secret references. References are not secret values, but a
+  // resolved value may have been pasted next to one; keeping references out
+  // of durable logs is cheap and avoids leaking the vault/item layout.
+  { name: "op-reference", re: /\bop:\/\/[^\s"'`<>]+/g },
   // AWS access key id.
   { name: "aws-key", re: /\b(AKIA[0-9A-Z]{16})\b/g },
   // JWTs: three base64url segments.

@@ -46,6 +46,7 @@ export const VALUE_FLAGS = new Set([
   "thinking",
   "slug",
   "lines",
+  "last",
   "prompt",
   "prompt-file",
   "timeout",

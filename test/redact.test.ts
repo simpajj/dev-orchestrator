@@ -18,6 +18,15 @@ test("redactSecrets: GitHub tokens", () => {
   assert.ok(redactSecrets(GH_FINE).includes("[REDACTED-github-token]"));
 });
 
+test("redactSecrets: Linear tokens and 1Password references", () => {
+  const linear = "lin_api_" + "a".repeat(24);
+  const out = redactSecrets(`key ${linear} ref op://vault/item/token`);
+  assert.ok(out.includes("[REDACTED-linear-token]"));
+  assert.ok(out.includes("[REDACTED-op-reference]"));
+  assert.ok(!out.includes(linear));
+  assert.ok(!out.includes("op://vault/item/token"));
+});
+
 test("redactSecrets: JWT", () => {
   const out = redactSecrets(JWT);
   assert.ok(out.includes("[REDACTED-jwt]"));

@@ -380,6 +380,12 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   if (envRefreshed.length > 0) info(`  env files refreshed: ${envRefreshed.join(", ")}`);
 
   const taskRepos = reposOf(task, repoRoot);
+  // Persist the profile name for telemetry/replay (the plan record already
+  // carries it for plan-first runs; this covers ordinary spawns too).
+  if (opts.profile && task.profile !== opts.profile) {
+    task.profile = opts.profile;
+    upsertTask(taskRepos[0]!.repoRoot, task);
+  }
   const review = opts.review === true || (profile?.review ?? false);
   // Plan-first execution: --plan wins over the profile; an explicit --plan
   // absence (plan: false, from dev approve) defeats a profile's plan: true.
