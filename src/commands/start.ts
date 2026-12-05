@@ -37,8 +37,9 @@ export interface StartOptions {
 
 /**
  * Interactive launcher script: pi TUI (unchanged experience) + the
- * lifecycle-recorder extension (headless bookkeeping → outcome evidence)
- * + optional seatbelt sandbox + gateway proxy env.
+ * lifecycle-recorder extension (headless bookkeeping → outcome evidence) +
+ * the LSP navigation extension (`lsp_*` TypeScript tools) + optional
+ * seatbelt sandbox + gateway proxy env.
  *
  * Unlike worker run.sh there is NO commit.gpgsign override: interactive
  * commits use the user's global git config — with the 1Password signing
@@ -80,6 +81,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
 
   // start.ts sits in src/commands → repo-root extensions/ is two levels up.
   const extPath = join(import.meta.dirname, "..", "..", "extensions", "lifecycle-recorder.ts");
+  const lspExtPath = join(import.meta.dirname, "..", "..", "extensions", "lsp-tools.ts");
   // Refresh env files (.env* copies) before every launch.
   const envRefreshed = await refreshTaskEnvFiles(task, repoRoot);
   if (envRefreshed.length > 0) info(`  env files refreshed: ${envRefreshed.join(", ")}`);
@@ -151,6 +153,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
     gatewayPort,
     sandboxPrefix,
     extPath,
+    lspExtPath,
     worktree: task.worktree,
     agentDir: workerAgentDir,
     gitConfig: grantGitConfig,

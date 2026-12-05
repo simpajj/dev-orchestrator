@@ -122,10 +122,12 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
   const contextPath = writeContextDoc(runDir, contextDirs);
 
   const extPath = join(import.meta.dirname, "..", "..", "extensions", "lifecycle-recorder.ts");
+  const lspExtPath = join(import.meta.dirname, "..", "..", "extensions", "lsp-tools.ts");
   const launcher = interactiveRunSh(runDir, {
     gatewayPort,
     sandboxPrefix,
     extPath,
+    lspExtPath,
     worktree: task.worktree,
     agentDir: workerAgentDir,
     gitConfig: grantGitConfig,

@@ -102,8 +102,12 @@ What is monitored (all thresholds configurable in
 
 ### TypeScript navigation (LSP)
 
-Monitored workers also load five native Pi tools from the same extension,
-backed by a single warm `typescript-language-server --stdio` child:
+Monitored headless workers load five native Pi tools from the worker
+extension. Interactive `dev start` / `dev restart` sessions get the same
+tools from a dedicated `extensions/lsp-tools.ts` extension, which keeps
+monitoring out of human-driven chats. Both share one implementation and
+back the tools with a single warm `typescript-language-server --stdio`
+child per session:
 
 - `lsp_definition(file, line, symbol)` — where the symbol is defined.
 - `lsp_references(file, line, symbol)` — workspace references, capped at
@@ -125,7 +129,9 @@ has no `tsconfig.json`, the tool returns a clear message and the worker
 continues with grep/read.
 
 The tool definitions carry a system-prompt guideline telling the agent to
-prefer `lsp_*` over grep for TypeScript navigation.
+prefer `lsp_*` over grep for TypeScript navigation. Interactive sessions
+and new headless runs pick this up on their next launch; an already running
+session must be restarted to load the extension.
 
 What the harness enforces OUTSIDE the agent (never model-dependent):
 
