@@ -21,7 +21,7 @@ const run = promisify(execFile);
  * `security add-trusted-cert` is the supported way to add one; macOS shows
  * an authorization dialog (user domain, no sudo) the first time.
  *
- * Installing trust modifies the USER trust store. `--remove` reverses it.
+ * Installing trust modifies the user trust store. `--remove` reverses it.
  */
 
 export interface TrustStatus {
@@ -53,7 +53,7 @@ function isAuthCancelled(text: string): boolean {
 /**
  * Ground-truth trust check: ask the same platform verifier Go < 1.27 uses
  * (Security.framework, via `security verify-cert`) to validate a fresh leaf
- * signed by the dev CA. This covers BOTH install mechanisms (user keychain
+ * signed by the dev CA. This covers both install mechanisms (user keychain
  * trust settings) and catches expired/broken CAs.
  */
 export async function verifyPlatformTrust(leafCertPem: string): Promise<{ trusted: boolean; detail: string }> {

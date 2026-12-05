@@ -7,10 +7,10 @@ import { parseArgs, str, bool, needsValue, VALUE_FLAGS } from "../src/lib/args.t
 // The gateway is spawned with
 //   --port-file <p> --linear-port-file <q> --secrets-stdin
 // `linear-port-file` was missing from VALUE_FLAGS, so the parser treated it
-// as a BOOLEAN flag and the path became a positional arg. The gateway then
+// as a boolean flag and the path became a positional arg. The gateway then
 // started the linear broker but never wrote its port file — the orchestrator
 // never learned the port, workers got no linear env, and every `linear`
-// call failed with "No API key configured" (verified live, 2026-11-17).
+// call failed with "No API key configured".
 
 test("args: --linear-port-file <path> parses as a string flag, not a boolean (regression)", () => {
   const { positional, flags } = parseArgs([
@@ -24,7 +24,7 @@ test("args: --linear-port-file <path> parses as a string flag, not a boolean (re
   assert.equal(str(flags, "task"), "t1");
   assert.equal(str(flags, "log"), "/tmp/log.jsonl");
   assert.equal(bool(flags, "secrets-stdin"), true);
-  // The path must NOT leak into positional args.
+  // The path must not leak into positional args.
   assert.deepEqual(positional, ["_gateway"]);
 });
 

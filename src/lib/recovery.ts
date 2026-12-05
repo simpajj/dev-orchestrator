@@ -51,7 +51,7 @@ export interface RecoveryHistory {
   /** Outcomes of past recoveries in order ("failed" when the run after a
    *  recovery did not complete). */
   pastRecoveryOutcomes: Array<"completed" | "failed" | "interrupted" | "unknown">;
-  /** True when the CURRENT run is itself a recovery run. */
+  /** True when the current run is itself a recovery run. */
   currentRunIsRecovery: boolean;
 }
 
@@ -141,7 +141,7 @@ export interface RecoveryPromptInput {
 
 /**
  * The fresh-context recovery prompt (spec §7). The new agent starts with
- * NO conversation memory; this prompt + the worktree are all it gets.
+ * no conversation memory; this prompt + the worktree are all it gets.
  */
 export function buildRecoveryPrompt(input: RecoveryPromptInput): string {
   const issueLine = input.issue ? `Linear issue: ${input.issue}\n` : "";

@@ -28,7 +28,7 @@ export interface SandboxLaunchContext {
   /**
    * Named tool grants (gh / linear / 1Password signing). Omit for workers
    * that need none of them (e.g. reviewers). See grants.ts for the security
-   * model: ZERO-SECRET workers — the gateway MITM injects gh auth and the
+   * model: zero-secret workers — the gateway MITM injects gh auth and the
    * linear broker attaches the key server-side; workers hold no credentials.
    * The keychain stays fully denied either way.
    */
@@ -42,12 +42,12 @@ export interface PreparedSandbox {
   /** Worker-private pi agent dir (PI_CODING_AGENT_DIR). */
   agentDir: string;
   /**
-   * Launcher env (NON-secret): dummy tokens, endpoints, cert paths, and the
-   * telemetry/version-check disable. Exposed at the top level so REVIEW
+   * Launcher env (non-secret): dummy tokens, endpoints, cert paths, and the
+   * telemetry/version-check disable. Exposed at the top level so review
    * workers (no grants) get it too.
    */
   env: Record<string, string>;
-  /** Resolved grants: NON-secret launcher env + git config + notes. */
+  /** Resolved grants: non-secret launcher env + git config + notes. */
   grants?: {
     /** Non-secret launcher env (dummy GH_TOKEN, broker endpoint, cert path). */
     env: Record<string, string>;
@@ -61,7 +61,7 @@ export interface PreparedSandbox {
 /**
  * Prepare a sandboxed worker launch: start the task gateway (detached,
  * task-scoped) and materialize the enforcement policy via the backend.
- * FAILS CLOSED: any backend unavailability throws — callers must not fall
+ * fails closed: any backend unavailability throws — callers must not fall
  * back to running unsandboxed when the user did not disable the sandbox.
  */
 export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<PreparedSandbox> {
@@ -74,7 +74,7 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
     );
   }
   seedWorkerAgentDir(ctx.runDir);
-  // Resolve grants BEFORE spawning the gateway: whether the gateway process
+  // Resolve grants before spawning the gateway: whether the gateway process
   // must host the linear broker / gh MITM (and with which secrets) is known
   // only after resolution. Secrets travel to the gateway via a one-time
   // stdin handshake — never disk, never env, never the worker.
@@ -135,31 +135,31 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
   );
   const gatewayPort = gw.gatewayPort;
 
-  // Launcher env + git config: NON-secret capability pointers only.
+  // Launcher env + git config: non-secret capability pointers only.
   const launcherEnv: Record<string, string> = {};
-  // Disable pi's phone-home at the SOURCE instead of silently denying it:
+  // Disable pi's phone-home at the source instead of silently denying it:
   // PI_SKIP_VERSION_CHECK skips the version check, PI_TELEMETRY=0 skips
   // install telemetry, and PI_OFFLINE skips the model-catalog refresh
-  // (pi.dev/api/models/providers/<id> — gated ONLY by PI_OFFLINE; verified
-  // live: it fired 3 approval dialogs at task start because its retries each
-  // re-prompted the gateway). Model API calls (openrouter.ai) are NOT gated
-  // by PI_OFFLINE. pi.dev phone-home is never a user decision.
+  // (pi.dev/api/models/providers/<id> — gated only by PI_OFFLINE; it fired 3
+  // approval dialogs at task start because its retries each re-prompted the
+  // gateway). Model API calls (openrouter.ai) are not gated by PI_OFFLINE.
+  // pi.dev phone-home is never a user decision.
   launcherEnv.PI_SKIP_VERSION_CHECK = "1";
   launcherEnv.PI_TELEMETRY = "0";
   launcherEnv.PI_OFFLINE = "1";
   const gitConfig: Array<{ k: string; v: string }> = [];
   if (grants) {
-    // BOOT redirects must be gated on the GRANT, not on the broker/MITM
-    // being up: when a key fails to resolve (e.g. 1Password locked at spawn,
-    // verified live), the CLI must still boot and fail CLEANLY — otherwise
-    // it reads the DENIED host config dir and dies with a misleading
-    // "permission denied" before any auth check.
+    // Startup redirects must be gated on the grant, not on the broker/MITM
+    // being up: when a key fails to resolve (e.g. 1Password locked at spawn),
+    // the CLI must still boot and fail cleanly — otherwise it reads the
+    // denied host config dir and dies with a misleading "permission denied"
+    // before any auth check.
     //
     // Linear: ~/.config/linear is file-read denied (credentials.toml holds
     // the user's key) and the CLI reads it at startup whenever it exists —
-    // a denied-but-existing file is fatal, even with LINEAR_API_KEY set
-    // (verified live). Redirect XDG_CONFIG_HOME at a per-run dir so the
-    // lookup finds nothing; the CLI then proceeds on the env key (broker
+    // a denied-but-existing file is fatal, even with LINEAR_API_KEY set.
+    // Redirect XDG_CONFIG_HOME at a per-run dir so the lookup finds nothing;
+    // the CLI then proceeds on the env key (broker
     // below) or fails cleanly with "No API key configured". gh is unaffected
     // (GH_CONFIG_DIR takes precedence over XDG). Host-side this shadows
     // nothing meaningful (~/.config/{git,linear.toml} absent).
@@ -170,19 +170,19 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
     }
     if (gw.linearBrokerPort !== undefined) {
       // The linear CLI's own endpoint override — workers call the broker,
-      // which attaches the real key server-side. A DUMMY LINEAR_API_KEY is
+      // which attaches the real key server-side. A dummy LINEAR_API_KEY is
       // still required: the CLI refuses to issue a request without one
-      // (verified live — a missing credentials file yields "No API key
-      // configured"). The broker overwrites the Authorization header
+      // (a missing credentials file yields "No API key configured"). The
+      // broker overwrites the Authorization header
       // server-side, so the dummy never reaches Linear.
       launcherEnv.LINEAR_GRAPHQL_ENDPOINT = `http://localhost:${gw.linearBrokerPort}/graphql`;
       launcherEnv.LINEAR_API_KEY = "replaced-by-broker";
     }
     // gh: ~/.config/gh is file-read denied (hosts.yml holds the user's
-    // token) and gh reads its config at STARTUP — under the deny it dies
+    // token) and gh reads its config at startup — under the deny it dies
     // with "failed to load config ... operation not permitted" before any
-    // network call (verified live). A fresh per-run dir keeps the deny
-    // intact while letting gh boot; it finds the dummy GH_TOKEN in env.
+    // network call. A fresh per-run dir keeps the deny intact while letting
+    // gh boot; it finds the dummy GH_TOKEN in env.
     if (ctx.toolGrants?.gh) {
       const ghConfigDir = join(ctx.runDir, "gh-config");
       mkdirSync(ghConfigDir, { recursive: true });
@@ -191,14 +191,14 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
     if (mitmTls && caCertPath) {
       // Dummy token so gh attempts the call; the gateway's MITM swaps in the
       // real Bearer token. The bundle contains the dev CA + macOS system
-      // roots: Go >= 1.27 REPLACES its roots with SSL_CERT_FILE, so a
+      // roots: Go >= 1.27 replaces its roots with SSL_CERT_FILE, so a
       // CA-only file would break tunneled (non-MITM) HTTPS. Go < 1.27
       // ignores SSL_CERT_FILE and uses the login-keychain trust instead.
       launcherEnv.GH_TOKEN = "replaced-by-gateway";
       Object.assign(launcherEnv, certTrustEnv(caCertPath));
     }
     if (ctx.toolGrants?.gh && grants.unixSockets.length > 0) {
-      // git-over-ssh: gated on the GRANT + a discovered agent socket, NOT on
+      // git-over-ssh: gated on the grant + a discovered agent socket, not on
       // the MITM — pushes must work even when the token fails to resolve
       // (the grants note already promises "ssh pushes still work").
       // No direct egress hole, no ~/.ssh reads: ssh is routed through the
@@ -237,7 +237,7 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
       linearBrokerPort: gw.linearBrokerPort,
       unixSockets: grants?.unixSockets,
       readPaths: grants?.readPaths,
-      // .env copies in worktrees/snapshots/context dirs are for DEVELOPERS
+      // .env copies in worktrees/snapshots/context dirs are for developers
       // (start services); agents are denied reads via the seatbelt profile.
       deniedFileReadPatterns: envDenyPatterns([
         ...ctx.worktrees,
@@ -252,7 +252,7 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
     prepared,
     agentDir: join(ctx.runDir, "pi-agent"),
     // Launcher env (dummy tokens, endpoints, telemetry off) — exposed at the
-    // top level so REVIEW workers get it too: they have no grants, but the
+    // top level so review workers get it too: they have no grants, but the
     // telemetry/version-check disable must apply to every pi invocation.
     env: launcherEnv,
     grants: grants
@@ -273,7 +273,7 @@ function sessionStore(): string {
 
 /**
  * Seed the worker's private pi agent dir: OpenRouter credential copied from
- * the user's auth store (or env). The sandbox denies read of the REAL agent
+ * the user's auth store (or env). The sandbox denies read of the real agent
  * dir; everything pi needs (trust, settings, sessions, credentials) lives
  * inside the run dir instead.
  */

@@ -27,11 +27,11 @@ export interface StartOptions {
   review?: boolean;
   /** Explicitly disable sandboxing (default: on). */
   sandbox?: string; // "off" | undefined
-  /** Terminal backend for a NEW session (auto | rex | tmux); default config. */
+  /** Terminal backend for a new session (auto | rex | tmux); default config. */
   backend?: string;
-  /** Read-only context dirs, colon-separated. REPLACES the task's list. */
+  /** Read-only context dirs, colon-separated. Replaces the task's list. */
   context?: string;
-  /** Skip pi-conversation resume: launch a deliberately fresh chat. */
+  /** Skip pi-conversation resume: launch a fresh chat. */
   fresh?: boolean;
 }
 
@@ -41,7 +41,7 @@ export interface StartOptions {
  * the LSP navigation extension (`lsp_*` TypeScript tools) + optional
  * seatbelt sandbox + gateway proxy env.
  *
- * Unlike worker run.sh there is NO commit.gpgsign override: interactive
+ * Unlike worker run.sh there is no commit.gpgsign override: interactive
  * commits use the user's global git config — with the 1Password signing
  * grant the signing agent socket is reachable, without it git fails loudly
  * (never silently unsigned).
@@ -65,7 +65,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
     info("         Set it or run `pi auth` once, then retry.");
   }
 
-  // Context dirs: explicit --context REPLACES the task's list; absent flag
+  // Context dirs: explicit --context replaces the task's list; absent flag
   // keeps whatever the task already carries (dev edit manages it).
   let contextDirs = task.contextDirs ?? [];
   if (opts.context !== undefined) {
@@ -131,8 +131,8 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
 
   // Multi-repo: give the agent a workspace map (system-prompt appendix).
   // Without it, an interactive agent lands in the primary worktree with no
-  // idea the other writable worktrees exist (verified live). Single-repo
-  // tasks skip the file entirely.
+  // idea the other writable worktrees exist. Single-repo tasks skip the file
+  // entirely.
   const workspaceMapPath = repos.length > 1 ? writeWorkspaceMap(runDir, repos) : undefined;
   // Commit/PR conventions — same document headless workers get, so message
   // style is consistent across modes and runs. Config prompts.* overrides.
@@ -142,7 +142,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
 
   // Resume the previous pi conversation by default (same mechanics as dev
   // restart): locate the session file, carry it into this run's private
-  // agent dir when sandboxed. --fresh skips for a deliberate new chat.
+  // agent dir when sandboxed. --fresh skips for a new chat.
   const prevRunDir = latestWorkerDir(task, "implementation");
   const resume = opts.fresh
     ? { ref: undefined, piSessionId: undefined, carried: false }
@@ -177,7 +177,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   if (task.sessionId) {
     try {
       const agentPaneId = await relaunchInSession(task, repoRoot, agentArgs);
-      // Record the run: the relaunch writes its events into THIS run dir,
+      // Record the run: the relaunch writes its events into this run dir,
       // so outcome classification needs the entry (and resume-on-next-start
       // reads the pi session id from it).
       if (!task.workers?.some((w) => w.dir === runDir)) {
@@ -211,12 +211,12 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   ).catch((err: unknown) => fail(err instanceof Error ? err.message : String(err)));
   const backend = backendOfKind(kind);
 
-  // Persist "starting" BEFORE creating external resources so a crash during
+  // Persist "starting" before creating external resources so a crash during
   // launch leaves a recoverable record (dev doctor resets or relaunches).
   task.status = "starting";
   upsertTask(repoRoot, task);
 
-  // Session opens ONE window, split: shell left, agent right.
+  // Session opens one window, split: shell left, agent right.
   const session = await backend.newSession(`dev-${task.id}`, task.worktree, "Workspace");
   info(`  ${backend.kind} session: ${session.sessionId}`);
 
@@ -250,7 +250,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   // seatbelt wraps only the agent pane; these panes are for the human.
   // Adding shell j of k splits the current bottom shell with the ratio
   // that makes all k shells end up equal height. The agent split above
-  // happens FIRST: after the column splits, the primary shell is no longer
+  // happens first: after the column splits, the primary shell is no longer
   // full-height and a right-split beside it would shrink Pi.
   if (repos.length > 1) {
     const userShell = process.env.SHELL ?? "/bin/bash";

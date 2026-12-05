@@ -4,7 +4,7 @@ import { expandTilde } from "./git.ts";
 
 /**
  * Read-only context directories. Injected into agent launches as a
- * system-prompt appendix (reference material the agent may READ but never
+ * system-prompt appendix (reference material the agent may read but never
  * modify). Managed via `dev start/spawn --context a:b` and
  * `dev edit --add-context/--rm-context`; persisted on the task and applied
  * at every (re)launch.
@@ -49,7 +49,7 @@ export function removeContextDirs(existing: string[] | undefined, removed: strin
 
 /**
  * The agent-facing appendix describing context dirs. Same contract as the
- * single-dir note `dev spawn` has always injected: READ-only reference;
+ * single-dir note `dev spawn` has always injected: read-only reference;
  * changes there are owned by another task.
  */
 export function contextDocument(dirs: string[]): string {

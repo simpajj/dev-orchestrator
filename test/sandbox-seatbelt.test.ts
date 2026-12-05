@@ -38,7 +38,7 @@ test("profile: explicit network deny + gateway allow + secret read denies", () =
   assert.match(profile, /\.pi.{1,3}agent/); // the user's whole agent dir is denied
   assert.match(profile, /\.ssh/);
   assert.match(profile, /kube/);
-  // keychain: file denies (db files) AND the securityd mach service itself —
+  // keychain: file denies (db files) and the securityd mach service itself —
   // mach RPC bypasses file-read denies, so both layers are required.
   assert.match(profile, /Keychains/);
   assert.match(profile, /\(deny mach-lookup \(global-name "com\.apple\.securityd"\)\)/);
@@ -88,7 +88,7 @@ test("git write paths: worktree .git file → gitdir + shared objects + own bran
   assert.ok(paths.includes(join(rt, "repo/.git/worktrees/wt-x")));
   // shared object DB — the commit failure was exactly this missing grant
   assert.ok(paths.includes(join(rt, "repo/.git/objects")));
-  // the task's OWN branch ref + reflog, file and .lock sibling
+  // the task's own branch ref + reflog, file and .lock sibling
   for (const f of [
     join(rt, "repo/.git/refs/heads/dev/x"),
     join(rt, "repo/.git/refs/heads/dev/x.lock"),
@@ -138,7 +138,7 @@ test("git write regexps: gh-stack state namespace in the shared .git, nothing el
   assert.equal(re, `^${regexLiteral(rt)}/repo/\\.git/\\.?gh-stack`);
   const rx = new RegExp(re);
   // the whole gh-stack family matches — flat state files, locks, the
-  // DOT-PREFIXED temp siblings atomic writes create, and a legacy
+  // dot-prefixed temp siblings atomic writes create, and a legacy
   // .git/gh-stack/ catalog directory
   for (const f of [
     "gh-stack",
@@ -163,7 +163,7 @@ test("git write regexps: gh-stack state namespace in the shared .git, nothing el
   rmSync(root, { recursive: true, force: true });
 });
 
-// --- REAL enforcement (macOS) ------------------------------------------------
+// --- real enforcement (macOS) ------------------------------------------------
 
 test("seatbelt backend available + probe applies", { skip: !IS_MAC && "macOS only" }, async (t) => {
   const backend = new SeatbeltBackend();
@@ -189,9 +189,9 @@ test("ENFORCEMENT: file write outside allowed paths denied; inside allowed", { s
   // inside: allowed
   sb(["/usr/bin/touch", join(p.root, "wt", "ok.txt")]);
   assert.ok(existsSync(join(p.root, "wt", "ok.txt")));
-  // outside: denied (note: the OS tmpdir IS broadly allowed by design —
-  // pi's bash tool writes its logs there — so "outside" must be a path
-  // genuinely outside the policy: a scratch dir under ~/.dev).
+  // outside: denied (the OS tmpdir is broadly allowed — pi's bash tool
+  // writes its logs there — so "outside" must be a path genuinely outside
+  // the policy: a scratch dir under ~/.dev).
   const outside = mkdtempSync(join(home2(), ".dev", "tmp-sb-"));
   let denied = false;
   try {
@@ -222,7 +222,7 @@ test("ENFORCEMENT: worktree .env files unreadable by agents (dev-only copies)", 
       return null;
     }
   };
-  // .env copies exist for DEVELOPERS to start services — agents are denied.
+  // .env copies exist for developers to start services — agents are denied.
   assert.equal(cat(join(wt, ".env")), null, "worktree .env must be denied for agents");
   assert.equal(cat(join(wt, ".env.local")), null, "worktree .env.local must be denied for agents");
   // precision: non-env files in the same worktree stay readable
@@ -272,12 +272,11 @@ test("ENFORCEMENT: direct network denied (000), secrets unreadable", { skip: !IS
 });
 
 test("ENFORCEMENT: git operations work in a sandboxed worktree", { skip: !IS_MAC && "macOS only" }, async () => {
-  // Fixture OUTSIDE the OS temp tree: the profile broadly allows tmpdir
+  // Fixture outside the OS temp tree: the profile broadly allows tmpdir
   // (pi's bash-tool logs), which used to mask this test — the main repo's
   // .git was implicitly writable and objects/refs grants were never truly
-  // exercised (verified live: a real worker commit failed with "unable to
-  // create temporary file"). Under the user's home, only the explicit
-  // grants count.
+  // exercised (a real worker commit failed with "unable to create temporary
+  // file"). Under the user's home, only the explicit grants count.
   const root = mkdtempSync(join(home2(), ".dev", "tmp-sb-gitwork-"));
   const repo = join(root, "repo");
   mkdirSync(repo, { recursive: true });
@@ -319,7 +318,7 @@ test("ENFORCEMENT: git operations work in a sandboxed worktree", { skip: !IS_MAC
   sb(["git", "switch", "-q", "dev/x"]); // switching back needs the namespace ref too
   sb(["git", "update-ref", "refs/remotes/origin/dev/x", "HEAD"]); // git push's final step
 
-  // Scope: the agent owns ITS namespace. Writes to .git/config, the host
+  // Scope: the agent owns its namespace. Writes to .git/config, the host
   // repo's own branches (outside dev/*), or packed-refs must be denied even
   // though objects/ is writable. Branch creation under dev/* is allowed
   // (that is the orchestrator's namespace).
@@ -336,25 +335,25 @@ test("ENFORCEMENT: git operations work in a sandboxed worktree", { skip: !IS_MAC
   assert.equal(denyWrite(join(root, "repo", ".git", "config")), false, ".git/config must stay non-writable");
   assert.equal(denyWrite(join(root, "repo", ".git", "refs", "heads", "main")), false, "host branch (outside dev/*) must stay non-writable");
   assert.equal(denyWrite(join(root, "repo", ".git", "refs", "heads", "release", "v1")), false, "other-namespace ref must stay non-writable");
-  // packed-refs: the HOST's ref storage — denied even though its .lock
+  // packed-refs: the host's ref storage — denied even though its .lock
   // sibling (taken by every ref transaction) is granted
   if (!existsSync(join(root, "repo", ".git", "packed-refs"))) {
     writeFileSync(join(root, "repo", ".git", "packed-refs"), "# pack-refs-with: peeled\n");
   }
   assert.equal(denyWrite(join(root, "repo", ".git", "packed-refs")), false, "packed-refs must stay non-writable");
 
-  // gh-stack (gh extension): its state files + locks live FLAT in the shared
+  // gh-stack (gh extension): its state files + locks live flat in the shared
   // .git and every mutation opens gh-stack-operation.lock first — without
   // the namespace regex grant `gh stack rebase/push/sync` dies with EPERM
   // and agents fall back to manual cherry-pick rebuilds. The grant is a
-  // regex, so exercise both plain and DOT-PREFIXED (atomic-write temp)
+  // regex, so exercise both plain and dot-prefixed (atomic-write temp)
   // names, plus the packed-refs.lock transaction sibling.
   const allowWrite = (f: string): boolean => denyWrite(f);
   assert.ok(allowWrite(join(root, "repo", ".git", "gh-stack-operation.lock")), "gh-stack operation lock must be writable");
   assert.ok(allowWrite(join(root, "repo", ".git", "gh-stack")), "gh-stack state file must be writable");
   assert.ok(allowWrite(join(root, "repo", ".git", ".gh-stack-123456")), "gh-stack atomic-write temp must be writable");
   assert.ok(allowWrite(join(root, "repo", ".git", "packed-refs.lock")), "packed-refs.lock must be writable");
-  // the agent's OWN branch ref: writable (ref update already proved it)
+  // the agent's own branch ref: writable (ref update already proved it)
   assert.ok(existsSync(join(root, "repo", ".git", "refs", "heads", "dev", "x")));
   rmSync(root, { recursive: true, force: true });
 });
@@ -392,11 +391,11 @@ test("ENFORCEMENT: gateway port reachable, unrelated loopback port denied", { sk
   }
   assert.equal(direct, "SECRET-LOCAL");
 
-  // Gateway port (nothing listening): allowed to TRY → instant refusal → 000.
+  // Gateway port (nothing listening): allowed to try → instant refusal → 000.
   const gwCode = sb(["/usr/bin/curl", "-s", "-m", "5", "-o", "/dev/null", "-w", "%{http_code}", "http://localhost:7777/"]);
   assert.equal(gwCode.trim(), "000");
 
-  // Unrelated loopback service: POLICY-denied (cannot connect).
+  // Unrelated loopback service: policy-denied (cannot connect).
   const otherCode = sb(["/usr/bin/curl", "-s", "-m", "5", "-o", "/dev/null", "-w", "%{http_code}", `http://localhost:${otherPort}/`]);
   assert.equal(otherCode.trim(), "000", "unrelated loopback service must be policy-denied");
 
@@ -439,7 +438,7 @@ test("ENFORCEMENT: keychain unreadable in sandbox (securityd mach deny)", { skip
     run(["unlock-keychain", "-p", "sandbox-test-pw", name]);
     run(["add-generic-password", "-s", "dev-sb-test", "-a", "worker", "-w", "s3cret-probe", kc]);
 
-    // Control: unsandboxed read MUST succeed (else the harness is broken and
+    // Control: unsandboxed read must succeed (else the harness is broken and
     // a sandboxed failure would prove nothing).
     assert.equal(run(["find-generic-password", "-s", "dev-sb-test", "-w", kc]).trim(), "s3cret-probe");
 
@@ -469,8 +468,8 @@ test("tmpdir probe: current profile passes; unresolved-tmp profile FAILS (regres
   const good = await sandboxTmpProbe(p);
   assert.equal(good.ok, true, `current profile should pass: ${good.detail}`);
 
-  // Regression guard: a profile whose tmpdir allow is NOT resolved
-  // (/var/folders raw instead of /private/var/folders) must FAIL the probe —
+  // Regression guard: a profile whose tmpdir allow is not resolved
+  // (/var/folders raw instead of /private/var/folders) must fail the probe —
   // this exact bug crashed sandboxed workers with EPERM on pi-bash-*.log.
   const rawTmpAllow = seatbeltProfile(p).replaceAll(
     '/private/var/folders',
@@ -569,7 +568,7 @@ test("run.sh: anti-hang env — CI + npm_config_yes after env.sh so per-task env
   const base = runShContent(7777, undefined, undefined, undefined, {});
   assert.match(base, /export CI="true"/);
   assert.match(base, /export npm_config_yes="true"/);
-  // ordering: env.sh sourced BEFORE the defaults, so env.sh wins on conflict
+  // ordering: env.sh sourced before the defaults, so env.sh wins on conflict
   const envPos = base.indexOf("env.sh");
   const ciPos = base.indexOf('export CI="true"');
   assert.ok(envPos !== -1 && ciPos > envPos, "anti-hang defaults must come after env.sh");
@@ -613,7 +612,7 @@ test("seatbelt: linearBrokerPort emits a localhost allow next to the gateway all
   rmSync(p.root, { recursive: true, force: true });
 });
 
-// --- grants ENFORCEMENT (macOS) ------------------------------------------------
+// --- grants enforcement (macOS) ------------------------------------------------
 
 test("ENFORCEMENT: unix socket connect denied by default, allowed via unixSockets grant", { skip: !IS_MAC && "macOS only", timeout: 20000 }, async () => {
   const { createServer } = await import("node:net");

@@ -321,7 +321,7 @@ async function main(): Promise<void> {
     }
     case "_workflow-supervisor": {
       // Internal: detached workflow supervisor (spawned by --review). Hidden
-      // from HELP by design.
+      // from HELP.
       const taskId = positional[0];
       if (!taskId) process.exit(1);
       await cmdSupervisor(taskId);

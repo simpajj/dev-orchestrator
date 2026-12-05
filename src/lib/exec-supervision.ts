@@ -1,27 +1,27 @@
 /**
- * Supervised command execution — the HARNESS-OWNED replacement for raw
+ * Supervised command execution — the harness-owned replacement for raw
  * shell spawns inside worker agents (spec §4).
  *
- * Failure mode addressed: an agent launches a script that stalls; the
- * agent-supplied timeout kills (at best) the immediate shell while worker
- * children survive as orphans — or the timeout itself is advisory and the
- * run hangs forever, burning tokens on nothing.
+ * Failure mode: an agent launches a script that stalls; the agent-supplied
+ * timeout kills (at best) the immediate shell while worker children survive
+ * as orphans — or the timeout itself is advisory and the run hangs forever,
+ * burning tokens on nothing.
  *
  * Ownership model (spec §4 "Timeout semantics"):
- *   1. Agent-provided timeout — ADVISORY: honored when SHORTER, capped
- *      when longer or absent.
- *   2. Harness command timeout — AUTHORITATIVE: every command gets a
+ *   1. Agent-provided timeout — advisory: honored when shorter, capped when
+ *      longer or absent.
+ *   2. Harness command timeout — authoritative: every command gets a
  *      deadline even when the agent supplies none.
  *   3. Process cleanup deadline — independently enforced: SIGTERM grace,
  *      then SIGKILL, then a hard stop on the cleanup itself.
  *   4. Overall worker deadline — enforced by the supervisor elsewhere.
  *
- * Implementation: the child runs in its OWN PROCESS GROUP (POSIX
+ * Implementation: the child runs in its own process group (POSIX
  * `detached: true`), so the whole tree — piped children, holdouts — is
- * signalled with one kill(-pgid). DETACHED grandchildren escape the group
+ * signalled with one kill(-pgid). Detached grandchildren escape the group
  * (they get a group of their own), so after the group kill an ancestry
  * sweep over the live process table reaps anything left. Termination is
- * graceful first, forced second, bounded always; survivors are REPORTED,
+ * graceful first, forced second, bounded always; survivors are reported,
  * never silently dropped.
  */
 
@@ -71,7 +71,7 @@ const DEFAULTS = {
   cleanupTimeoutMs: 10_000,
 };
 
-/** Effective deadline: the SHORTER of the advisory and harness timeouts. */
+/** Effective deadline: the shorter of the advisory and harness timeouts. */
 export function effectiveTimeoutMs(agentTimeoutMs: number | undefined, harnessTimeoutMs: number): number {
   if (agentTimeoutMs !== undefined && Number.isFinite(agentTimeoutMs) && agentTimeoutMs > 0) {
     return Math.min(agentTimeoutMs, harnessTimeoutMs);
@@ -204,7 +204,7 @@ export function supervisedExec(
       }
       resolve({
         // Harness-enforced timeout reports 124 (GNU timeout convention),
-        // regardless of how the tree actually died.
+        // regardless of how the tree died.
         exitCode: timedOut ? 124 : aborted ? (exitCode ?? 130) : exitCode,
         timedOut,
         aborted,
@@ -260,7 +260,7 @@ export function supervisedExec(
       finish();
     });
 
-    // The authoritative end: process EXIT (not stream close — detached
+    // The authoritative end: process exit (not stream close — detached
     // grandchildren can hold the pipes open long after the child died).
     child.on("exit", (code, signalName) => {
       exitCode = code !== null ? code : 128 + signalNumber(signalName ?? "SIGTERM");

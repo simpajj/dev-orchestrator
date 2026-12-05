@@ -57,7 +57,7 @@ export interface MergePolicyCheck {
 
 /**
  * Check whether a merge satisfies the local approval policy.
- * This is evaluated BEFORE the interactive confirmation.
+ * This is evaluated before the interactive confirmation.
  */
 export function checkMergePolicy(task: Task, yesFlag: boolean): MergePolicyCheck {
   const policy = loadPolicy();

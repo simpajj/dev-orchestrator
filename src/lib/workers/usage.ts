@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
  * Token/cost aggregation from captured Pi event streams (events.jsonl).
  *
  * Pi's JSON stream records per-message usage on `message_end` events for
- * ASSISTANT messages (input/output/cache/reasoning token counts plus a
+ * assistant messages (input/output/cache/reasoning token counts plus a
  * provider-reported cost breakdown). The same usage object is echoed on
  * `turn_end` and `agent_end` — summing those would double-count, so only
  * `message_end` rows feed the totals. This mirrors the project's evidence
@@ -71,9 +71,9 @@ function pushUnique(list: string[], value: unknown): void {
 }
 
 /**
- * Parse a raw events.jsonl capture into a usage summary. Tolerant by
- * design: malformed lines, unknown event types, and missing usage fields
- * are skipped — the totals simply reflect what the stream provably recorded.
+ * Parse a raw events.jsonl capture into a usage summary. Malformed lines,
+ * unknown event types, and missing usage fields are skipped; the totals
+ * reflect only what the stream recorded.
  */
 export function summarizeUsage(text: string): UsageSummary {
   const usage = emptyUsage();

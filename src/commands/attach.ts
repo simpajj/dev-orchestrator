@@ -13,10 +13,10 @@ export interface AttachOptions {
 /**
  * dev attach: bring the task's session to the foreground.
  *
- * Backend semantics differ by design:
+ * Backend semantics differ:
  * - rex: focus the pane in the CLI, then best-effort ask the Rex app to
  *   display the session (Remote Control).
- * - tmux: focus the pane INSIDE tmux, then turn THIS terminal into the
+ * - tmux: focus the pane inside tmux, then turn this terminal into the
  *   session's client (`tmux attach`). Detach with ctrl-b d. There is no GUI
  *   to push into — without a client the session is invisible, which is why
  *   `focus` alone shows nothing. Already inside tmux? switch-client instead

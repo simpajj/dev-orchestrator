@@ -146,7 +146,7 @@ function incompleteMousePrefix(input: string): string {
 
 /**
  * Parse SGR mouse reports (`\x1b[<b;x;yM`). Wheel up/down and left clicks are
- * exposed; drags and other buttons are ignored. Clicks are used ONLY to
+ * exposed; drags and other buttons are ignored. Clicks are used only to
  * select a task row — never to dispatch an action. Incomplete sequences are
  * returned as `rest` so a sequence split across stdin chunks is never
  * dropped.

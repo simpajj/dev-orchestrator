@@ -3,7 +3,7 @@ import { loadConfig } from "./config.ts";
 
 /**
  * Best-effort completion notification: terminal bell + macOS notification
- * (osascript). Fire-and-forget by design — a failed notification must never
+ * (osascript). Fire-and-forget: a failed notification must never
  * fail the command that produced the news.
  *
  * Enabled by default; `notify: false` in ~/.dev/config.json disables both

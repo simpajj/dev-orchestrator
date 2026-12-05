@@ -5,7 +5,7 @@
  * `~/.dev/reviews/<task-id>/<started-at>/findings.md` (format contract in
  * lib/review/workflow.ts reviewPrompt): one `### [blocking|minor|info]
  * <title>` section per finding under `## Findings`, preceded by a
- * `## Summary`. `--from-review` feeds the BLOCKING findings back into the
+ * `## Summary`. `--from-review` feeds the blocking findings back into the
  * implementation worker as a follow-up assignment.
  *
  * Everything here is pure (text in, decisions out) so the gating rules —
@@ -30,10 +30,10 @@ export interface FindingsDoc {
 }
 
 /**
- * Parse a findings.md document. Tolerant on purpose (the format is
+ * Parse a findings.md document. Tolerant (the format is
  * reviewer-model output, not machine-generated): unknown `##` sections are
  * skipped, findings keep their full section text, and a "None." under
- * `## Findings` simply yields zero findings.
+ * `## Findings` yields zero findings.
  */
 export function parseFindings(text: string): FindingsDoc {
   const doc: FindingsDoc = { summary: "", findings: [], counts: { blocking: 0, minor: 0, info: 0 } };

@@ -1,7 +1,7 @@
 import type { Config } from "./config.ts";
 
 /**
- * Commit-message and pull-request conventions — an ORCHESTRATOR concern
+ * Commit-message and pull-request conventions — an orchestrator concern
  * (repo-level concerns like code style live in the repo's AGENTS.md).
  *
  * Consistency across runs comes from three things: one canonical text for
@@ -17,14 +17,14 @@ import type { Config } from "./config.ts";
  * migrations always require human review, no exceptions.
  *
  * The full rules live in DEFAULT_RISK_GUIDELINES, a separate section of
- * the conventions document — deliberately NOT inside the overridable PR
+ * the conventions document — not inside the overridable PR
  * section: a config override may restyle descriptions, but cannot waive
  * the risk assessment or its hard floor for human review.
  *
  * Precedence: config override (prompts.commit / prompts.pullRequest /
  * prompts.verification / prompts.report in ~/.dev/config.json, replaces
  * the built-in section entirely) > built-in defaults > repository AGENTS.md (wins
- * where it specifies a DIFFERENT format — a repo's history is still the
+ * where it specifies a different format — a repo's history is still the
  * repo's). This applies to the commit, PR and verification sections
  * only; the risk guidelines, worktree safety and GitHub access sections
  * are always appended.
@@ -150,7 +150,7 @@ export const DEFAULT_VERIFICATION_CONVENTIONS = `Verification conventions — ho
 - If the repository's AGENTS.md specifies how to run its tests, it wins.`;
 
 /**
- * Read-only investigation/audit report rules. Appended INSTEAD of the
+ * Read-only investigation/audit report rules. Appended instead of the
  * commit/PR conventions for `dev spawn --read-only`; overridable via
  * prompts.report. The report is the only deliverable, so it leads with the
  * verdict and cites exact locations rather than narrating the investigation.
@@ -199,7 +199,7 @@ export function conventionsDocument(prompts?: Config["prompts"]): string {
 }
 
 /**
- * The conventions document for read-only report runs: report rules ONLY
+ * The conventions document for read-only report runs: report rules only
  * (no commit, PR, risk, GitHub-access or verification sections). A
  * prompts.report override replaces the built-in report section entirely,
  * exactly like the commit/PR/verification overrides.

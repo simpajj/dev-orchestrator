@@ -32,7 +32,7 @@ export function workspaceMap(repos: Array<{ worktree: string; repoRoot: string }
 }
 
 /**
- * Write the workspace map into the worker run dir (NOT the worktree — the
+ * Write the workspace map into the worker run dir (not the worktree — the
  * repo must stay clean) and return the path, ready for
  * pi --append-system-prompt <path>.
  */

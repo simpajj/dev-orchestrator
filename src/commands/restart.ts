@@ -23,23 +23,24 @@ export interface RestartOptions {
 }
 
 /**
- * dev restart: relaunch the agent in the EXISTING session, resuming the
+ * dev restart: relaunch the agent in the existing session, resuming the
  * previous pi conversation.
  *
- * Why this exists: the launcher regenerates its system-prompt appendices
- * (conventions, context dirs, workspace map) per launch, and pi applies the
- * CURRENT flags to a resumed session — so a restart is how `dev edit`'s
- * changes reach a live agent WITHOUT losing the chat. `dev stop` +
- * `dev start` instead creates a brand-new session (fresh conversation).
+ * Restart exists because the launcher regenerates its system-prompt
+ * appendices (conventions, context dirs, workspace map) per launch, and pi
+ * applies the current flags to a resumed session — so a restart is how
+ * `dev edit`'s changes reach a live agent without losing the chat.
+ * `dev stop` + `dev start` instead creates a brand-new session (fresh
+ * conversation).
  *
  * Retention mechanics: pi sessions are JSONL files under the agent dir's
  * sessions/, laid out per-cwd. Which agent dir holds the previous session
  * depends on how the last run was launched: un-sandboxed runs use the
  * default agent dir (~/.pi/agent), sandboxed runs use the run's private
- * pi-agent copy. Restart LOCATES the session file across both, and — for a
+ * pi-agent copy. Restart locates the session file across both, and — for a
  * sandboxed relaunch — copies it into the new run's pi-agent (the sandbox
  * denies the default agent dir) preserving the relative layout. Resume then
- * happens by explicit FILE PATH, sidestepping agent-dir resolution.
+ * happens by explicit file PATH, sidestepping agent-dir resolution.
  */
 export async function cmdRestart(opts: RestartOptions): Promise<void> {
   const resolution = resolveTask(opts.slug, await repoRootFrom(process.cwd()));
@@ -106,7 +107,7 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
     for (const note of sb.grants?.notes ?? []) info(`  sandbox grant: ${note}`);
   }
 
-  // Locate the previous session FILE and, for sandboxed relaunches, copy it
+  // Locate the previous session file and, for sandboxed relaunches, copy it
   // into the new run's private agent dir (shared helper — also used by
   // dev start).
   const resume = resolvePiSessionResume(prevRunDir, sandboxOn ? workerAgentDir : undefined);
@@ -115,7 +116,7 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
   if (resume.carried) info("  pi session files carried into the new run's agent dir");
 
   // Multi-repo workspace map + conventions + context — regenerated fresh so
-  // the resumed session picks up the CURRENT system-prompt appendices.
+  // the resumed session picks up the current system-prompt appendices.
   const workspaceMapPath = repos.length > 1 ? writeWorkspaceMap(runDir, repos) : undefined;
   const conventionsPath = join(runDir, "conventions.md");
   writeFileSync(conventionsPath, conventionsDocument(config.prompts));

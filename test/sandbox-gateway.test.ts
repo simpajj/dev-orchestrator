@@ -6,7 +6,7 @@ import { connect as tcpConnect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Addresses are CONSTRUCTED, never written as literals (literal IPs get
+// Addresses are constructed, never written as literals (literal IPs get
 // mangled by tooling redaction before reaching the file).
 const LB = [127, 0, 0, 1].join(".");
 const PUBLIC_A = [93, 184, 216, 34].join(".");
@@ -94,7 +94,7 @@ test("decideDestination: allowlist + subdomain", async () => {
 test("decideDestination: port 22 joins the allowed set only when configured (ssh pushes via CONNECT proxy)", async () => {
   // Default: port 22 denied (ssh has no direct egress).
   assert.equal((await decideDestination("github.com", 22, opts(), new Set())).decision, "deny");
-  // With --ssh-port (gh grant): port 22 allowed — but ONLY for allowlisted
+  // With --ssh-port (gh grant): port 22 allowed — but only for allowlisted
   // hosts; the allowlist still gates every destination.
   const ssh = opts({ allowlist: ["github.com"], allowedPorts: [443, 80, 22] });
   assert.equal((await decideDestination("github.com", 22, ssh, new Set())).decision, "allow");
@@ -169,15 +169,15 @@ test("decideDestination: audit reasons carry the approval surface", async () => 
   assert.equal((await decideDestination("a.example", 443, o, grants)).reason, "approved for this run (macos-dialog)");
   assert.equal((await decideDestination("b.example", 443, o, grants)).reason, "approved for this task (macos-dialog)");
   assert.equal((await decideDestination("c.example", 443, o, grants)).reason, "approval timed out (macos-dialog)");
-  // Headless skip: NOT a user decision — the audit must not claim it was.
+  // Headless skip: not a user decision — the audit must not claim it was.
   assert.equal((await decideDestination("d.example", 443, o, grants)).reason, "denied (no approval surface available)");
   assert.equal((await decideDestination("e.example", 443, o, grants)).reason, "denied by user (macos-dialog)");
 });
 
 // A denied host must not re-open a dialog on retry: fetchWithRetry-style
-// clients re-request a denied host within seconds (verified live: one
-// denied version check produced 3 dialogs in 3 seconds). The cached reason
-// keeps the audit honest about the dialog count.
+// clients re-request a denied host within seconds (one denied version check
+// produced 3 dialogs in 3 seconds). The cached reason keeps the audit accurate
+// about the dialog count.
 test("decideDestination: run-scoped denies cached — no re-prompt on retry", async () => {
   const grants = new Set<string>();
   let approvals = 0;
@@ -406,7 +406,7 @@ test("gateway MITM: TLS-terminates the credential host, swaps the auth header, r
       credentialToken: "test-real-token",
       mitmTls: { key: ca.leafKeyPem, cert: ca.leafCertPem },
       mitmUpstreamOverride: { host: LB, port: fake.port },
-      mitmUpstreamRejectUnauthorized: false, // test upstream cert has no chain the gateway trusts... actually it IS the task leaf; keep explicit
+      mitmUpstreamRejectUnauthorized: false, // test upstream cert has no chain the gateway trusts... it is the task leaf; keep explicit
     }),
   );
 
@@ -484,9 +484,9 @@ test("gateway MITM: non-credential hosts stay opaque tunnels even with MITM acti
       resolve: async () => [{ address: PUBLIC_A, family: 4 }],
     }),
   );
-  // CONNECT to a NON-credential host: the gateway tunnels (opaque); with a
+  // CONNECT to a non-credential host: the gateway tunnels (opaque); with a
   // blackholed destination the socket just hangs, so assert on the 200 + that
-  // no TLS handshake completes from the CLIENT side (it talks to example.com
+  // no TLS handshake completes from the client side (it talks to example.com
   // through the tunnel, not to us). Simplify: assert CONNECT succeeded.
   const status = await new Promise<number>((resolve) => {
     const sock = tcpConnect({ host: LB, port: gw.port }, () => {

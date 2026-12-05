@@ -429,7 +429,7 @@ test("LSP client: one warm process, didOpen/didChange sync, all five queries", {
     assert.equal(starts.length, 1);
     assert.equal(registered.client.isRunning, true);
 
-    // processId is null on purpose: typescript-language-server's watchdog
+    // processId is null: typescript-language-server's watchdog
     // kills itself when process.kill(processId, 0) throws, which is exactly
     // what happens under a worker sandbox (EPERM).
     const init = JSON.parse(readFileSync(server + ".init", "utf8").trim().split("\n")[0]!);

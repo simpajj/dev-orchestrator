@@ -26,7 +26,7 @@ const run = promisify(execFile);
  * Argv: _gateway --task <id> --log <net-log.jsonl> [--port-file <path>]
  *          [--linear-port-file <path>] [--secrets-stdin]
  *
- * Secrets (gh token / Linear key / MITM leaf keypair) arrive via a ONE-TIME
+ * Secrets (gh token / Linear key / MITM leaf keypair) arrive via a one-time
  * stdin JSON handshake and live in memory only — never on disk, never in env.
  *
  * Approval: macOS dialog (Allow for this run / Always for this task /
@@ -59,7 +59,7 @@ export async function cmdGateway(opts: {
     // hosts the config already allows.
     allowedPorts: opts.sshPort ? [443, 80, 22] : undefined,
     // Re-read the config on every decision: editing ~/.dev/config.json
-    // applies to RUNNING gateways without a restart.
+    // applies to running gateways without a restart.
     getAllowlist: () =>
       mitmActive ? [...new Set([GH_CREDENTIAL_HOST, GH_UPLOADS_HOST, ...sandboxConfigAllowlist()])] : sandboxConfigAllowlist(),
     grants,
@@ -168,13 +168,13 @@ export function approvalPromptText(
 
 /**
  * Build the AppleScript for the approval dialog. Plain AppleScript:
- * `choose from list` (display dialog caps at 3 buttons — error -50,
- * verified live). NSAlert styling was tried and REVERTED: from a faceless
- * osascript process it must fight for activation (policy, runloop pump,
- * makeKeyAndOrderFront) and still arrived without focus (Dock bounce,
- * verified live), while plain AppleScript dialogs are presented by the
- * AppleScript runtime itself and front reliably. Extracted for testing —
- * the parse logic must match the choice list exactly.
+ * `choose from list` (display dialog caps at 3 buttons — error -50).
+ * NSAlert styling was tried and reverted: from a faceless osascript process
+ * it must fight for activation (policy, runloop pump, makeKeyAndOrderFront)
+ * and still arrived without focus (Dock bounce), while plain AppleScript
+ * dialogs are presented by the AppleScript runtime itself and front
+ * reliably. Extracted for testing — the parse logic must match the choice
+ * list exactly.
  */
 export function approvalScript(taskId: string, host: string, port: number, info?: ApprovalRequestInfo): string {
   const choices = ["Allow for this run", "Always for this task", "Always for all tasks", "Deny"];
@@ -214,7 +214,7 @@ async function approvalDialog(
   if (process.env.DEV_SANDBOX_APPROVE !== "true") {
     // The gateway is spawned by the orchestrator with this set; anything
     // else (manual runs, CI) has no user watching — fail closed, and say
-    // so in the audit: a silent skip is NOT a user decision.
+    // so in the audit: a silent skip is not a user decision.
     return { decision: "deny", surface: "none" };
   }
   const script = approvalScript(taskId, host, port, info);

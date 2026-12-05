@@ -4,7 +4,7 @@
  *
  * Flow:
  *   dev spawn <slug> --plan --prompt "..."
- *     → a PLAN-ONLY worker runs in a read-only worktree (Seatbelt denies
+ *     → a plan-only worker runs in a read-only worktree (Seatbelt denies
  *       writes there) and its final response is the plan
  *     → the detached supervisor saves it to
  *       ~/.dev/projects/<repo-key>/plans/<task-id>.md and marks the task
@@ -26,7 +26,7 @@ import { mutateTaskIf, type Task } from "./state.ts";
 /**
  * The plan-only instruction appended to the user's task prompt (in place of
  * the closing instruction). The read-only worktree is enforced by the
- * sandbox; the prompt tells the worker what IS expected. The orchestrator
+ * sandbox; the prompt tells the worker what is expected. The orchestrator
  * (not the worker) saves the plan: the worker's final response is captured
  * in events.jsonl and persisted supervisor-side, so the plan survives even
  * if the worker tries to write files (denied) instead of responding.
@@ -55,7 +55,7 @@ export function approvedPrompt(rawPrompt: string, plan: string): string {
 }
 
 /**
- * Extract the plan from a completed planning run: the worker's LAST
+ * Extract the plan from a completed planning run: the worker's last
  * assistant response. Walks the raw event stream and keeps the final
  * message_end with assistant text content (intermediate narration is
  * ignored — joining all messages would corrupt a multi-paragraph plan).
@@ -102,7 +102,7 @@ export type FinalizePlanResult =
 
 /**
  * Supervisor-side finalization of a completed planning run: persist the
- * extracted plan and flip the task to awaiting_approval. Called BEFORE the
+ * extracted plan and flip the task to awaiting_approval. Called before the
  * generic outcome recording so the status transition survives (outcome
  * recording only flips running/starting → stopped).
  *

@@ -1,11 +1,11 @@
 /**
  * Uniform argv parsing for the dev CLI. Global flags may appear anywhere,
  * including before the command (e.g. `dev --repo X spawn a --prompt ...`).
- * Exported so tests can pin the parser behavior — notably that EVERY
+ * Exported so tests can pin the parser behavior — notably that every
  * space-separated value flag is listed in VALUE_FLAGS (a missing entry
  * silently turned `--linear-port-file <path>` into a boolean flag and the
  * path into a positional arg, which left the linear broker's port file
- * unwritten: verified live).
+ * unwritten).
  */
 
 export interface ParsedArgs {

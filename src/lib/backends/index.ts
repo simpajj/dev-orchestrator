@@ -6,7 +6,7 @@ import { tmuxAvailable, tmuxBackend } from "./tmux.ts";
 /**
  * Backend resolution.
  *
- * Choice order (decided at session-CREATION time — `dev start` / `dev spawn`
+ * Choice order (decided at session-creation time — `dev start` / `dev spawn`
  * — and persisted on the task; every later command routes by task.backend):
  *   1. explicit `--backend` flag
  *   2. `terminal.backend` in ~/.dev/config.json

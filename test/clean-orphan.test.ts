@@ -25,14 +25,14 @@ test("cmdClean: task whose repoRoot (a worktree) was deleted out from under it",
   git(core, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"]);
 
   // A parent task worktree (as `dev new` would create inside core), then a
-  // child task created FROM INSIDE it — the child's recorded repoRoot is the
+  // child task created from inside it — the child's recorded repoRoot is the
   // parent worktree.
   const wtA = join(parent, "core.worktrees", "parent-task");
   git(core, ["worktree", "add", "-q", "-b", "dev/parent-task", wtA, "main"]);
   const child = await createTask(wtA, "child-task");
   assert.equal(child.worktree, join(parent, "core.worktrees", "parent-task.worktrees", "child-task"));
 
-  // Delete the parent worktree AND the child worktree out from under git.
+  // Delete the parent worktree and the child worktree out from under git.
   rmSync(join(parent, "core.worktrees"), { recursive: true, force: true });
   assert.ok(git(core, ["branch", "--list", "dev/child-task"]), "child branch still registered in core");
 

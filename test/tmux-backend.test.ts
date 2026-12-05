@@ -220,7 +220,7 @@ test("migration from v4: rex fields renamed, backend pinned to rex, backup kept"
   };
   writeFileSync(join(dir, "tasks.json"), JSON.stringify(v4, null, 2));
 
-  // readTasks performs the EAGER migration (backup + write) on first read.
+  // readTasks performs the eager migration (backup + write) on first read.
   const tasks = loadTasks(repo);
   const auth = tasks.find((t) => t.id === "auth") as Task;
   assert.equal(auth.backend, "rex");

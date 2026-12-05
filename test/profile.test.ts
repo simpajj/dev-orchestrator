@@ -21,7 +21,7 @@ const LINEAR_ISSUE_JSON = `{
   "comments": []
 }`;
 
-test("parseIssueJson: the verified linear-cli shape resolves all three fields", () => {
+test("parseIssueJson: the linear-cli shape resolves all three fields", () => {
   const issue = parseIssueJson(LINEAR_ISSUE_JSON);
   assert.equal(issue.identifier, "ACME-1");
   assert.equal(issue.title, "List all transactions");

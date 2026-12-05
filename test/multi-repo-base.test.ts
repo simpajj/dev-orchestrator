@@ -17,7 +17,7 @@ function git(cwd: string, args: string[]): string {
 }
 
 /** Two sibling repos named core and web-app under a tmp parent. Returns the
- *  REAL path (macOS tmpdir() is under /var, a symlink to /private/var — git
+ *  real path (macOS tmpdir() is under /var, a symlink to /private/var — git
  *  resolves it, and state keys must match what repoRootFrom() resolves). */
 function initRepo(parent: string, name: string): string {
   const path = join(parent, name);
@@ -165,7 +165,7 @@ test("createTask: adopts an orphan branch — checks out a worktree, records the
   git(core, ["worktree", "prune"]);
 
   const task = await createTask(core, "adopted");
-  // Checked out the EXISTING branch — HEAD is its tip, not a fresh commit.
+  // Checked out the existing branch — HEAD is its tip, not a fresh commit.
   assert.equal(git(task.worktree, ["rev-parse", "HEAD"]), git(core, ["rev-parse", "dev/adopted"]));
   // Recorded base is the fork point (parent of the branch's own commit).
   assert.equal(task.base, git(core, ["rev-parse", "dev/adopted~1"]));
@@ -238,7 +238,7 @@ test("createMultiRepoTask: invalid base still fails atomically when a repo has a
   const web = initRepo(parent, "web-app");
   git(core, ["branch", "dev/adopt-atomic", "main"]); // orphan in core
 
-  // web-app has no such branch — base validation must fail BEFORE the core
+  // web-app has no such branch — base validation must fail before the core
   // checkout happens (mutations are deferred until all checks pass).
   await assert.rejects(
     () => createMultiRepoTask([core, web], "adopt-atomic", "dev/missing-base"),
@@ -329,7 +329,7 @@ test("createTask: base missing locally resolves to origin/<ref> automatically", 
   git(core, ["fetch", "-q", "origin"]);
   git(core, ["branch", "--set-upstream-to=origin/main", "main"]);
 
-  // The stacked branch exists ONLY on the remote (teammate pushed it).
+  // The stacked branch exists only on the remote (teammate pushed it).
   git(originRepo, ["branch", "dev/stack", "main"]);
   git(core, ["fetch", "-q", "origin"]);
   assert.equal(git(core, ["branch", "--list", "dev/stack"]), "", "no local dev/stack");

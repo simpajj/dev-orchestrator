@@ -2,9 +2,9 @@
  * Deterministic execution checkpoint (handoff) — a durable representation
  * of a worker's progress independent of its conversation history (spec §6).
  *
- * Written by the SUPERVISOR from observable evidence (the monitor engine's
- * snapshot over the captured event stream + live git state). It deliberately
- * contains NO transcript: a different model starting a fresh conversation
+ * Written by the supervisor from observable evidence (the monitor engine's
+ * snapshot over the captured event stream + live git state). It contains no
+ * transcript: a different model starting a fresh conversation
  * gets the task, the evidence, and the next recommended action — the diff
  * itself carries the rest.
  *
@@ -27,7 +27,7 @@ export interface Checkpoint {
   issue?: string;
   updatedAt: string;
   /** Lightweight execution phase — informational, inferred from evidence.
-   *  NOT a rigid state machine: it describes what the evidence shows. */
+   *  not a rigid state machine: it describes what the evidence shows. */
   phase: "investigating" | "planning" | "implementing" | "verifying" | "reviewing" | "completed";
   task: {
     /** The original prompt (verbatim, for the recovery prompt). */

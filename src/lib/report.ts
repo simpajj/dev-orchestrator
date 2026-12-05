@@ -2,7 +2,7 @@
  * Read-only investigation/audit reports (`dev spawn --read-only`).
  *
  * The worker runs with the task worktree(s) denied for writes by the
- * sandbox, and its FINAL assistant response is the report. The detached
+ * sandbox, and its final assistant response is the report. The detached
  * supervisor saves that response to
  * ~/.dev/projects/<repo-key>/reports/<task-id>.md; `dev report <slug>`
  * prints it back. Nothing is committed and no PR is created.
@@ -18,7 +18,7 @@ import { extractFinalAssistantText } from "./plan.ts";
 /**
  * The read-only instruction appended to the task prompt (in place of the
  * closing instruction, never suppressed by --raw). The sandbox enforces the
- * no-write rule; the prompt tells the worker what IS expected.
+ * no-write rule; the prompt tells the worker what is expected.
  */
 export const REPORT_INSTRUCTION = `READ-ONLY REPORT RUN — the worktree is READ-ONLY: do not create, modify, or
 delete any file, and do not run state-changing commands. Do not commit,

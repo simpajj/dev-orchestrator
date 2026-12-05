@@ -6,10 +6,10 @@
  * line) and carry an HMAC-SHA256 signature. This makes local tampering
  * detectable: changing or removing an entry breaks the chain or signature.
  *
- * Note: the signing key lives on the same machine (~/.dev/audit/key), so a
- * determined attacker with full user access can forge entries. The goal is
- * to catch accidental or opportunistic tampering and to provide a durable,
- * append-only record of merge decisions.
+ * The signing key lives on the same machine (~/.dev/audit/key), so a
+ * determined attacker with full user access can forge entries. This catches
+ * accidental or opportunistic tampering and provides a durable, append-only
+ * record of merge decisions.
  */
 
 import {

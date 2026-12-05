@@ -12,7 +12,7 @@ export interface DoctorOptions {
 }
 
 /**
- * dev doctor: diagnose lifecycle inconsistencies across ALL projects.
+ * dev doctor: diagnose lifecycle inconsistencies across all projects.
  * Report-only by default; --fix applies only safe, well-understood repairs.
  * Never kills sessions, never touches worktrees or branches.
  * --kill-runners additionally terminates orphaned test-runner processes

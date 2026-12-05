@@ -6,7 +6,7 @@
  * never ran). It aggregates what the captured evidence can prove: turns,
  * tool calls, command timeouts, recoveries, anomalies, deviations, token
  * usage and estimated cost (provider-reported — an estimate, never billing
- * data). This is what makes model comparison possible WITHOUT a benchmark
+ * data). This makes model comparison possible without a benchmark
  * framework: same task, different model, compare execution.json.
  *
  * Also here: the incremental JSONL tail the supervisor uses to watch the
@@ -104,7 +104,7 @@ export interface TailResult {
 
 /**
  * Read complete new lines from a growing JSONL file. Tolerates truncation
- * and rotation: if the file SHRANK (rewritten), restart from zero.
+ * and rotation: if the file shrank (rewritten), restart from zero.
  */
 export function tailJsonl(path: string, state: TailState): TailResult {
   let text: string;
@@ -163,7 +163,7 @@ export function parseMonitorLines(lines: string[]): MonitorLogEntry[] {
       const parsed = JSON.parse(trimmed) as MonitorLogEntry;
       if (typeof parsed.type === "string") out.push(parsed);
     } catch {
-      // tolerant by design
+      // tolerant
     }
   }
   return out;

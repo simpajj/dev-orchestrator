@@ -246,7 +246,7 @@ export class LspClient {
         child.once("error", (err) => reject(err));
       });
       await this.request("initialize", {
-        // Deliberately null. typescript-language-server starts a 3s watchdog
+        // Null. typescript-language-server starts a 3s watchdog
         // that calls process.kill(processId, 0) and exits(1) when that throws.
         // Sandboxed workers (Seatbelt) deny signalling other processes with
         // EPERM, so a real pid makes the server kill itself three seconds into

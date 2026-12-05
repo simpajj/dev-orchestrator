@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Addresses are CONSTRUCTED, never written as literals (literal IPs get
+// Addresses are constructed, never written as literals (literal IPs get
 // mangled by tooling redaction before reaching the file).
 const LB = [127, 0, 0, 1].join(".");
 
@@ -80,7 +80,7 @@ test("linear broker: forwards GraphQL with the key attached server-side; respons
       req.end(body);
     });
 
-  // Workers send NO auth header at all (zero-secret: not even a dummy).
+  // Workers send no auth header at all (zero-secret: not even a dummy).
   const res = await post(JSON.stringify({ query: "query TeamIssues { team { id } }" }));
   assert.equal(res.status, 200);
   assert.match(res.body, /teams/);

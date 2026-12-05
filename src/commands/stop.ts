@@ -9,7 +9,7 @@ export interface StopOptions {
   slug: string;
 }
 
-/** dev stop: end the agent AND destroy the session. */
+/** dev stop: end the agent and destroy the session. */
 export async function cmdStop(opts: StopOptions): Promise<void> {
   const resolution = resolveTask(opts.slug, await repoRootFrom(process.cwd()));
   if (resolution.kind !== "found") fail(resolutionError(opts.slug, resolution)!);

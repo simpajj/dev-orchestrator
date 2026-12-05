@@ -48,7 +48,7 @@ function makeTask(id: string, extra: Partial<Task> = {}): Task {
   };
 }
 
-/** Run upsertTask in a REAL separate process (true cross-process concurrency). */
+/** Run upsertTask in a real separate process (true cross-process concurrency). */
 function childUpsert(stateRoot: string, repoRoot: string, task: Task): void {
   const script = join(stateRoot, `upsert-${task.id}-${Math.random().toString(36).slice(2)}.mjs`);
   writeFileSync(
@@ -332,7 +332,7 @@ test("resolveTask: cwd repo scopes first, global fallback, ambiguity surfaced", 
     upsertTask(repoB, makeTask("shared-slug"));
     upsertTask(repoA, makeTask("only-a"));
 
-    // Inside repo A: cwd scopes FIRST — shared-slug resolves to A even
+    // Inside repo A: cwd scopes first — shared-slug resolves to A even
     // though B also has it (existing semantics preserved).
     const inA = resolveTask("shared-slug", repoA);
     assert.equal(inA.kind, "found");

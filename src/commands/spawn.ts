@@ -59,9 +59,9 @@ export interface SpawnOptions {
   review?: boolean;
   /** Explicitly disable sandboxing (default: on). */
   sandbox?: string; // "off" | undefined
-  /** Terminal backend for a NEW session (auto | rex | tmux); default config. */
+  /** Terminal backend for a new session (auto | rex | tmux); default config. */
   backend?: string;
-  /** Start a FRESH pi conversation even when the previous run warrants resume. */
+  /** Start a fresh pi conversation even when the previous run warrants resume. */
   fresh?: boolean;
   /**
    * Force resume of the previous pi conversation even when its run was
@@ -82,7 +82,7 @@ export interface SpawnOptions {
   /**
    * Plan-first execution. true: plan-only run (read-only worktree; the final
    * response is saved as the plan and the task stops at awaiting_approval).
-   * false: explicitly NOT a plan run (dev approve — a profile's plan: true
+   * false: explicitly not a plan run (dev approve — a profile's plan: true
    * must not re-enter plan mode). undefined: fall back to the profile.
    */
   plan?: boolean;
@@ -118,9 +118,9 @@ part of your instructions). Do not push.`;
 
 /**
  * Closing instruction for profiles with closing: "pr" — commit, publish,
- * open DRAFT pull requests. Draft on purpose: opening a PR publishes it to
- * the team; turning it ready-for-review is a human decision. The body must
- * carry the full ## Risk assessment (it is part of the conventions the
+ * open draft pull requests. Drafts are intentional: opening a PR publishes
+ * it to the team; turning it ready-for-review is a human decision. The body
+ * must carry the full ## Risk assessment (it is part of the conventions the
  * worker already has).
  */
 function prCloseInstruction(isMulti: boolean): string {
@@ -155,7 +155,7 @@ function readPromptFile(path: string): string {
  * multi-repo tasks) the workspace map, the conventions document and the
  * profile's closing instruction (unless --raw), plus the read-only context
  * note. Shared by the real launch and `--dry-run` so the preview can never
- * drift from what actually runs.
+ * drift from what runs.
  */
 function composeWorkerPrompt(opts: {
   prompt: string;
@@ -224,7 +224,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   const model = opts.model ?? profile?.model ?? config.defaultModel;
   const thinking = opts.thinking ?? profile?.thinking ?? config.defaultThinking;
   // Execution modes come from the profile unless an explicit CLI option wins.
-  // Validate the combination BEFORE creating or mutating any task.
+  // Validate the combination before creating or mutating any task.
   const planMode = opts.plan === true || (opts.plan === undefined && (profile?.plan ?? false));
   const readOnly = opts.readOnly === true || (opts.readOnly === undefined && (profile?.readOnly ?? false));
   if (planMode && readOnly) {
@@ -303,7 +303,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   let repoRoot: string;
   if (resolution.kind === "ambiguous") fail(resolutionError(slug, resolution)!);
   // Dry run: everything above (and everything the report resolves) is
-  // read-only — resolution NEVER reaches task creation, env refresh, or any
+  // read-only — resolution never reaches task creation, env refresh, or any
   // backend/session code below.
   if (dryRun) {
     await spawnDryRunReport({ slug, opts, config, profile, model, thinking, prompt, issueRef, resolution, repoList, cwdRepoRoot });
@@ -349,8 +349,8 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   }
 
   // Context dirs: colon-separated (single path still works). Explicit
-  // --context REPLACES the task's list; absent → the task's existing dirs.
-  // Injected into this run's prompt AND persisted so later interactive
+  // --context replaces the task's list; absent → the task's existing dirs.
+  // Injected into this run's prompt and persisted so later interactive
   // starts/restarts carry it forward.
   let contextDirs: string[];
   if (opts.context !== undefined) {
@@ -379,13 +379,13 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   // absence (plan: false, from dev approve) defeats a profile's plan: true.
   // Closing instruction: profiles may swap the built-in commit-and-stop for
   // commit-push-draft-PR (closing: "pr") or omit it entirely (closing:
-  // "none"). --raw still skips conventions AND the closing instruction.
+  // "none"). --raw still skips conventions and the closing instruction.
   // Plan-only and read-only runs carry their own instruction instead (never
   // suppressed). Read-only always implies closing: "none".
   const closing = readOnly ? "none" : opts.closing ?? profile?.closing ?? "commit";
   const fullPrompt = composeWorkerPrompt({ prompt, taskRepos, raw: opts.raw === true, config, closing, contextDirs, planOnly: planMode, readOnly });
 
-  // Worker run artifacts live OUTSIDE the worktree (survive dev clean) under
+  // Worker run artifacts live outside the worktree (survive dev clean) under
   // the primary repo's state key. The pane gets the live stream via tee; the
   // raw JSONL is preserved on disk; pi's own exit code is captured by the
   // wrapper so the pipeline cannot mask it.
@@ -396,7 +396,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   const eventsPath = join(workerDir, "events.jsonl");
   const exitCodePath = join(workerDir, "exit-code");
 
-  // Plan-first: record the plan intent BEFORE the launch so a crash still
+  // Plan-first: record the plan intent before the launch so a crash still
   // leaves a reviewable plan (the supervisor finalizes it on completion).
   // Re-planning an already-approved task resets the approval gate.
   const planFile = planPath(primaryRoot, task.id);
@@ -442,7 +442,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
 
   // Sandbox (default ON; --sandbox=off disables): OS-enforced filesystem +
   // network policy around the whole worker process tree. Plan-only and
-  // read-only runs get READ-ONLY worktrees: no worktree is writable, the
+  // read-only runs get read-only worktrees: no worktree is writable, the
   // run dir is; Seatbelt gets an explicit file-write deny for each.
   const sandboxOn = opts.sandbox !== "off";
   const lockWorktrees = planMode || readOnly;
@@ -481,8 +481,8 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
     info("  sandbox: OFF (--sandbox=off)");
   }
   // Resume the previous pi conversation when recovering from a run that did
-  // NOT complete (crash recovery, dev retry): the agent keeps its memory of
-  // partial work — the worktree state matches it. A COMPLETED previous run
+  // not complete (crash recovery, dev retry): the agent keeps its memory of
+  // partial work — the worktree state matches it. A completed previous run
   // means this prompt is a new assignment: fresh conversation. --fresh
   // (dev retry) always skips resume.
   const prevImplRun = latestWorkerRun(task, "implementation");
@@ -506,9 +506,9 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
 
   // Crash recovery: a task whose session survived a launch crash gets
   // its worker relaunched in that session (new run artifacts, same session).
-  // The run entry is recorded HERE too: without it, outcome classification
-  // would read the PREVIOUS run's events.jsonl and misattribute results
-  // (verified gap — the old relaunch path returned before persisting).
+  // The run entry is recorded here too: without it, outcome classification
+  // would read the previous run's events.jsonl and misattribute results
+  // (the old relaunch path returned before persisting).
   if (task.sessionId) {
     try {
       const relaunched = await relaunchInSession(task, primaryRoot, workerArgs, "Worker");
@@ -542,7 +542,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
         info(`  report file: ${reportFile}`);
         info(`Next: dev report ${task.id} after the worker completes`);
       }
-      // The supervisor now owns outcome recording AND execution monitoring
+      // The supervisor now owns outcome recording and execution monitoring
       // for every headless worker (not only sandboxed/reviewed ones).
       spawnSupervisorDetached(task.id);
       return;
@@ -556,7 +556,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
     }
   }
 
-  // Backend choice happens HERE, at session creation, and is persisted on
+  // Backend choice happens here, at session creation, and is persisted on
   // the task — every later command routes by this field.
   const kind = await resolveBackendKind(
     opts.backend !== undefined
@@ -565,7 +565,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   ).catch((err: unknown) => fail(err instanceof Error ? err.message : String(err)));
   const backend = backendOfKind(kind);
 
-  // Persist "starting" BEFORE creating external resources so a crash during
+  // Persist "starting" before creating external resources so a crash during
   // launch leaves a recoverable record (dev doctor resets to "new").
   task.status = "starting";
   upsertTask(primaryRoot, task);
@@ -581,7 +581,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   task.shellPaneId = session.shellPaneId;
   upsertTask(primaryRoot, task);
 
-  // Split view: worker runs beside the shell in the SAME window.
+  // Split view: worker runs beside the shell in the same window.
   const workerPaneId = session.shellPaneId
     ? await backend.split(session.sessionId, {
         cwd: task.worktree,
@@ -649,7 +649,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
  * `dev spawn --dry-run`: resolve everything a real spawn resolves (profile
  * merged with flags, Linear issue + placeholder substitution, context dirs,
  * repos, base refs, the exact composed prompt) and print it — then return
- * WITHOUT creating worktrees, branches, task state, run artifacts, sandbox
+ * without creating worktrees, branches, task state, run artifacts, sandbox
  * profiles or terminal sessions. Every step here is read-only.
  */
 interface SpawnDryRunInput {
@@ -688,7 +688,7 @@ async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
           ? "profile prompt (inline)"
           : "--prompt";
 
-  // Resolve repos and context dirs FIRST (read-only) — a dry run fails
+  // Resolve repos and context dirs first (read-only) — a dry run fails
   // exactly where the real spawn would fail, before any output.
   let repoPlans: Array<TaskRepo & { notes: string[] }>;
   let contextDirs: string[];
@@ -790,7 +790,7 @@ function validatedContextDirs(value: string): string[] {
 }
 
 /**
- * Read-only repo plan for a NEW task: resolve each repo root, the standard
+ * Read-only repo plan for a new task: resolve each repo root, the standard
  * worktree path, and the base ref the way createTask/createMultiRepoTask
  * would (scoped --base entries, upstream default, remote fallback, unborn
  * HEAD), and collect the conflicts creation would surface.

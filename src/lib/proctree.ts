@@ -2,13 +2,13 @@
  * Process-tree discovery and termination.
  *
  * The harness owns process lifecycle (spec §4): killing the immediate
- * shell does NOT terminate descendants — on macOS orphans reparent to
+ * shell does not terminate descendants — on macOS orphans reparent to
  * launchd and burn CPU for days (see lib/runners.ts for the detection
  * side of that failure class). This module is the termination side:
  *
- * - discover the live process table ONCE (ps), then reason about ancestry
+ * - discover the live process table once (ps), then reason about ancestry
  *   against that snapshot — no per-pid syscalls in loops;
- * - prefer PROCESS GROUPS (kill -pgid) so a forked worker tree dies as a
+ * - prefer process groups (kill -pgid) so a forked worker tree dies as a
  *   unit; fall back to per-pid signals for processes that changed groups;
  * - graceful first (SIGTERM), forced second (SIGKILL), both bounded by
  *   deadlines the caller configures — a cleanup that hangs is itself a
@@ -155,7 +155,7 @@ export interface KillTreeResult {
 /**
  * Terminate a process tree: SIGTERM the reachable groups, wait the grace
  * period, SIGKILL whatever remains, and stop at the hard cleanup deadline.
- * Identity is verified against the SNAPSHOT (taken before any signal) so a
+ * Identity is verified against the snapshot (taken before any signal) so a
  * recycled PID is never signalled: a pid that no longer matches the
  * snapshot's pgid is skipped as stale.
  */
@@ -172,7 +172,7 @@ export async function killTree(rootPid: number, snapshot: ProcRow[], opts: KillO
   const groups = [...new Set(processGroupsOf(rootPid, snapshot))];
   const started = Date.now();
 
-  // Graceful: TERM every reachable group — EXCEPT our own (signalling our
+  // Graceful: TERM every reachable group — except our own (signalling our
   // own group would take the caller down with the target).
   const mine = await ownPgid();
   for (const pgid of groups) {
@@ -217,7 +217,7 @@ export async function killTree(rootPid: number, snapshot: ProcRow[], opts: KillO
  * Terminate specific pids (no group assumption): SIGTERM all, wait the
  * grace period, SIGKILL survivors, stop at the hard cleanup deadline.
  * Used by the supervisor's backstop when a single command subtree must die
- * WITHOUT taking down the agent process itself (per-pid signals never
+ * without taking down the agent process itself (per-pid signals never
  * touch the parent).
  */
 export async function killPids(pids: number[], opts: KillOptions = {}): Promise<KillTreeResult> {

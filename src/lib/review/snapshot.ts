@@ -10,15 +10,16 @@ const run = promisify(execFile);
  * Review snapshot: an isolated, frozen view of the implementation for the
  * reviewer.
  *
- * Verified mechanics:
+ * Mechanics:
  * - `git worktree add --detach <review-wt> <branch>` is legal even while the
  *   branch is checked out in the implementation worktree; the reviewer sees
  *   committed state and can `git diff <base>` with full history (shared
  *   object store) — without ever touching the implementation branch.
- * - Uncommitted + untracked files are COPIED over from the implementation
- *   worktree (git status --porcelain -z, robust for special characters), so
- *   the reviewer sees the exact working state, frozen — including uncommitted
- *   DELETIONS, which are mirrored (the committed state still has the file).
+ * - Uncommitted + untracked files are copied over from the implementation
+ *   worktree (git status --porcelain -z, which handles special characters),
+ *   so the reviewer sees the exact working state, frozen — including
+ *   uncommitted deletions, which are mirrored (the committed state still has
+ *   the file).
  *   The implementation worktree is byte-identical before/after.
  * - The reviewer works in a detached-HEAD worktree: even if it commits, the
  *   implementation branch is untouched.
@@ -38,7 +39,7 @@ export function reviewWorktreePath(repo: TaskRepo): string {
 
 /**
  * Build (or rebuild) the review snapshot for a repo. Idempotent: an existing
- * review worktree is force-removed and recreated from the CURRENT branch
+ * review worktree is force-removed and recreated from the current branch
  * state, so a review retry always sees fresh changes.
  */
 export async function buildReviewSnapshot(repo: TaskRepo, base: string): Promise<ReviewSnapshot> {
@@ -59,7 +60,7 @@ export async function buildReviewSnapshot(repo: TaskRepo, base: string): Promise
     const status = entry.slice(0, 2);
     let path = entry.slice(3);
     if (status.includes("R") || status.includes("C")) {
-      // rename/copy: the NEW path follows as the next NUL field
+      // rename/copy: the new path follows as the next NUL field
       i++;
       path = entries[i] ?? path;
     }

@@ -137,7 +137,7 @@ test("resolveCloneDirs: defaults to [], global list, profile override", () => {
   assert.deepEqual(resolveCloneDirs(global, { cloneDirs: undefined }), ["node_modules"]);
   // Profile override wins entirely.
   assert.deepEqual(resolveCloneDirs(global, { cloneDirs: ["vendor", ".cache"] }), ["vendor", ".cache"]);
-  // An explicit EMPTY profile list disables cloning for that profile.
+  // An explicit empty profile list disables cloning for that profile.
   assert.deepEqual(resolveCloneDirs(global, { cloneDirs: [] }), []);
 });
 
@@ -279,14 +279,14 @@ test("createTask: clones configured dirs into the NEW worktree", async () => {
   const core = initRepo(parent, "core");
   mkdirSync(join(core, "node_modules", "leftpad"), { recursive: true });
   writeFileSync(join(core, "node_modules", "leftpad", "index.js"), "module.exports = 1;\n");
-  // Nested .env file: copyEnvFiles only propagates ROOT-level .env* files,
+  // Nested .env file: copyEnvFiles only propagates root-level .env* files,
   // so a nested one can only reach the worktree via cloning — which must
   // never happen (env-blocking rules).
   mkdirSync(join(core, "packages", "app"), { recursive: true });
   writeFileSync(join(core, "packages", "app", ".env"), "SECRET=1\n");
 
   const task = await createTask(core, "clone-task-1", undefined, ["node_modules", "packages/app/.env"]);
-  // node_modules cloned; the nested .env NEVER cloned (env-blocking rules).
+  // node_modules cloned; the nested .env never cloned (env-blocking rules).
   assert.equal(existsSync(join(task.worktree, "node_modules", "leftpad", "index.js")), true);
   assert.equal(existsSync(join(task.worktree, "packages", "app", ".env")), false);
 

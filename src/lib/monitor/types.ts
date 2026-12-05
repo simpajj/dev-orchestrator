@@ -1,13 +1,13 @@
 /**
- * Shared shapes for the execution monitor — consumed by BOTH the in-Pi
+ * Shared shapes for the execution monitor — consumed by both the in-Pi
  * worker extension (exact, in-process view: pre-execution tool calls,
  * blocking decisions) and the detached supervisor (backstop: tails the
  * captured events.jsonl). Keeping one engine means both views agree on
  * thresholds and vocabulary; neither invents its own semantics.
  *
- * The engine is deliberately small: it observes events that are already
+ * The engine is small: it observes events that are already
  * available (Pi JSON stream / extension callbacks) and emits decisions.
- * It is NOT an agent framework — no LLM judging, no second source of
+ * It is not an agent framework — no LLM judging, no second source of
  * truth for worker state (task state stays in tasks.json).
  */
 

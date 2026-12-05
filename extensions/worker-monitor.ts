@@ -1,9 +1,9 @@
 /**
- * dev-orchestrator worker monitor — a Pi extension loaded into HEADLESS
+ * dev-orchestrator worker monitor — a Pi extension loaded into headless
  * worker sessions (dev spawn's run.sh passes it via -e).
  *
  * Role split (spec §1 "architectural boundaries"): this extension observes
- * and intervenes WITHIN the conversation; it never owns worker lifecycle.
+ * and intervenes within the conversation; it never owns worker lifecycle.
  * Kill/restart/escalate decisions belong to the detached supervisor
  * (dev _workflow-supervisor), which reads this extension's evidence.
  *
@@ -12,7 +12,7 @@
  *   assistant messages, turns) into the shared monitor engine
  *   (src/lib/monitor/engine.ts) — the same engine the supervisor runs over
  *   the captured stream, so both views agree by construction;
- * - BLOCKS tool calls proposed in an assistant response that substantially
+ * - blocks tool calls proposed in an assistant response that substantially
  *   drifted out of the expected language, and asks (once) for English;
  * - exposes warm `lsp_*` tools backed by one lazy-started, persistent
  *   typescript-language-server child (cwd = task worktree) for definitions,
@@ -23,7 +23,7 @@
  *   thresholds and writing recovery-needed markers at the recovery ones;
  * - discovers the repository's own commands and warns about, then blocks,
  *   repeated bypasses of them (npx jest vs npm test);
- * - replaces the bash tool with a SUPERVISED executor: the harness owns
+ * - replaces the bash tool with a supervised executor: the harness owns
  *   process lifecycle — every command runs in its own process group under
  *   an authoritative deadline the agent cannot disable (its timeout is
  *   advisory), and stalled trees are terminated TERM→KILL with bounded
@@ -153,7 +153,7 @@ export default function workerMonitor(pi: {
   );
 
   /** Tool calls this extension blocked (their tool_execution_end errors are
-   *  NOT real command failures and must not feed the failing-command loop). */
+   *  not real command failures and must not feed the failing-command loop). */
   const blockedCalls = new Set<string>();
 
   /** Progress-report state: awaiting the model's answer → capture as handoff. */
@@ -206,7 +206,7 @@ export default function workerMonitor(pi: {
   const lsp = registerLspTools(pi, { cwd: process.cwd() });
 
   // --- supervised bash -------------------------------------------------------
-  // Overrides the built-in bash tool: the HARNESS owns the deadline. The
+  // Overrides the built-in bash tool: the harness owns the deadline. The
   // agent's timeout is advisory (honored when shorter); every command runs
   // in its own process group and a stalled tree is terminated TERM→KILL
   // with a bounded cleanup — even when the agent supplied no timeout.
@@ -229,7 +229,7 @@ export default function workerMonitor(pi: {
       operations: {
         exec: async (command, cwd, options) => {
           const result = await supervisedExec(command, {
-            // pi's bash tool timeout is in SECONDS (resolveTimeoutMs ×1000
+            // pi's bash tool timeout is in seconds (resolveTimeoutMs ×1000
             // happens inside the default local ops — custom ops get the
             // raw input). Advisories are honored, never inflated.
             agentTimeoutMs: options.timeout !== undefined ? options.timeout * 1_000 : undefined,

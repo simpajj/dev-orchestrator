@@ -15,7 +15,7 @@ import { superviseImplRun, type SuperviseDeps } from "../src/lib/execution/super
 
 /**
  * Integration-level proof of the monitor pause: with a 1-minute run limit and
- * TWO fake minutes elapsing while the worker waits on ask_human, the
+ * Two fake minutes elapsing while the worker waits on ask_human, the
  * supervisor must not stop the run. Without PauseClock the limit check fires
  * on the next poll and returns interventionRequired.
  */

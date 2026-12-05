@@ -2,7 +2,7 @@ import type { WorkerExitResult } from "../review/workflow.ts";
 
 /**
  * Platform-independent sandbox description. Shared orchestration code
- * speaks ONLY this language; backend-specific details (seatbelt profiles,
+ * speaks only this language; backend-specific details (seatbelt profiles,
  * Docker flags, VM config) stay inside backend implementations.
  */
 export interface SandboxPolicy {
@@ -16,7 +16,7 @@ export interface SandboxPolicy {
   readOnlyPaths: string[];
   /** Pi's own session state store (worker writes session files there). */
   sessionStorePath: string;
-  /** The gateway the worker must route ALL traffic through. */
+  /** The gateway the worker must route all traffic through. */
   gatewayPort: number;
   /**
    * The linear credential broker (localhost HTTP, forwards GraphQL with the
@@ -34,7 +34,7 @@ export interface SandboxPolicy {
   unixSockets?: string[];
   /**
    * Extra file-read allows for specific files (e.g. a git signing pubkey).
-   * Placed AFTER the deny lines: the seatbelt profile is last-match-wins, so
+   * Placed after the deny lines: the seatbelt profile is last-match-wins, so
    * these poke precise holes through the broad secret denies without
    * re-allowing whole directories.
    */
@@ -42,12 +42,12 @@ export interface SandboxPolicy {
   /**
    * File-read deny patterns (seatbelt regex) applied after the broad allow:
    * root-level .env* files inside worktrees/snapshots. The copies exist for
-   * DEVELOPERS to start services; agents are denied reads via these.
+   * developers to start services; agents are denied reads via these.
    */
   deniedFileReadPatterns?: string[];
   /**
-   * Writable-path REGEXPS (seatbelt regex source over canonical absolute
-   * paths) for tool state that lives in the SHARED .git under flat file
+   * Writable-path regexps (seatbelt regex source over canonical absolute
+   * paths) for tool state that lives in the shared .git under flat file
    * names (gh-stack's stack state + locks) — a subpath grant there would
    * expose all of .git, a regex keeps it to the tool's own namespace.
    * Seatbelt-only: backends without regex write grants may ignore these
@@ -69,7 +69,7 @@ export interface SandboxPrepared {
  */
 export interface SandboxBackend {
   readonly name: string;
-  /** Capability check. NOT ok → callers must fail closed. */
+  /** Capability check. Not ok → callers must fail closed. */
   available(): Promise<{ ok: boolean; reason?: string }>;
   /** Materialize the policy; returns the argv prefix for the worker command. */
   prepare(policy: SandboxPolicy): Promise<SandboxPrepared>;

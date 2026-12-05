@@ -2,7 +2,8 @@
  * Model-initiated human escalation — the file-based IPC used by the worker
  * extension and the orchestrator.
  *
- * Why files: a sandboxed headless worker may write ONLY its run directory.
+ * Files rather than sockets because a sandboxed headless worker may write
+ * only its run directory.
  * The extension therefore writes `input-request.json` there and blocks; the
  * detached supervisor (outside the sandbox) notices it, persists the pending
  * question on the task record, transitions the task to `needs_input`, sends
@@ -10,8 +11,9 @@
  * `input-answer.json` into the same run directory and clears the task state.
  * The extension polls for the answer and returns it as the tool result.
  *
- * No state-file imports here on purpose: this module is loaded inside the
- * worker (and by unit tests) without pulling the orchestrator's state graph.
+ * This module has no state-file imports: it is loaded inside
+ * the worker (and by unit tests) without pulling the orchestrator's state
+ * graph.
  */
 
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
@@ -219,7 +221,7 @@ export class PauseClock {
     return true;
   }
 
-  /** End a pause; returns the duration of THIS pause (0 when not paused). */
+  /** End a pause; returns the duration of this pause (0 when not paused). */
   resume(): number {
     if (this.pausedAt === null) return 0;
     const duration = Math.max(0, this.now() - this.pausedAt);

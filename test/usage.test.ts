@@ -30,7 +30,7 @@ test("summarizeUsage: sums assistant message_end usage, counts turns, ignores ec
         usage: { input: 100, output: 20, cacheRead: 5, cacheWrite: 3, reasoning: 7, totalTokens: 135, cost: { input: 0.01, output: 0.02, cacheRead: 0, cacheWrite: 0, total: 0.03 } },
       },
     }),
-    // turn_end echoes the same usage — must NOT double-count
+    // turn_end echoes the same usage — must not double-count
     JSON.stringify({
       type: "turn_end",
       message: { role: "assistant", usage: { input: 100, output: 20, totalTokens: 135, cost: { total: 0.03 } } },

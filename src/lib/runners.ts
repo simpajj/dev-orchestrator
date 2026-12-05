@@ -8,7 +8,7 @@
  * forever; real cases have survived for days (see `dev doctor`).
  *
  * Detection is ancestry-based, not name-based: a runner process is
- * orphaned only when its ancestor chain reaches pid 1 WITHOUT passing
+ * orphaned only when its ancestor chain reaches pid 1 without passing
  * through a live agent process (pi, the dev CLI, a workflow supervisor).
  * A runner under a live session is never reported — agents are allowed
  * to run slow suites.
@@ -25,8 +25,7 @@ export interface RunnerProcess {
 }
 
 /**
- * Process commands that ARE a test runner (or its worker child). Deliberately
- * narrow — binary/script paths, not the word "jest" anywhere — so grep, editors
+ * Process commands that are a test runner (or its worker child). Narrow — binary/script paths, not the word "jest" anywhere — so grep, editors
  * and config files never match.
  */
 export const RUNNER_PATTERN =

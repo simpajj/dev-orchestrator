@@ -1,11 +1,11 @@
 /**
  * events.jsonl line → StreamEvent for the monitor engine.
  *
- * The supervisor runs the SAME engine over the captured stream that the
+ * The supervisor runs the same engine over the captured stream that the
  * worker extension runs in-process. The captured stream is the redacted,
  * complete record (Pi JSON mode, docs/json.md); this parser maps the
  * subset of event shapes the engine consumes and ignores the rest.
- * Tolerant by design: malformed lines yield nothing, never throw.
+ * Malformed lines yield nothing; parsing never throws.
  */
 
 import type { StreamEvent } from "./types.ts";

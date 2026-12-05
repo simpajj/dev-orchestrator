@@ -49,7 +49,7 @@ test("multi-repo snapshot: committed + uncommitted + untracked in each repo; imp
       branch: "dev/feat",
     };
     const webRepo: TaskRepo = { repoRoot: web, worktree: join(root, "web-app.worktrees", "feat"), branch: "dev/feat" };
-    // The impl worktrees in this test ARE the repo roots (simpler setup).
+    // The impl worktrees in this test are the repo roots (simpler setup).
     coreRepo.worktree = core;
     webRepo.worktree = web;
 
@@ -76,8 +76,8 @@ test("multi-repo snapshot: committed + uncommitted + untracked in each repo; imp
     // Reviewer-side diff works against base.
     const diff = execFileSync("git", ["diff", "main..dev/feat"], { cwd: s1.worktree }).toString();
     assert.match(diff, /deleteUser/);
-    // The reviewer's ACTUAL command: git diff <base> — working tree vs base,
-    // one command that captures committed AND uncommitted changes.
+    // The reviewer's actual command: git diff <base> — working tree vs base,
+    // one command that captures committed and uncommitted changes.
     const wtDiff = execFileSync("git", ["diff", "main"], { cwd: s1.worktree }).toString();
     assert.match(wtDiff, /deleteUser/); // committed change
     assert.match(wtDiff, /tweak/); // uncommitted change
@@ -127,7 +127,7 @@ test("review prompt covers all repos, cross-repo instructions, findings path; no
   assert.match(prompt, /\/findings\.md/);
   assert.match(prompt, /Do not commit or push/);
   // The diff command must be working-tree-vs-base (includes uncommitted),
-  // NOT a commit range against the impl branch (which would render empty).
+  // not a commit range against the impl branch (which would render empty).
   assert.match(prompt, /git -C \/s\/core diff main\n/);
   assert.doesNotMatch(prompt, /diff main\.\.dev\/x/);
   assert.match(prompt, /status --porcelain to see them/);

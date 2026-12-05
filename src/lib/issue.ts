@@ -10,9 +10,9 @@ const run = promisify(execFile);
  * credentials — workers never see this). Only three fields are needed:
  * the canonical identifier, the title, and Linear's own branch name —
  * which is exactly what "copy branch name" in the Linear UI yields
- * (verified live with linear-cli 3.1.0: flat slugs like
- * "acme-1-list-all-transactions"; branch naming is workspace-configurable
- * and may be slash-delimited, so sanitize).
+ * (linear-cli 3.1.0 emits flat slugs like "acme-1-list-all-transactions";
+ * branch naming is workspace-configurable and may be slash-delimited, so
+ * sanitize).
  */
 
 /** The subset of a Linear issue dev resolves for a task. */
@@ -25,7 +25,7 @@ export interface IssueRef {
 }
 
 /**
- * Parse `linear issue view <id> --json` output. Tolerant on purpose — the
+ * Parse `linear issue view <id> --json` output. Tolerant: the
  * CLI's JSON shape is its own contract and includes large comment bodies we
  * never touch. Throws when the identifier is missing (unparseable output,
  * wrong CLI version); branchName is optional and may be undefined.
@@ -46,7 +46,7 @@ export function parseIssueJson(text: string): IssueRef {
  * The dev task slug for an issue. Linear's branch name is the natural
  * choice — it is what the workflow copies today — but dev slugs must be a
  * single filesystem-safe segment ([a-z0-9-]); when a workspace's branch
- * naming is slash-delimited, the LAST segment is the meaningful one
+ * naming is slash-delimited, the last segment is the meaningful one
  * (team/user/id-slug → id-slug). Falls back to
  * `<identifier>-<slugged title>` when no branch name is available.
  * The result always satisfies dev's SLUG_RE.
@@ -76,7 +76,7 @@ export type IssuePlaceholderValues = {
 
 /**
  * Substitute {{placeholder}} tokens in a prompt template. Unknown or
- * unresolved placeholders FAIL rather than passing through: headless runs
+ * unresolved placeholders fail rather than passing through: headless runs
  * cost tokens, and a typo like {{issues}} would silently change meaning.
  */
 export function substitutePlaceholders(template: string, values: IssuePlaceholderValues): string {

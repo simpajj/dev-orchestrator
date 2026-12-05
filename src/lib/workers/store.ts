@@ -17,15 +17,15 @@ import type { SandboxPrepared } from "../sandbox/types.ts";
 
 /**
  * Worker launcher. Args: worktree, events.jsonl, exit-code, model, thinking,
- * prompt. When a sandbox profile is configured, pi runs under the PREFIX
- * argv (seatbelt); proxy env routes ALL traffic through the task gateway
+ * prompt. When a sandbox profile is configured, pi runs under the prefix
+ * argv (seatbelt); proxy env routes all traffic through the task gateway
  * (NO_PROXY=localhost exempts the linear credential broker).
  *
- * Zero-secret workers (see sandbox/grants.ts): the launcher env carries NO
+ * Zero-secret workers (see sandbox/grants.ts): the launcher env carries no
  * credentials — a dummy GH_TOKEN replaced server-side by the gateway's MITM,
  * the broker endpoint for the linear CLI, SSL_CERT_FILE pointing at the
  * CA bundle (dev CA + macOS system roots), and env-scoped git config:
- * - commit.gpgsign is forced false UNLESS the 1Password signing grant is on
+ * - commit.gpgsign is forced false unless the 1Password signing grant is on
  *   (sandbox denies the signing agent socket otherwise — with the grant,
  *   signatures go through op-ssh-sign with 1Password approval per sign).
  * - url.insteadOf redirects https://github.com/ remotes to ssh, so
@@ -37,11 +37,11 @@ import type { SandboxPrepared } from "../sandbox/types.ts";
 export interface RunShOptions {
   /**
    * Launcher env written to the 0600 env.sh sourced by the launcher. Under
-   * the zero-secret model these are NON-secrets (dummy token, endpoints,
+   * the zero-secret model these are non-secrets (dummy token, endpoints,
    * cert paths); the file stays 0600 for uniformity.
    */
   env?: Record<string, string>;
-  /** When true, do NOT force commit.gpgsign=false (1Password signing grant). */
+  /** When true, do not force commit.gpgsign=false (1Password signing grant). */
   signCommits?: boolean;
   /** Extra env-scoped git config entries (e.g. url.insteadOf for ssh pushes). */
   gitConfig?: Array<{ k: string; v: string }>;
@@ -102,7 +102,7 @@ export function runShContent(
   const prefixLine = sandboxPrefix && sandboxPrefix.length > 0 ? `PREFIX=(${sandboxPrefix.map((a) => JSON.stringify(a)).join(" ")})` : `PREFIX=()`;
   const agentDirLine = agentDir ? `export PI_CODING_AGENT_DIR="${agentDir}"` : "";
   const envSource = `_env="$(dirname "$0")/env.sh"; [ -f "$_env" ] && . "$_env"; unset _env`;
-  // Anti-hang defaults for tool-driven runs, AFTER env.sh so a per-task
+  // Anti-hang defaults for tool-driven runs, after env.sh so a per-task
   // env override wins. CI=true stops test runners from auto-entering
   // watch mode on a TTY (jest/vitest hang forever waiting for keystrokes
   // no one will send); npm_config_yes stops npx's interactive "Ok to
@@ -145,7 +145,7 @@ export const RUN_SH = runShContent();
 
 /**
  * Write the worker-launcher env file with 0600 perms — the launcher itself
- * (0755) only sources it. Under the zero-secret model this carries NON-secret
+ * (0755) only sources it. Under the zero-secret model this carries non-secret
  * launcher env (dummy GH_TOKEN, broker endpoint, cert path); legacy callers
  * may still pass secrets, which also stay out of the wide-readable launcher.
  */
@@ -250,7 +250,7 @@ export function findPiSessionFile(
 
 /**
  * Resolve pi-conversation resume for a relaunch (dev restart / dev start):
- * find the previous session FILE (private run-dir pi-agent first — sandboxed
+ * find the previous session file (private run-dir pi-agent first — sandboxed
  * runs — then the default agent dir) and, when the new run is sandboxed,
  * copy it into the new run's private agent dir preserving pi's per-cwd
  * layout (the seatbelt denies reads of the default agent dir). Returns the
@@ -318,10 +318,10 @@ export function attachPiSession(task: Task, outcome: WorkerOutcome | null): bool
 }
 
 /**
- * Aggregate token/cost usage for a task across ALL captured worker runs
+ * Aggregate token/cost usage for a task across all captured worker runs
  * (implementation + review). Interactive `dev start` sessions do not
- * capture event streams, so their usage is invisible by design. Returns
- * null when NO run captured any usage (never a fake zero).
+ * capture event streams, so their usage is invisible. Returns
+ * null when no run captured any usage (never a fake zero).
  */
 export function taskUsage(task: Task): UsageSummary | null {
   let total: UsageSummary | null = null;

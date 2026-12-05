@@ -6,29 +6,29 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 
 /**
- * Environment-file propagation into worktrees — FOR DEVELOPERS ONLY.
+ * Environment-file propagation into worktrees — for developers only.
  *
  * Worktrees don't carry untracked files (.env, .env.local, …) — developers
  * need them to start services from the worktree directories. This copies
- * UNTRACKED root-level `.env*` files from the main repo into the worktree
+ * untracked root-level `.env*` files from the main repo into the worktree
  * and marks them in the repo-wide `.git/info/exclude` so `git add -A` can
- * NEVER stage them (the copied file must not leak into the implementation
+ * never stage them (the copied file must not leak into the implementation
  * branch).
  *
- * AGENTS DO NOT GET THESE FILES: the sandbox profile denies read access to
+ * Agents do not get these files: the sandbox profile denies read access to
  * root-level .env* files in worktrees/snapshots (envDenyPatterns), so a
  * worker cannot read secrets even though the file is present on disk.
  * Agents run tests against services the developers start; they never need
  * the env values themselves.
  *
- * Per-worktree exclude files (<gitdir>/info/exclude) are NOT honored by git
- * for worktrees — verified empirically — hence the common-dir exclude.
+ * Per-worktree exclude files (<gitdir>/info/exclude) are not honored by git
+ * for worktrees, hence the common-dir exclude.
  *
  * Idempotent: safe to run at creation and on every launch (a refresh picks
  * up edits made to the main repo's .env after the task was created).
  */
 
-/** Untracked root-level `.env*` FILES (not dirs) in the main repo. */
+/** Untracked root-level `.env*` files (not dirs) in the main repo. */
 export function untrackedEnvFiles(repoRoot: string): string[] {
   try {
     return readdirSync(repoRoot).filter((f) => {
@@ -53,7 +53,7 @@ async function isTracked(repoRoot: string, file: string): Promise<boolean> {
   }
 }
 
-/** Append excludes to the COMMON git dir's info/exclude (repo-wide, idempotent). */
+/** Append excludes to the common git dir's info/exclude (repo-wide, idempotent). */
 async function excludeFromStaging(repoRoot: string, files: string[]): Promise<void> {
   let commonDir = repoRoot + "/.git";
   try {
@@ -85,7 +85,7 @@ import { readFileSync as readExclude } from "node:fs";
 /**
  * Copy untracked .env* files from repoRoot into the worktree and exclude
  * them from staging. Returns the copied file names. Idempotent; a refresh
- * overwrites the worktree copies with the CURRENT main-repo content.
+ * overwrites the worktree copies with the current main-repo content.
  */
 export async function copyEnvFiles(repoRoot: string, worktree: string): Promise<string[]> {
   const copied: string[] = [];

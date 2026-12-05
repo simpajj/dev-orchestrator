@@ -1,7 +1,7 @@
 /**
  * The `ask_human` Pi tool for headless workers.
  *
- * This is deliberately small and dependency-free beyond the IPC protocol so
+ * This is small and dependency-free beyond the IPC protocol so
  * it can be loaded by the worker extension (inside the sandbox) and unit
  * tested with a fake Pi registry. The tool blocks its own execution until
  * `dev answer` writes an answer; meanwhile the supervisor marks the task

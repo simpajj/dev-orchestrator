@@ -34,7 +34,7 @@ const run = promisify(execFile);
  * Owns the task's gateway lifetime, records worker outcomes, and — since
  * execution monitoring — watches the worker's event stream for loops,
  * language drift and stalled commands, enforcing the recovery ladder
- * (lib/execution/supervise.ts) OUTSIDE the agent.
+ * (lib/execution/supervise.ts) outside the agent.
  */
 export async function cmdSupervisor(taskId: string): Promise<void> {
   const deps = await buildSuperviseDeps(taskId);
@@ -52,7 +52,7 @@ export async function cmdSupervisor(taskId: string): Promise<void> {
     // the gateway.
     const outcome = await superviseImplRun(taskId, deps);
     // Plan-only runs: persist the plan and mark the task awaiting_approval
-    // BEFORE outcome recording flips running → stopped (finalizePlan's CAS
+    // before outcome recording flips running → stopped (finalizePlan's CAS
     // only applies while the task is still running).
     await finalizePlanIfRequested(taskId, deps, outcome.status);
     recordOutcome(taskId, outcome, deps);
@@ -104,7 +104,7 @@ function recordOutcome(taskId: string, outcome: SuperviseResult, deps: Supervise
 }
 
 /**
- * Plan-only runs (dev spawn --plan): on a COMPLETED run, save the worker's
+ * Plan-only runs (dev spawn --plan): on a completed run, save the worker's
  * final response as the plan and mark the task awaiting_approval. A failed,
  * interrupted or unknown outcome leaves the task as-is — dev retry re-runs
  * the planning worker. Idempotent: finalizePlan's CAS only applies while the
@@ -133,7 +133,7 @@ async function finalizePlanIfRequested(taskId: string, deps: SuperviseDeps, outc
 
 /**
  * Read-only runs (dev spawn --read-only / profile readOnly: true): on a
- * COMPLETED run, save the worker's final response as reports/<task-id>.md.
+ * completed run, save the worker's final response as reports/<task-id>.md.
  * Failed/interrupted/unknown runs leave any previous report untouched;
  * dev retry re-runs them read-only. Idempotent.
  */

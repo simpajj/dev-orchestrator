@@ -12,14 +12,14 @@ const run = promisify(execFile);
  * install per task. When configured (`worktree.cloneDirs` in
  * ~/.dev/config.json, per-profile override `profiles.<name>.cloneDirs`),
  * `dev new` / `dev spawn` clone listed directories from the main repo into
- * each NEW worktree with `cp -c -R` (macOS APFS clonefile: near-zero cost,
+ * each new worktree with `cp -c -R` (macOS APFS clonefile: near-zero cost,
  * no data duplication).
  *
  * Safety rules:
  * - Entries must be relative paths that stay inside the repo root — `..`
  *   traversal and absolute paths are rejected (an absolute path would clone
  *   arbitrary filesystem locations into a worktree an agent works in).
- * - Env-protected paths are NEVER cloned. The sandbox denies workers read
+ * - Env-protected paths are never cloned. The sandbox denies workers read
  *   access to root-level `.env*` files (lib/sandbox/seatbelt.ts
  *   envDenyPatterns); cloning one into a worktree would place a secrets file
  *   next to the agent. The check covers every path segment — strictly
@@ -45,7 +45,7 @@ export interface ClonePlan {
 }
 
 /**
- * Validate one cloneDirs entry as a RELATIVE path and return it normalized
+ * Validate one cloneDirs entry as a relative path and return it normalized
  * ("./node_modules/" → "node_modules"). Throws on empty entries, absolute
  * paths (leading "/", "~", Windows drive letters) and any ".." segment —
  * i.e. anything that could reach outside the repo root.
@@ -70,7 +70,7 @@ export function validateCloneDir(entry: string): string {
 
 /**
  * Validate an entry against a concrete repo root: relative syntax (see
- * validateCloneDir) AND containment — the resolved absolute path must stay
+ * validateCloneDir) and containment — the resolved absolute path must stay
  * strictly inside repoRoot. Returns the normalized relative path.
  */
 export function resolveCloneDirPath(repoRoot: string, entry: string): string {

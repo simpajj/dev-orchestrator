@@ -9,7 +9,7 @@ import { superviseImplRun, type SuperviseDeps } from "../src/lib/execution/super
 import type { GitEvidence } from "../src/lib/monitor/handoff.ts";
 
 /**
- * Integration fixture: a REAL state file (isolated DEV_STATE_ROOT) plus a
+ * Integration fixture: a real state file (isolated DEV_STATE_ROOT) plus a
  * fully-scripted dependency set. No live processes, no live model — the
  * events.jsonl files are synthesized, and the recovery relaunch is a
  * recording stub that mimics relaunchInSession's state effect.
@@ -139,7 +139,7 @@ test("recovery from a loop: kill, checkpoint, fresh session, same model", async 
   assert.deepEqual(fx.kills[0], [555, 43]);
   assert.deepEqual(fx.closedPanes[0], ["sess-1", "pane-1"]);
 
-  // A fresh session was launched with the SAME model (no escalation).
+  // A fresh session was launched with the same model (no escalation).
   assert.equal(fx.relaunches.length, 1);
   const args = fx.relaunches[0]!.args;
   assert.equal(args[0], "bash");
@@ -152,7 +152,7 @@ test("recovery from a loop: kill, checkpoint, fresh session, same model", async 
   assert.match(prompt, /checkpoint/); // deterministic evidence
   assert.match(prompt, /Commit message rules/); // conventions recomposed
 
-  // The recovery run is recorded as a NEW run, linked to the old one.
+  // The recovery run is recorded as a new run, linked to the old one.
   const task = findTask(fx.repoRoot, fx.task.id)!;
   const runs = task.workers!;
   assert.equal(runs.length, 2);
@@ -161,7 +161,7 @@ test("recovery from a loop: kill, checkpoint, fresh session, same model", async 
   assert.equal(task.execution?.recoveries, 1);
   assert.equal(task.execution?.recoveryInProgress, false);
 
-  // The recovery run dir lives INSIDE the old run dir (sandbox stays valid)
+  // The recovery run dir lives inside the old run dir (sandbox stays valid)
   // and got its own events file.
   assert.ok(runs[1]!.dir.startsWith(runs[0]!.dir));
   assert.ok(existsSync(join(runs[1]!.dir, "events.jsonl")));
@@ -271,7 +271,7 @@ test("stalled command backstop: kills the command subtree, not the agent", async
     { lines: COMPLETION_EVENTS, result: "exited", exitCode: 0 },
   ];
   const result = await superviseImplRun(fx.task.id, fx.deps());
-  // The command subtree (43) was killed; pid 42 (pi) was NOT targeted.
+  // The command subtree (43) was killed; pid 42 (pi) was not targeted.
   assert.deepEqual(fx.kills[0], [43]);
   assert.equal(result.summary?.commandTimeouts, 1);
   // Worker still completed normally afterwards.
@@ -346,7 +346,7 @@ test("recovery repoints DEV_MONITOR_LOG/DEV_RUN_DIR at the recovery dir", async 
   assert.match(env, envRe(newDir));
   // Untouched keys survive.
   assert.match(env, /GH_TOKEN='replaced-by-gateway'/);
-  // The OLD env.sh is not modified.
+  // The old env.sh is not modified.
   assert.match(readFileSync(join(fx.runDir, "env.sh"), "utf8"), envRe(fx.runDir));
 });
 

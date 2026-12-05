@@ -3,12 +3,12 @@ import { redactJsonlLine } from "../redact.ts";
 
 /**
  * Linear credential broker: a localhost HTTP service that holds the Linear
- * API key so WORKERS NEVER DO. Workers point the linear CLI at this broker
+ * API key so workers never do. Workers point the linear CLI at this broker
  * via LINEAR_GRAPHQL_ENDPOINT (the CLI's own override hook); the broker
  * forwards GraphQL to api.linear.app with the real key attached server-side.
  *
- * Threat model: a compromised worker can ISSUE Linear API calls through the
- * broker (inherent — that's the work), but cannot steal the key for use
+ * Threat model: a compromised worker can issue Linear API calls through the
+ * broker (inherent — that is the work), but cannot steal the key for use
  * elsewhere, offline replay, or exfiltration. Key rotation/revocation takes
  * effect immediately at the broker without touching worker state.
  *
@@ -153,7 +153,7 @@ async function handleRequest(
       method: "POST",
       headers: {
         "content-type": "application/json",
-        // The key NEVER appears in worker-visible traffic: workers send
+        // The key never appears in worker-visible traffic: workers send
         // unauthenticated requests; the broker attaches the header here.
         authorization: opts.apiKey,
         "user-agent": req.headers["user-agent"] ?? "linear-broker",

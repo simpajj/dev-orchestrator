@@ -20,7 +20,7 @@ async function gitWorktreeRemoveForce(repoRoot: string, path: string): Promise<v
 
 /**
  * Repo root to run git operations against for a task repo. Normally the
- * recorded repoRoot — but a task created from INSIDE another worktree records
+ * recorded repoRoot — but a task created from inside another worktree records
  * that worktree as its repoRoot, and it can be deleted out from under the
  * task ("spawn git ENOENT": git was spawned with a nonexistent cwd). Fall
  * back to the owning repo via dev's sibling layout
@@ -125,7 +125,7 @@ export async function cmdClean(opts: CleanOptions): Promise<void> {
     }
 
     if (await branchExists(root, r.branch)) {
-      // -D: agent branches are usually unmerged by design; merge is explicit (dev merge).
+      // -D: agent branches are usually unmerged; merge is explicit (dev merge).
       await deleteBranch(root, r.branch, true);
       info(`Deleted branch ${r.branch}`);
     } else {

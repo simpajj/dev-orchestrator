@@ -114,8 +114,8 @@ test("dashboard mouse: partial sequences survive across input chunks", () => {
 
 test("dashboard mouse: split SGR release bytes are swallowed (never `m` = merge)", () => {
   const filter = new MouseKeypressFilter();
-  // readline emits the report one character at a time (verified against
-  // Node's readline parser). The final lowercase m is the release report.
+  // readline emits the report one character at a time (matches Node's
+  // readline parser). The final lowercase m is the release report.
   for (const part of ["\x1b[<", "0", ";", "1", "0", ";", "5", "m"]) {
     assert.equal(filter.shouldIgnore(part), true, `must ignore mouse part ${JSON.stringify(part)}`);
   }

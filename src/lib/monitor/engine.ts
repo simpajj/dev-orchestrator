@@ -9,7 +9,7 @@
  * - the detached supervisor (backstop: tails events.jsonl; enforces
  *   wall-clock limits the agent cannot influence).
  *
- * Both run THIS engine so thresholds and semantics agree by construction.
+ * Both run this engine so thresholds and semantics agree by construction.
  *
  * Progress definition (spec §2): observable change, not more text.
  * Credited signals: a successful file mutation that is not churn, a bash
@@ -301,7 +301,7 @@ export class ExecutionMonitor {
   private checkConvention(command: string, toolCallId: string): MonitorDecision[] {
     const decisions: MonitorDecision[] = [];
 
-    // Worktree safety: Git has ONE stash stack per repository, shared by
+    // Worktree safety: Git has one stash stack per repository, shared by
     // every worktree. A parallel worker's stash can capture or overwrite
     // another worker's changes, so any `git stash` form is a violation.
     if (detectGitStash(command)) {
@@ -403,7 +403,7 @@ export class ExecutionMonitor {
       }
       this.anySuccessfulCmd = true;
       for (const key of this.editsSinceSuccessfulCmd.keys()) this.editsSinceSuccessfulCmd.set(key, 0);
-      // First success of a DISTINCT command is evidence of progress; a
+      // First success of a distinct command is evidence of progress; a
       // repeat success of the same command is not.
       if (!this.seenSuccessfulCmds.has(cmd)) {
         this.seenSuccessfulCmds.add(cmd);
@@ -459,7 +459,7 @@ export class ExecutionMonitor {
   }
 
   /**
-   * Forget a pending call that never really executed (blocked pre-flight).
+   * Forget a pending call that never executed (blocked pre-flight).
    * Its error result must not feed the failing-command loop.
    */
   discardPending(toolCallId: string): void {

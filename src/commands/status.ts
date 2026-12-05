@@ -72,7 +72,7 @@ async function inspect(repoRoot: string, task: Task, deep: boolean): Promise<Liv
       agent = task.status === "needs_input" ? "waiting" : "running";
       // Stall/runaway evidence for LIVE workers: last write age of the
       // implementation run's event stream + its tool-error count. Never
-      // computed while the worker deliberately waits for input.
+      // computed while the worker waits for input.
       if (task.status !== "needs_input") {
         const implDir = latestWorkerDir(task);
         signals = implDir ? liveSignals(join(implDir, "events.jsonl")) : undefined;
@@ -195,7 +195,7 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
     if (live.signals && (live.signals.stalled || live.signals.runaway)) {
       info(`  Worker          ${describeSignals(live.signals)}`);
     }
-    // Execution evidence (monitoring/recovery summary) — concise by design;
+    // Execution evidence (monitoring/recovery summary) — concise;
     // the full record is execution.json in the run dir.
     const execDir = latestWorkerDir(task);
     const execution = execDir ? readExecutionSummary(execDir) : null;

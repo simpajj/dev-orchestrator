@@ -13,16 +13,16 @@
  * - Every bash command is backstopped: if a tool_execution_start never
  *   gets its tool_execution_end within the harness deadline + cleanup
  *   margin, the command's process subtree is terminated per-pid (the
- *   agent process itself is NOT touched) and the event is recorded. This
+ *   agent process itself is not touched) and the event is recorded. This
  *   catches stalls the in-Pi supervised bash cannot see (extension absent,
  *   sandbox wedged) — independently of anything the model does.
  * - Run-level limits (max duration, estimated-cost budget) are enforced
- *   OUTSIDE the agent: the worker is stopped and intervention recorded.
+ *   outside the agent: the worker is stopped and intervention recorded.
  *
  * Recovery semantics (spec §7): stop the agent cleanly, verify the
  * process tree is gone, capture a deterministic checkpoint from evidence
- * + live git state, PRESERVE the worktree and branch untouched, and
- * relaunch a FRESH pi conversation in the same session with a recovery
+ * + live git state, preserve the worktree and branch untouched, and
+ * relaunch a fresh pi conversation in the same session with a recovery
  * prompt. Recovery runs live in a subdirectory of the original run dir so
  * the prepared sandbox (gateway, agent dir, seatbelt profile) stays valid.
  */
@@ -82,7 +82,7 @@ export interface SuperviseDeps {
   log(line: string): void;
   loadTask(taskId: string): Task | undefined;
   save(task: Task): void;
-  /** Bounded wait for the CURRENT run's worker process (seconds). */
+  /** Bounded wait for the current run's worker process (seconds). */
   awaitWorkerExit(sessionId: string, paneId: string, seconds: number): Promise<{ kind: "exited" | "timeout" | "failed"; exitCode: number | null }>;
   /** Close the worker pane after a kill (best-effort). */
   closePane(sessionId: string, paneId: string): Promise<void>;
@@ -124,11 +124,11 @@ interface WatchedCommand {
 }
 
 /**
- * Persist a worker's pending ask_human request and notify the human ONCE per
+ * Persist a worker's pending ask_human request and notify the human once per
  * request. Returns the request while it exists — the caller must pause all
  * execution-monitor timers and wait. The answer file may already exist while
  * the extension is still clearing the request; in that case the task state
- * was already restored by dev answer, so do NOT re-mark needs_input.
+ * was already restored by dev answer, so do not re-mark needs_input.
  */
 function pendingHumanInput(
   taskId: string,
@@ -166,7 +166,7 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
   const config = deps.loadConfig();
   const exec = resolveExecution(config.execution);
 
-  // The lineage loop: each iteration watches ONE worker run to its
+  // The lineage loop: each iteration watches one worker run to its
   // terminal state; recovery replaces the run and the loop continues.
   for (;;) {
     const task = deps.loadTask(taskId);
@@ -181,7 +181,7 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
       return { status: "unknown", reason: "no live session for the worker", interventionRequired: false, recoveries: 0, escalations: 0, summary: null };
     }
 
-    // Interactive runs are NEVER execution-monitored. The monitor's health
+    // Interactive runs are never execution-monitored. The monitor's health
     // model — observable progress per turn (file changes, new commands,
     // first-time reads) — is built for an unattended headless worker. A
     // user-driven session legitimately spends turns on reading, thinking
@@ -261,7 +261,7 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
     // --- watch this run -----------------------------------------------------
     let terminal: { status: WorkerStatus; reason?: string } | null = null;
     while (!terminal && !pendingRecovery) {
-      // Human escalation gate: the ask_human tool call is BLOCKED inside the
+      // Human escalation gate: the ask_human tool call is blocked inside the
       // worker. Nothing here may count that as a stall, kill a backstop, or
       // trigger recovery/limits while the human is thinking.
       const inputRequest = pendingHumanInput(taskId, run.dir, deps, notifiedInput);
@@ -301,7 +301,7 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
 
       const wait = await deps.awaitWorkerExit(sessionId, paneId, POLL_SECONDS);
 
-      // The request may have been written DURING the bounded wait. Pause
+      // The request may have been written during the bounded wait. Pause
       // before this iteration's backstop/limit checks can see it as a stall.
       if (pendingHumanInput(taskId, run.dir, deps, notifiedInput)) {
         if (runtimeClock.pause()) {
@@ -478,7 +478,7 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
         deps.notify?.(taskId, "worker stopped — recovery launch failed, intervention required");
         return { status: "interrupted", reason: "recovery launch failed", interventionRequired: true, recoveries: summary.recoveries, escalations: summary.modelEscalations, summary };
       }
-      // Loop continues with the NEW run (latest worker entry).
+      // Loop continues with the new run (latest worker entry).
       continue;
     }
   }
@@ -636,7 +636,7 @@ async function backstopKill(
 
 /**
  * Fresh-context recovery (spec §7): kill the worker, verify cleanup,
- * checkpoint, relaunch a FRESH conversation in the same session. Returns
+ * checkpoint, relaunch a fresh conversation in the same session. Returns
  * false when the relaunch failed (caller marks intervention).
  */
 async function performRecovery(
@@ -713,7 +713,7 @@ async function performRecovery(
     }
 
     // 2. Deterministic checkpoint from evidence + live git state. The
-    //    worktree is NEVER touched — git evidence is read-only.
+    //    worktree is never touched — git evidence is read-only.
     const repos = task.repos ?? [{ repoRoot: owningRootOfTask(deps, taskId), worktree: task.worktree, branch: task.branch }];
     const git = await deps.gitEvidence(repos[0]!.worktree, repos[0]!.base).catch(() => ({ status: "", diffStat: "", hasUncommittedChanges: false }));
     const checkpoint = buildCheckpoint({
@@ -739,7 +739,7 @@ async function performRecovery(
       handoff = undefined;
     }
 
-    // 4. New run dir INSIDE the previous run dir: the prepared sandbox
+    // 4. New run dir inside the previous run dir: the prepared sandbox
     //    (gateway, agent dir, seatbelt profile paths) stays valid — its
     //    writable paths still cover the parent run dir.
     const newRunDir = join(run.dir, `recovery-${plan.attempt}-${new Date().toISOString().replace(/[:.]/g, "-")}`);
@@ -748,7 +748,7 @@ async function performRecovery(
       const src = join(run.dir, file);
       if (existsSync(src)) copyFileSync(src, join(newRunDir, file));
     }
-    // Repoint the copied env.sh's monitor paths at THIS run dir — otherwise
+    // Repoint the copied env.sh's monitor paths at this run dir — otherwise
     // the recovery run's extension would append its evidence to the old
     // run's monitor.jsonl where the supervisor is not looking.
     rewriteEnvSh(join(newRunDir, "env.sh"), {
@@ -758,7 +758,7 @@ async function performRecovery(
 
     // 5. Recovery prompt: original task + recovery instructions + evidence
     //    + conventions + workspace map (mirrors spawn's composition).
-    //    PLAN-ONLY runs keep their constraint: without the planning
+    //    plan-only runs keep their constraint: without the planning
     //    instruction a recovered run would start implementing in a
     //    read-only worktree.
     const compact = { ...checkpoint, task: { prompt: "(included above)" } };
@@ -787,7 +787,7 @@ async function performRecovery(
     const thinking = plan.escalate ? (plan.thinking ?? config.defaultThinking) : (run.thinking ?? config.defaultThinking);
     deps.log(`[supervise] ${taskId}: relaunching fresh conversation (model ${model}${plan.escalate ? ", ESCALATED" : ""})`);
 
-    // 7. Relaunch in the SAME session — a fresh pi conversation (no
+    // 7. Relaunch in the same session — a fresh pi conversation (no
     //    --session ref), continuing from the current repo state.
     const eventsPath = join(newRunDir, "events.jsonl");
     const exitCodePath = join(newRunDir, "exit-code");

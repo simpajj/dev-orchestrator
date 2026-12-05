@@ -7,41 +7,41 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 
 /**
- * Tool grants: workers get CAPABILITIES, never CREDENTIALS. The sandbox
+ * Tool grants: workers get capabilities, never credentials. The sandbox
  * keeps denying the keychain (securityd XPC) and all direct egress; these
  * grants route authenticated work through orchestrator-side services:
  *
  * - gh (API): the task gateway TLS-terminates api.github.com with a
- *   short-lived leaf signed by the machine-local CA and REWRITES the
- *   Authorization header server-side. Workers
- *   send a dummy GH_TOKEN; the real PAT never enters worker memory. Git
+ *   short-lived leaf signed by the machine-local CA and rewrites the
+ *   Authorization header server-side. Workers send a dummy GH_TOKEN; the
+ *   real PAT never enters worker memory. Git
  *   pushes/fetches switch to SSH via the 1Password agent socket (env-scoped
  *   url.insteadOf) — per-use approval stays with the user in 1Password.
  *   Sources for the gateway-side token, in order: DEV_GH_TOKEN env, the
  *   configured `ghToken` secret ref (op://… read via the 1Password CLI, or a
  *   literal — prefer op refs), nothing. No token → no MITM, no dummy token:
- *   gh stays UNAUTHENTICATED (a dummy without interception would break even
- *   public-repo access) and a note says how to configure it. We deliberately
- *   do NOT fall back to `gh auth token` — that would inject the user's FULL
- *   CLI token back into the reach of worker-compromise.
+ *   gh stays unauthenticated (a dummy without interception would break even
+ *   public-repo access) and a note says how to configure it. We do not fall
+ *   back to `gh auth token`; that would inject the user's full CLI token
+ *   back into the reach of worker-compromise.
  * - linear: the CLI's own LINEAR_GRAPHQL_ENDPOINT override points at a
  *   localhost broker (see sandbox/broker.ts) that forwards GraphQL with the
- *   real key attached server-side. Workers send only a DUMMY LINEAR_API_KEY
+ *   real key attached server-side. Workers send only a dummy LINEAR_API_KEY
  *   (`replaced-by-broker`): the CLI refuses to issue a request without some
- *   key (verified live), and the broker overwrites the header server-side —
- *   no real key in the worker. XDG_CONFIG_HOME is redirected to a per-run
- *   dir: the CLI reads the host's credentials file at startup when it exists
- *   and a denied-but-existing file is fatal (verified live). Sources:
+ *   key, and the broker overwrites the header server-side — no real key in
+ *   the worker. XDG_CONFIG_HOME is redirected to a per-run dir: the CLI
+ *   reads the host's credentials file at startup when it exists, and a
+ *   denied-but-existing file is fatal. Sources:
  *   DEV_LINEAR_API_KEY env, `linearToken` ref.
- * - 1Password signing: op-ssh-sign reaches the 1Password app ONLY via the
+ * - 1Password signing: op-ssh-sign reaches the 1Password app only via the
  *   Unix agent socket in its Group Container, which (deny network*) blocks.
  *   The grant allows connecting to exactly that socket; the private key
- *   NEVER leaves 1Password and every sign goes through the approval
+ *   never leaves 1Password and every sign goes through the approval
  *   configured in 1Password (biometric / prompt). A signing key cannot
  *   authenticate anywhere — its only use is producing commit signatures.
  *
  * Secret transport: the resolved gh token / linear key are passed to the
- * gateway process via a ONE-TIME stdin handshake at spawn (see
+ * gateway process via a one-time stdin handshake at spawn (see
  * gateway-proc.ts) — never written to disk, never in the worker's env, never
  * on any command line. (Env vars are readable by same-user processes via
  * `launchctl procinfo`; stdin of a detached child is not.)
@@ -84,9 +84,9 @@ export interface ResolvedGrants {
   linearKey?: string;
   /** Absolute socket paths for the seatbelt profile (1Password agent). */
   unixSockets: string[];
-  /** Absolute file paths allowed for read AFTER the secret denies. */
+  /** Absolute file paths allowed for read after the secret denies. */
   readPaths: string[];
-  /** When true, run.sh must NOT force commit.gpgsign=false. */
+  /** When true, run.sh must not force commit.gpgsign=false. */
   signCommits: boolean;
   /** Human-readable resolution notes (skipped grants, detections). */
   notes: string[];
@@ -121,9 +121,9 @@ async function fetchToken(
 ): Promise<string | null> {
   // Two attempts with a generous window: a locked 1Password can hang the
   // first read past a short timeout, and a transient failure silently
-  // degrades to "unauthenticated" (verified live: at one spawn the gh ref
-  // resolved while the linear ref came back empty — 1Password was locked
-  // seconds earlier). The final miss surfaces as the launcher's grant note.
+  // degrades to "unauthenticated" (at one spawn the gh ref resolved while
+  // the linear ref came back empty — 1Password was locked seconds earlier).
+  // The final miss surfaces as the launcher's grant note.
   // Every attempt is reported via onAttempt (exit code, timing, stderr
   // excerpt — never the value) so spawn-time failures are diagnosable from
   // the run dir instead of being swallowed.
@@ -153,8 +153,8 @@ async function fetchToken(
 
 /**
  * Locate 1Password SSH agent sockets (Group Container). No git-config
- * requirement — needed for SSH AUTH (pushes/fetches) whenever the gh grant
- * is on, and for SIGNING when op-ssh-sign is configured.
+ * requirement — needed for SSH auth (pushes/fetches) whenever the gh grant
+ * is on, and for signing when op-ssh-sign is configured.
  */
 export function onePasswordAgentSockets(): string[] {
   const sockets: string[] = [];
@@ -222,9 +222,9 @@ export async function resolveToolGrants(
     if (token) {
       out.ghToken = token;
     } else if (grants.ghToken && grants.ghToken.trim().length > 0 && !envSet) {
-      // A ref IS configured but didn't resolve — the misleading "no token
+      // A ref is configured but didn't resolve — the misleading "no token
       // configured" would send the user to fix config that is already right
-      // (verified live: locked 1Password at spawn silently degraded this way).
+      // (a locked 1Password at spawn silently degrades this way).
       // The op stderr excerpt (captured by onAttempt) makes the cause visible
       // at launch instead of buried in a swallowed execFile error.
       out.notes.push(

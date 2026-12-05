@@ -1,5 +1,5 @@
 /**
- * TypeScript LSP navigation for INTERACTIVE Pi sessions (dev start /
+ * TypeScript LSP navigation for interactive Pi sessions (dev start /
  * dev restart). Headless workers get the same tools from worker-monitor.ts,
  * which also owns execution monitoring; interactive sessions load only this
  * extension so Q&A turns are never monitored.

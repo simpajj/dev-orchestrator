@@ -115,7 +115,7 @@ op item create --category=password --vault=Dev --title=Linear \
 
 Sign in once (`op signin`) so `op read` can resolve references without prompting.
 
-If you prefer environment variables over 1Password, set `DEV_GH_TOKEN` and `DEV_LINEAR_API_KEY` instead and skip the `op://` refs below. Note that env vars keep secrets in your shell environment, and literal values in `config.json` sit on disk in plaintext.
+If you prefer environment variables over 1Password, set `DEV_GH_TOKEN` and `DEV_LINEAR_API_KEY` instead and skip the `op://` refs below. Env vars keep secrets in your shell environment; literal values in `config.json` sit on disk in plaintext.
 
 ### Enable 1Password SSH agent and commit signing
 

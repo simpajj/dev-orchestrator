@@ -20,7 +20,7 @@ import { DEFAULT_RECOVERY_CONFIG, type RecoveryConfig } from "./recovery.ts";
 export interface ProcessTimeouts {
   /**
    * Authoritative per-command deadline (seconds). The agent's own timeout
-   * is advisory: honored when SHORTER, capped by this when longer or
+   * is advisory: honored when shorter, capped by this when longer or
    * absent. null disables the harness deadline (the agent's timeout, if
    * any, still applies — but an absent one means unbounded). Default 600.
    */
@@ -31,13 +31,13 @@ export interface ProcessTimeouts {
   cleanupTimeoutSeconds: number;
 }
 
-/** Worker execution limits enforced OUTSIDE the agent (supervisor). */
+/** Worker execution limits enforced outside the agent (supervisor). */
 export interface ExecutionLimits {
   /** Overall worker deadline per run (minutes). null = unbounded. */
   maxDurationMinutes: number | null;
   /**
    * Estimated-cost budget per run (USD), from provider-reported usage.
-   * This is an ESTIMATE from captured events, not billing data — enforced
+   * This is an estimate from captured events, not billing data — enforced
    * only as far as evidence exists, and recorded separately.
    */
   maxEstimatedCostUsd: number | null;
@@ -105,7 +105,7 @@ export interface Config {
   };
   /**
    * Worktree-creation behavior: untracked directories APFS-cloned
-   * (`cp -c -R`) from the main repo into each NEW worktree created by
+   * (`cp -c -R`) from the main repo into each new worktree created by
    * `dev new` / `dev spawn` — e.g. ["node_modules"] avoids a fresh install
    * per task. Relative paths inside the repo only; env-protected paths
    * (.env*) are never cloned. See lib/clone-dirs.ts. Default: [].
@@ -137,7 +137,7 @@ export interface ProfileConfig {
   /**
    * Closing instruction appended after the conventions document:
    * "commit" (default) commits and stops — the built-in behavior;
-   * "pr" commits, pushes, and opens a DRAFT pull request; "none" omits
+   * "pr" commits, pushes, and opens a draft pull request; "none" omits
    * any closing instruction (profiles whose prompt handles closure itself).
    */
   closing?: "commit" | "pr" | "none";
@@ -246,9 +246,9 @@ export function loadConfig(): Config {
     const raw = JSON.parse(readFileSync(globalConfigPath(), "utf8")) as Partial<Config>;
     return { ...DEFAULTS, ...raw };
   } catch (err) {
-    // A malformed config silently reintroduces defaults — including an EMPTY
-    // network allowlist and missing tool grants (verified live: gateways
-    // 403 all egress, tokens never resolve). Never silent.
+    // A malformed config silently reintroduces defaults — including an empty
+    // network allowlist and missing tool grants (gateways 403 all egress,
+    // tokens never resolve). Never silent.
     console.error(
       `[dev config] ${globalConfigPath()} unreadable — using defaults. ` +
         `Fix or remove it: ${err instanceof Error ? err.message : String(err)}`,

@@ -7,8 +7,8 @@ import type { WorkerOutcome } from "./workers/classify.ts";
  * waiters) into idempotent task-state transitions. Injected deps make it
  * testable without a live multiplexer; the CLI supplies live implementations.
  *
- * Division of labor:
- * - events (rex only, one listener, server-wide): workspace STRUCTURE
+ * Signals:
+ * - events (rex only, one listener, server-wide): workspace structure
  *   signals. No event fires on child-process exit, so events never detect
  *   completion.
  * - waiters (one per running worker, per backend): block until the worker's
@@ -136,7 +136,7 @@ export async function runWatch(deps: WatchDeps, opts: WatchOptions): Promise<voi
       for await (const ev of deps.events()) {
         backoffIdx = 0;
         reconnectNotice = false;
-        // Cheap type check BEFORE any real work; noise events (the bulk of
+        // Cheap type check before any real work; noise events (the bulk of
         // the stream) cost one Set lookup.
         if (STRUCTURAL.has(ev.type)) {
           handleEvent(ev);

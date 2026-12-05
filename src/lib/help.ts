@@ -7,9 +7,9 @@
  *    full syntax, every flag, behavioural details.
  * 3. docs/          — concepts, workflows, profiles, sandboxing, architecture.
  *
- * The overview index is RENDERED from COMMAND_SECTIONS so command names and
+ * The overview index is rendered from COMMAND_SECTIONS so command names and
  * summaries cannot drift from the detailed help. Internal commands
- * (__slugs, _gateway, _workflow-supervisor) are deliberately absent.
+ * (__slugs, _gateway, _workflow-supervisor) are absent.
  */
 
 /** One command in the overview index. */

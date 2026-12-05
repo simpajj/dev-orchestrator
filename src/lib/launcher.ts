@@ -8,7 +8,7 @@ import { join } from "node:path";
  * appendices (workspace map, conventions, context dirs) + optional pi session
  * resume.
  *
- * Unlike worker run.sh there is NO commit.gpgsign override: interactive
+ * Unlike worker run.sh there is no commit.gpgsign override: interactive
  * commits use the user's global git config — with the 1Password signing
  * grant the signing agent socket is reachable, without it git fails loudly
  * (never silently unsigned).
@@ -72,7 +72,7 @@ export function interactiveRunSh(
           ]),
         ].join("\n");
   const envSource = `_env="$(dirname "$0")/env.sh"; [ -f "$_env" ] && . "$_env"; unset _env`;
-  // Anti-hang defaults for the agent's tool-driven commands, AFTER env.sh
+  // Anti-hang defaults for the agent's tool-driven commands, after env.sh
   // so a per-task env override wins. CI=true stops test runners from
   // auto-entering watch mode (jest/vitest hang forever waiting for
   // keystrokes no one will send); npm_config_yes stops npx's interactive
@@ -87,16 +87,16 @@ export function interactiveRunSh(
       ? `PREFIX=(${opts.sandboxPrefix.map((a) => JSON.stringify(a)).join(" ")})`
       : `PREFIX=()`;
   // Multi-repo: the agent must know its non-primary worktrees exist (and
-  // that worktree .env copies are dev-only/unreadable). A FILE arg keeps
+  // that worktree .env copies are dev-only/unreadable). A file arg keeps
   // the multi-line map out of shell quoting entirely.
   const wsFlag = opts.workspaceMapPath ? ` --append-system-prompt "${opts.workspaceMapPath}"` : "";
-  // Commit/PR conventions — the ORCHESTRATOR's voice, same text headless
+  // Commit/PR conventions — the orchestrator's voice, same text headless
   // workers get (prompts.* in ~/.dev/config.json overrides).
   const convFlag = opts.conventionsPath ? ` --append-system-prompt "${opts.conventionsPath}"` : "";
   // Read-only context dirs (task.contextDirs — see lib/context.ts).
   const ctxFlag = opts.contextPath ? ` --append-system-prompt "${opts.contextPath}"` : "";
   // Session resume (dev restart): --session accepts a file path or id;
-  // restart passes the RESOLVED session file path (see commands/restart.ts).
+  // restart passes the resolved session file path (see commands/restart.ts).
   const sessionFlag = opts.piSessionRef ? ` --session "${opts.piSessionRef}"` : "";
   // Interactive LSP tools: headless workers get them from worker-monitor.ts;
   // a separate extension keeps monitoring out of human-driven sessions.

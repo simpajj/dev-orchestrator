@@ -13,7 +13,7 @@ import { findTaskAnywhere, upsertTask, type Task } from "../state.ts";
 /**
  * Secrets handed to the gateway process at spawn: the gh token the MITM
  * injects, the Linear key the broker attaches, and the per-task leaf keypair
- * it presents. Transport is a ONE-TIME stdin handshake — never on disk,
+ * it presents. Transport is a one-time stdin handshake — never on disk,
  * never in env (same-user processes can read other processes' env via
  * `launchctl procinfo`; a detached child's stdin pipe they cannot), never on
  * a command line. The gateway holds them in memory only.

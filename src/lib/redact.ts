@@ -1,11 +1,11 @@
 /**
  * Secret redaction for logs captured inside the sandbox.
  *
- * Goal: reduce the blast radius of prompt-injection/backdoor exfiltration
- * by ensuring that captured worker events and gateway audit logs do not
- * retain credentials if the agent happens to read them.
+ * Reduces the blast radius of prompt-injection/backdoor exfiltration by
+ * ensuring that captured worker events and gateway audit logs do not retain
+ * credentials if the agent happens to read them.
  *
- * This is NOT a substitute for network egress controls; it is a log-hygiene
+ * This is not a substitute for network egress controls; it is a log-hygiene
  * layer. Patterns are chosen to be low-false-positive; when in doubt we
  * prefer under-redaction to breaking legitimate output.
  */
@@ -34,7 +34,7 @@ const BUILT_IN: Array<{ name: string; re: RegExp; replace?: string }> = [
   { name: "slack-token", re: /\b(xox[baprs]-[0-9]{10,13}-[0-9]{10,13}(-[a-zA-Z0-9]{24})?)\b/g },
   // Generic "Bearer <token>".
   { name: "bearer", re: /(\b[Bb]earer\s+[A-Za-z0-9_\-./+=]{16,})\b/g },
-  // URL passwords: http://user:PASS@host. Keep user and @; replace password.
+  // URL passwords: http://user:pass@host. Keep user and @; replace password.
   { name: "url-password", re: /(:\/\/[^:/\s]+:)([^@\s]+)(@)/g, replace: "$1[REDACTED-url-password]$3" },
   // Private keys (matches the PEM header through the footer).
   {

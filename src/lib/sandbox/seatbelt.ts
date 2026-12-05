@@ -11,26 +11,26 @@ const run = promisify(execFile);
 /**
  * macOS Seatbelt (sandbox-exec) backend.
  *
- * VERIFIED on this machine (test/sandbox-seatbelt.test.ts):
+ * Behaviour this backend depends on (test/sandbox-seatbelt.test.ts):
  * - (deny network*) + targeted (allow network-outbound (to tcp "localhost:P"))
  *   blocks external egress (http_code 000 vs 200 unsandboxed). A bare
- *   (deny default) does NOT reliably cover network on this macOS build —
+ *   (deny default) does not reliably cover network on this macOS build —
  *   the explicit deny is required.
  * - file-write outside allowed subpaths fails ("Operation not permitted").
- * - Profile parse/apply errors exit nonzero → we fail closed.
+ * - Profile parse/apply errors exit nonzero, so the backend fails closed.
  * - (deny mach-lookup (global-name "com.apple.securityd")) blocks keychain
  *   access (security CLI + git osxkeychain credential helper) inside the
- *   sandbox; HTTPS/TLS to allowlisted hosts still works (200 verified).
- *   Without it, `security find-internet-password -s github.com` succeeded
+ *   sandbox; HTTPS/TLS to allowlisted hosts still works (200).
+ *   Without it, `security find-internet-password -s github.com` succeeds
  *   under this profile — mach RPC bypasses file-read denies entirely.
- * - (deny network*) also covers Unix DOMAIN socket connects (agent.sock etc.),
+ * - (deny network*) also covers Unix domain socket connects (agent.sock etc.),
  *   which is what blocks 1Password's op-ssh-sign. Re-grant per-socket with
  *   (allow network-outbound (remote unix-socket (regex #"…$"))): a quoted
- *   literal path does NOT parse ("invalid argument", spaces or not) — the
+ *   literal path does not parse ("invalid argument", spaces or not) — the
  *   regex form is required. Paths containing spaces are fine inside #"…".
- * - Profile rules are LAST-match-wins for the operations they match: allows
- *   placed after deny lines poke precise holes (verified: file-read of a
- *   specific denied subpath file).
+ * - Profile rules are last-match-wins for the operations they match: allows
+ *   placed after deny lines poke precise holes (e.g. file-read of a specific
+ *   denied subpath file).
  *
  * sandbox-exec is Apple-deprecated but functional; this backend is
  * replaceable behind SandboxBackend without touching orchestration.
@@ -39,11 +39,10 @@ const run = promisify(execFile);
 /**
  * Secrets the worker must not read (credential boundaries).
  *
- * NOTE: pi's INSTALLATION lives under ~/.pi/agent/install — a blanket deny
- * of ~/.pi/agent breaks pi's own exec (verified). The worker uses its own
- * agent dir (PI_CODING_AGENT_DIR), so only the sensitive entries of the
- * user's agent dir need denies: credentials, sessions (other projects),
- * and mutable state.
+ * pi's installation lives under ~/.pi/agent/install — a blanket deny of
+ * ~/.pi/agent breaks pi's own exec. The worker uses its own agent dir
+ * (PI_CODING_AGENT_DIR), so only the sensitive entries of the user's agent
+ * dir need denies: credentials, sessions (other projects), and mutable state.
  */
 export function deniedReadPaths(): string[] {
   const h = homedir();
@@ -69,13 +68,13 @@ export function deniedReadPaths(): string[] {
 }
 
 /**
- * Seatbelt matches the RESOLVED path: /var → /private/var, /tmp → /private/tmp
- * (verified: an allow for /var/folders/… never matched). Canonicalize every
- * path that goes into the profile. realpathSync FAILS on not-yet-existing
+ * Seatbelt matches the resolved path: /var → /private/var, /tmp → /private/tmp
+ * (an allow for /var/folders/… never matched). Canonicalize every path that
+ * goes into the profile. realpathSync fails on not-yet-existing
  * paths (worker run dirs are created just-in-time), so canonicalize the
  * longest existing ancestor and re-attach the remainder. Exported for
  * policy.ts, which bakes canonical paths into regex-source write grants
- * (those must be canonical at CONSTRUCTION time — a regex string cannot be
+ * (those must be canonical at construction time — a regex string cannot be
  * canonicalized afterwards).
  */
 export function realPath(p: string): string {
@@ -112,23 +111,23 @@ export function seatbeltProfile(policy: SandboxPolicy): string {
     ...deniedReadPaths().map((p) => `(deny file-read* (subpath ${q(realPath(p))}))`),
     // policy-driven file-read deny patterns (after the broad allow —
     // last-match-wins): root-level .env* files inside worktrees/snapshots.
-    // Copied for DEVELOPERS to start services; agents are denied reads.
+    // Copied for developers to start services; agents are denied reads.
     ...(policy.deniedFileReadPatterns ?? []).map((p) => `(deny file-read* (regex #"${p}"))`),
     // keychain: securityd is reached via mach RPC, which file-read denies do
-    // NOT cover (verified: `security find-internet-password -s github.com`
-    // succeeded with the file denies alone — credential helpers like git's
-    // osxkeychain could read AND store the user's GitHub token). Deny the
-    // securityd XPC service itself. TLS to allowlisted hosts is unaffected
-    // (trust evaluation does not consult securityd — verified HTTPS 200 under
-    // this deny). SecurityServer is the legacy pre-10.7 name.
+    // not cover (`security find-internet-password -s github.com` succeeds
+    // with the file denies alone — credential helpers like git's osxkeychain
+    // could read and store the user's GitHub token). Deny the securityd XPC
+    // service itself. TLS to allowlisted hosts is unaffected (trust evaluation
+    // does not consult securityd; HTTPS still returns 200 under this deny).
+    // SecurityServer is the legacy pre-10.7 name.
     '(deny mach-lookup (global-name "com.apple.securityd"))',
     '(deny mach-lookup (global-name "com.apple.SecurityServer"))',
-    // targeted read grants (AFTER denies — last-match-wins, see header):
+    // targeted read grants (after denies — last-match-wins, see header):
     // e.g. git's signing pubkey inside the denied ~/.ssh
     ...(policy.readPaths ?? []).map((p) => `(allow file-read* (literal ${q(realPath(p))}))`),
     // filesystem: writes restricted to policy paths + minimum OS glue
     ...policy.writablePaths.map((p) => `(allow file-write* (subpath ${q(realPath(p))}))`),
-    // regex-scoped writes: tool state files that live in the SHARED .git as
+    // regex-scoped writes: tool state files that live in the shared .git as
     // flat names (gh-stack's catalog + locks). A subpath grant would expose
     // all of .git (config holds credentials); the regex stays inside the
     // tool's own namespace. Entries are canonicalized+escaped at construction
@@ -150,19 +149,19 @@ export function seatbeltProfile(policy: SandboxPolicy): string {
     `(allow file-write* (literal "/dev/tty"))`,
     `(allow file-ioctl)`,
     // Read-only worktrees (plan-first / report-only runs): deny writes
-    // EXPLICITLY after every broad write allow. Without this an overlapping
+    // explicitly after every broad write allow. Without this an overlapping
     // allow (e.g. a worktree under tmpdir or a cache dir) would let a
     // read-only worker mutate it. Last-match-wins.
     ...(policy.readOnlyPaths ?? []).map((p) => `(deny file-write* (subpath ${q(realPath(p))}))`),
-    // network: explicit deny (verified necessary), then the gateway + the
-    // linear credential broker (when the grant resolved a key)
+    // network: explicit deny (required on this macOS build), then the
+    // gateway + the linear credential broker (when the grant resolved a key)
     "(deny network*)",
     `(allow network-outbound (to tcp "localhost:${policy.gatewayPort}"))`,
     ...(policy.linearBrokerPort !== undefined
       ? [`(allow network-outbound (to tcp "localhost:${policy.linearBrokerPort}"))`]
       : []),
     // unix domain sockets: regex form required (quoted literal → invalid
-    // argument), space-containing paths OK inside #"…"; anchored to the
+    // argument), space-containing paths are fine inside #"…"; anchored to the
     // exact path so agent.sock does not match agent.sock.bak etc.
     ...(policy.unixSockets ?? []).map((p) => unixSocketAllowLine(realPath(p))),
   ];
@@ -176,7 +175,7 @@ export function regexLiteral(p: string): string {
 
 /**
  * File-read deny patterns for root-level .env* files under each root:
- * worktrees get .env copies for DEVELOPERS (start services); the worker's
+ * worktrees get .env copies for developers (start services); the worker's
  * seatbelt denies agents reads via these patterns. Anchored to the root so
  * only top-level env files match — nested package .env files are untouched.
  */
@@ -184,7 +183,7 @@ export function envDenyPatterns(roots: string[]): string[] {
   return roots.map((root) => `^${regexLiteral(realPath(root))}/\\.env`);
 }
 
-/** Emit the (verified) allow line for one outbound unix-socket connect. */
+/** Emit the allow line for one outbound unix-socket connect. */
 export function unixSocketAllowLine(realPathValue: string): string {
   return `(allow network-outbound (remote unix-socket (regex #"${regexLiteral(realPathValue)}$")))`;
 }
@@ -192,7 +191,7 @@ export function unixSocketAllowLine(realPathValue: string): string {
 /**
  * Probe the worker-crash class: pi's bash tool writes debug logs into
  * os.tmpdir() at launch; a profile that blocks those crashes the worker
- * (verified: EPERM on /var/folders/…/T/pi-bash-*.log). Under a policy with
+ * (EPERM on /var/folders/…/T/pi-bash-*.log). Under a policy with
  * only a scratch writable path, open a tmpdir log file for append and clean
  * up. Returns { ok, detail } — ok=false means the profile would crash real
  * workers.

@@ -8,7 +8,7 @@ import { redactJsonlLine } from "../redact.ts";
 
 /**
  * An approval decision plus the surface that produced it. The surface is
- * part of the result for audit truth: the net-log records HOW a decision
+ * part of the result for audit truth: the net-log records how a decision
  * was made — "denied by user (macos-dialog)" vs a silent headless skip
  * ("denied (no approval surface available)", surface "none").
  */
@@ -41,7 +41,7 @@ export interface ApprovalRequestInfo {
  *   private/reserved-range rejection, DNS-rebinding guard (resolved
  *   addresses checked at connection time).
  *
- * This is a DESTINATION-level control, not an HTTPS inspection proxy: the
+ * This is a destination-level control, not an HTTPS inspection proxy: the
  * audit log records destination, decision and connection outcome — never
  * decrypted content.
  */
@@ -60,7 +60,7 @@ export interface GatewayOptions {
   /**
    * Approval handler for unknown hosts (live: macOS dialog; tests: injected).
    * The surface is part of the result for audit truth: the net-log records
-   * HOW a decision was made — "denied by user (macos-dialog)" vs a silent
+   * how a decision was made — "denied by user (macos-dialog)" vs a silent
    * headless skip ("denied (no approval surface available)").
    */
   approve(host: string, port: number, info?: ApprovalRequestInfo): Promise<ApprovalOutcome>;
@@ -186,7 +186,7 @@ export async function decideDestination(
     return { decision: "deny", reason: "local names are not valid destinations" };
   }
 
-  // Resolve BEFORE deciding — rebinding guard: all addresses must be public.
+  // Resolve before deciding — rebinding guard: all addresses must be public.
   const resolved = opts.resolve
     ? await opts.resolve(host)
     : await new Promise<{ address: string; family: number }[]>((res, rej) => {
@@ -205,7 +205,7 @@ export async function decideDestination(
   }
 
   // Live source (config re-read) wins over the static list — config edits
-  // apply to RUNNING gateways without a restart.
+  // apply to running gateways without a restart.
   const liveAllowlist = opts.getAllowlist?.() ?? opts.allowlist;
   if (matchesAllowlist(host, liveAllowlist)) {
     return { decision: "allow", reason: "config allowlist", resolved };
@@ -220,7 +220,7 @@ export async function decideDestination(
     return { decision: "allow", reason: "approved for this run (cached)", resolved };
   }
   // Same host denied earlier this run: apply the recorded decision without
-  // re-prompting (", cached" keeps the audit honest about the dialog count).
+  // re-prompting (", cached" keeps the audit accurate about the dialog count).
   const cachedDeny = runDenies?.get(host);
   if (cachedDeny !== undefined) {
     return { decision: "deny", reason: `${cachedDeny}, cached`, resolved };
@@ -262,8 +262,8 @@ interface GatewayState {
   runGrants: Set<string>;
   /** Run-scoped denies: host → the reason of the decision being applied.
    * Retrying HTTP clients re-request a denied host within seconds — each
-   * retry must NOT re-open a dialog (verified live: one denied version
-   * check produced 3 dialogs in 3 seconds). */
+   * retry must not re-open a dialog (one denied version check produced 3
+   * dialogs in 3 seconds). */
   runDenies: Map<string, string>;
 }
 
@@ -282,7 +282,7 @@ function logAudit(opts: GatewayOptions, entry: Record<string, unknown>): void {
 /**
  * Open a tunnel to the destination; caller pipes the client socket.
  * Per-address connect timeout (4s) + IPv4-first ordering: a silently dropped
- * IPv6 SYN otherwise hangs the tunnel forever (verified failure mode).
+ * IPv6 SYN otherwise hangs the tunnel forever.
  */
 function tunnelTo(
   host: string,
@@ -327,10 +327,10 @@ export function startGateway(opts: GatewayOptions, listenPort = 0): Promise<Gate
   const server = createServer((clientSocket) => {
     clientSocket.on("error", () => {});
     clientSocket.once("data", async (chunk: Buffer) => {
-      // CRITICAL: the socket entered flowing mode when our data listener
-      // attached; data arriving during the async decision/tunnel setup would
-      // be emitted with no listener and LOST (verified: TLS ClientHello).
-      // Pause now; pipe() resumes.
+      // The socket enters flowing mode when our data listener attaches;
+      // data arriving during the async decision/tunnel setup would be
+      // emitted with no listener and lost (TLS ClientHello). Pause now;
+      // pipe() resumes.
       clientSocket.pause();
       const requestLine = chunk.toString("latin1").split("\r\n")[0] ?? "";
       const [method, target] = requestLine.split(" ");
@@ -351,17 +351,16 @@ export function startGateway(opts: GatewayOptions, listenPort = 0): Promise<Gate
         // ^ HTTP/1.0 form is load-bearing: macOS's bundled nc only accepts
         // "HTTP/1.0 200" CONNECT replies — it errors out on "HTTP/1.1 200"
         // with `Proxy error: "HTTP/1.1 200 Connection Established"` and exits
-        // (verified live against a dummy proxy), killing every ssh push via
+        // (against a dummy proxy), killing every ssh push via
         // ProxyCommand nc with "Could not read from remote repository". curl,
         // Go (gh), Python and Node CONNECT clients parse the status code
         // regardless of the version, so 1.0 is universally accepted.
         // Credential-injection hosts (gh): TLS-terminate, swap the auth
         // header, forward one request, close (Connection: close per hop —
         // same simplification as the plain-HTTP path below). Everything else
-        // remains an opaque tunnel. Wrap BEFORE resume: the TLSSocket must
+        // remains an opaque tunnel. Wrap before resume: the TLSSocket must
         // own the data listener before flow restarts (same lost-ClientHello
-        // hazard documented on the `pause()` above; verified in probe +
-        // enforcement tests).
+        // hazard documented on the `pause()` above).
         const canonical = canonicalHost(rawHost);
         if (
           canonical && opts.credentialToken && opts.mitmTls &&
@@ -437,7 +436,7 @@ export function startGateway(opts: GatewayOptions, listenPort = 0): Promise<Gate
   });
 }
 
-// --- credential-injecting MITM (verified in probe + enforcement tests) -------
+// --- credential-injecting MITM -----------------------------------------------
 
 /**
  * Hosts the gh MITM intercepts (implicitly allowlisted for gh-grant tasks):
@@ -464,10 +463,10 @@ function startMitm(
   port: number,
   opts: GatewayOptions,
 ): void {
-  // Manual server-mode TLSSocket over the CONNECT socket. Verified working
-  // from node, curl (LibreSSL), and gh (Go) clients — probe + enforcement
-  // tests. (A tls.Server via emit("connection") was ALSO tried and REJECTED
-  // handshakes with alert 40 from Go and node clients — do not switch back.)
+  // Manual server-mode TLSSocket over the CONNECT socket. Works from node,
+  // curl (LibreSSL), and gh (Go) clients (probe + enforcement tests). A
+  // tls.Server via emit("connection") was also tried and rejected handshakes
+  // with alert 40 from Go and node clients — do not switch back.
   const secure = new tls.TLSSocket(clientSocket, {
     isServer: true,
     secureContext: tls.createSecureContext(opts.mitmTls),
@@ -605,8 +604,8 @@ async function mitmExchange(
   const upstreamPort = opts.mitmUpstreamOverride?.port ?? port;
   // https.request handles the upstream TLS itself: system-root validation
   // for the real destination; rejectUnauthorized:false only via the test
-  // override. (A custom http.Agent createConnection is NOT viable — verified:
-  // node 26 ignores it, dialing plain TCP into the TLS upstream → hang up.)
+  // override. A custom http.Agent createConnection is not viable: node 26
+  // ignores it, dialing plain TCP into the TLS upstream → hang up.
   const upstreamReq = httpsRequest(
     {
       host: upstreamHost,
@@ -622,9 +621,9 @@ async function mitmExchange(
       logAudit(opts, { kind: "mitm-request", host, method, path, status: upstreamRes.statusCode });
       // Relay the response. rawHeaders preserve rate-limit metadata gh reads;
       // if the upstream framed chunked, re-frame (upstreamRes emits the
-      // DECODED body — piping raw would corrupt a chunked head). The TE header
-      // STAYS: the re-framed body IS chunked (verified: stripping it made
-      // clients read the chunk framing as body → "gzip: invalid header").
+      // decoded body — piping raw would corrupt a chunked head). The TE header
+      // stays: the re-framed body is chunked (stripping it made clients read
+      // the chunk framing as body → "gzip: invalid header").
       const chunked = (upstreamRes.headers["transfer-encoding"] ?? "").includes("chunked");
       const pairs: string[] = [];
       for (let i = 0; i < upstreamRes.rawHeaders.length; i += 2) {

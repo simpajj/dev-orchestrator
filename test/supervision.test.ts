@@ -62,8 +62,8 @@ test("agent-supplied timeout is advisory only: shorter honored, longer capped", 
 }, 15_000);
 
 /**
- * Boundary (documented, deliberate): a process that DETACHES into its own
- * session (setsid/nohup/detached spawn) AND reparents to launchd within
+ * Boundary: a process that detaches into its own
+ * session (setsid/nohup/detached spawn) and reparents to launchd within
  * the command's lifetime is unreachable by group kill and ancestry — the
  * per-command supervisor cannot see it. Those are the orphans
  * `dev doctor --kill-runners` and the supervisor's worker-level sweep
@@ -160,7 +160,7 @@ test("killTree terminates the whole tree and reports no survivors", async () => 
   const result = await killTree(rootPid, table, { graceMs: 150, cleanupMs: 1_000 });
   assert.equal(result.survived.length, 0);
   assert.ok(result.targeted.length >= 2);
-  // Give the kernel a beat, then verify everything is really gone.
+  // Give the kernel a beat, then verify everything is gone.
   await new Promise((r) => setTimeout(r, 250));
   const after = await listProcessTable();
   const stillThere = descendantsOf(rootPid, after).filter((pid) => after.some((r) => r.pid === pid));

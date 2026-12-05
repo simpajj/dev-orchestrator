@@ -6,7 +6,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * Loads the REAL worker-monitor extension with a stubbed
+ * Loads the real worker-monitor extension with a stubbed
  * @earendil-works/pi-coding-agent package (inside pi, jiti maps this
  * import to pi's own copy). Validates the full wiring: event handlers
  * registered, language blocking, supervised bash, monitor log, handoff

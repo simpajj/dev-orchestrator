@@ -37,7 +37,7 @@ export type RetryPlan =
  * Decide whether a task's implementation worker can be re-run, and with
  * what. Pure (outcome passed in by the caller) so tests need no filesystem.
  *
- * Retry is for RECOVERY: the last implementation run failed, was
+ * Retry is for recovery: the last implementation run failed, was
  * interrupted, or its evidence is unknown. A completed run means the prompt
  * was fulfilled — new work goes through dev spawn instead (or, after a
  * review with blocking findings, through --from-review).
@@ -90,7 +90,7 @@ export function planRetry(task: Task, lastOutcome: WorkerStatus | null): RetryPl
 }
 
 /**
- * dev retry: re-run the implementation worker with its ORIGINAL prompt
+ * dev retry: re-run the implementation worker with its original prompt
  * (recomposed fresh — current conventions, context dirs, model defaults),
  * resuming the previous pi conversation so the agent keeps its memory of
  * partial work. Same launch machinery as dev spawn; --fresh starts clean.
@@ -169,7 +169,7 @@ async function retryFromReview(task: Task, opts: RetryOptions): Promise<void> {
     // The fix run is itself reviewed: cmdSpawn re-arms the workflow
     // (implementation/pending) on launch, so the supervisor re-reviews the
     // fixed state. The loop stays bounded because every cycle passes
-    // through THIS command, whose cap planReviewFix enforces.
+    // through this command, whose cap planReviewFix enforces.
     review: true,
     sandbox: opts.sandbox,
     model: opts.model,
@@ -178,7 +178,7 @@ async function retryFromReview(task: Task, opts: RetryOptions): Promise<void> {
   };
   await cmdSpawn(spawnOpts);
   // Count the attempt only after the launch succeeded (cmdSpawn fails hard
-  // and exits otherwise). CAS under the state lock against a FRESH read so
+  // and exits otherwise). CAS under the state lock against a fresh read so
   // the launch's own task writes are never clobbered.
   const mutated = mutateTaskIf(owningRootOf(task), task.id, () => true, (fresh) => {
     fresh.reviewFixAttempts = (fresh.reviewFixAttempts ?? 0) + 1;

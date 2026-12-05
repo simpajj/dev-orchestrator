@@ -12,7 +12,7 @@ const run = promisify(execFile);
  * wired it: port 22 was seatbelt-denied, SSH_AUTH_SOCK never set, ~/.ssh
  * unreadable).
  *
- * Design: NO direct egress hole and NO ~/.ssh reads. ssh is routed through
+ * Design: no direct egress hole and no ~/.ssh reads. ssh is routed through
  * the gateway's CONNECT proxy (ProxyCommand nc), host keys are pinned from
  * the host's own known_hosts, and auth goes through the 1Password agent
  * socket via IdentityAgent — keys never leave 1Password, each use can show

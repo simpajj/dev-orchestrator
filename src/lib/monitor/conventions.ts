@@ -6,18 +6,18 @@
  * runner binaries, ad-hoc installs) — producing misleading verification,
  * CI-divergent behaviour, unnecessary downloads and wasted tokens.
  *
- * Deliberately NOT a command-policy engine. Two small pieces:
+ * This is not a command-policy engine. Two small pieces:
  * 1. Discovery (pure, fs-injected): the repo's own entry points —
  *    package.json scripts, package manager, Makefile targets, AGENTS.md.
  * 2. A per-command check: does this bash invocation invoke a runner
  *    directly when the repo defines a script wrapping it? Direct
- *    invocations stay LEGAL (targeted debugging, missing scripts, broken
+ *    invocations stay legal (targeted debugging, missing scripts, broken
  *    established command) — they are recorded as deviations and only
- *    BLOCKED once the same bypass repeats unjustified.
+ *    blocked once the same bypass repeats unjustified.
  *
  * The orchestrator's verification conventions (lib/conventions.ts) already
  * instruct agents to use repo scripts; this module makes the instruction
- * observable and enforceable rather than wishful.
+ * observable and enforceable.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -126,7 +126,7 @@ export function wrappingScripts(runner: string, scripts: Record<string, string>)
 export interface CommandAnalysis {
   /** The primary command after stripping cd/env/prefix noise. */
   primary: string | null;
-  /** Runner binary invoked DIRECTLY (npx jest, ./node_modules/.bin/jest, pytest…). */
+  /** Runner binary invoked directly (npx jest, ./node_modules/.bin/jest, pytest…). */
   directRunner: string | null;
   /** Package fetched via `npx <pkg>` (install-on-demand bypass). */
   npxPkg: string | null;
@@ -222,13 +222,13 @@ export function analyzeCommand(command: string): CommandAnalysis {
 /** First meaningful command segment: strip env vars, cd-wrappers, sudo. */
 export function primaryCommand(command: string): string | null {
   let rest = command.trim();
-  // Sequencing (&&, ;, ||): the LAST segment is the actual work.
+  // Sequencing (&&, ;, ||): the last segment is the actual work.
   const seq = rest
     .split(/&&|\|\||;/)
     .map((s) => s.trim())
     .filter(Boolean);
   rest = seq[seq.length - 1] ?? rest;
-  // Pipes: the FIRST segment is the producing command (tail/grep are
+  // Pipes: the first segment is the producing command (tail/grep are
   // post-processing the same work, not the work itself).
   const piped = rest
     .split(/\|/)
@@ -323,7 +323,7 @@ function basename(word: string): string {
  * Split a shell command into tokenized command segments. Quotes are
  * respected (so a commit message mentioning "git stash" stays one token),
  * and sequencing/pipes/subshells/command substitutions start a new
- * segment. This is deliberately a small shell lexer, not a full parser.
+ * segment. This is a small shell lexer, not a full parser.
  */
 function shellSegments(command: string): string[][] {
   const segments: string[][] = [];
@@ -454,9 +454,9 @@ function gitSubcommand(tokens: string[], commandIndex: number): string | null {
  * treated as a command, so `git status` and commit messages that merely
  * mention "stash" are ignored.
  *
- * Why it matters: Git has ONE stash stack per repository, shared by every
- * worktree. Parallel workers stashing into it can capture or overwrite each
- * other's changes.
+ * Git has one stash stack per repository, shared by every worktree.
+ * Parallel workers stashing into it can capture or overwrite each other's
+ * changes.
  */
 export function detectGitStash(command: string): boolean {
   for (const tokens of shellSegments(command)) {
@@ -495,7 +495,7 @@ export interface DeviationAssessment {
 
 /**
  * Is this direct runner invocation a deviation from established commands?
- * Only when the repo actually defines a wrapping script — a repo without
+ * Only when the repo defines a wrapping script — a repo without
  * a test script has no "npm test" to prefer. Bare `yarn jest` style forms
  * count as direct only when the repo has no such-named script.
  */

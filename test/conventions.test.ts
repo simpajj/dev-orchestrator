@@ -108,7 +108,7 @@ test("risk assessment guidelines: five dimensions and a hard floor for review", 
   assert.match(t, /data loss, locking, availability, and\s+compatibility/);
   // tests support evidence but never waive review
   assert.match(t, /do not independently justify skipping human review/);
-  // ## Risk is the audit trail for BOTH assessment and verdict
+  // ## Risk is the audit trail for both assessment and verdict
   assert.match(t, /`## Risk` section is the audit trail for both/);
   assert.match(t, /Affected state and systems/);
   assert.match(t, /Review decision/);

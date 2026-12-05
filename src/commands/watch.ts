@@ -28,7 +28,7 @@ export async function cmdWatch(opts: WatchOptions): Promise<void> {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
 
-  /** Provide rex events only when rex actually backs a running task. */
+  /** Provide rex events only when rex backs a running task. */
   const hasRunningRexTasks = (): boolean =>
     allProjectsTasks().some(
       ({ task: t }) =>
@@ -156,7 +156,7 @@ export async function cmdWatch(opts: WatchOptions): Promise<void> {
   };
   // needs_input is a human task, not a health problem. Print it as soon as
   // it appears (and on watch startup); never warn about a "stall" while the
-  // worker is deliberately blocked on a person.
+  // worker is blocked on a person.
   const notifiedInput = new Map<string, string>(); // taskId -> requestId
   const checkNeedsInput = (): void => {
     for (const { task } of allProjectsTasks()) {

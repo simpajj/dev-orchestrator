@@ -2,11 +2,11 @@
  * Worker event parsing and outcome classification.
  *
  * Raw input is Pi's JSON event stream (docs/json.md), captured verbatim to
- * events.jsonl by the spawn wrapper. Parsing is deliberately forgiving:
+ * events.jsonl by the spawn wrapper. Parsing is forgiving:
  * partial final lines, malformed JSON, and unknown event types are counted,
  * never thrown.
  *
- * Verified Pi schema facts this module relies on (pi 1.5.2):
+ * Pi schema facts this module relies on (pi 1.5.2):
  * - First record: {"type":"session","version":3,"id":...,"cwd":...}
  * - Terminal evidence: the last turn_end.message.stopReason, one of
  *   "pending"|"stop"|"length"|"toolUse"|"error"|"aborted"|"deferred"
@@ -42,7 +42,7 @@ export interface ParsedStream {
   partialLastLine: boolean;
 }
 
-/** Split a JSONL capture into normalized events. Tolerant by design. */
+/** Split a JSONL capture into normalized events. Tolerant. */
 export function parseWorkerStream(text: string): ParsedStream {
   const events: WorkerEvent[] = [];
   const lines = text.split("\n");

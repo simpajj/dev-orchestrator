@@ -177,7 +177,7 @@ test("reviewFixPrompt: blocking verbatim, minor labeled non-blocking, commit ins
   assert.match(prompt, /address every one/i);
   assert.match(prompt, /commit your work/);
   assert.ok(prompt.includes("/state/reviews/rfix-1/run-1/findings.md"), prompt);
-  // A review with no minor findings simply omits that section.
+  // A review with no minor findings omits that section.
   const blockingOnly = reviewFixPrompt(
     "rfix-1",
     "/state/reviews/rfix-1/run-1",

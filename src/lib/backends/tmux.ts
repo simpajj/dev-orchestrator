@@ -16,7 +16,7 @@ const runT = promisify(execFile);
  *
  * Semantics mapped onto tmux primitives:
  * - session ids  → tmux session names (`dev-<slug>`, same labels as rex)
- * - pane ids     → tmux unique pane ids (`%N`), verified against the session
+ * - pane ids     → tmux unique pane ids (`%N`), checked against the session
  *                  before use (ids are recycled after a tmux server restart)
  * - keep-open    → per-pane `remain-on-exit on`, so dead panes persist and
  *                  report `#{pane_dead_status}` (also powers wait/exit codes)
@@ -24,7 +24,7 @@ const runT = promisify(execFile);
  *                  exit status, and dead panes persist, so missed-exit is
  *                  impossible once remain-on-exit is on
  *
- * All commands are built as argv vectors for execFile (no shell on OUR side);
+ * All commands are built as argv vectors for execFile (no shell on our side);
  * the pane command itself is one shell-quoted string (tmux runs it through
  * the user's default shell).
  */

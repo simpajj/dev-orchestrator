@@ -4,7 +4,7 @@
  * The worker extension writes the IPC request into its run dir; the detached
  * supervisor calls markTaskNeedsInput() to persist the question and flip the
  * task to `needs_input`. `dev answer` calls deliverHumanInputAnswer() under
- * the same state lock: it writes the answer file FIRST (so the blocked tool
+ * the same state lock: it writes the answer file first (so the blocked tool
  * can resume) and then clears needsInput + restores `running`.
  */
 
@@ -23,7 +23,7 @@ export function markTaskNeedsInput(
     repoRoot,
     taskId,
     // A worker can ask while running/starting (and a restarted supervisor
-    // may observe an already-marked task for the SAME request). Never
+    // may observe an already-marked task for the same request). Never
     // resurrect a stopped/merged task from a stale request file.
     (fresh) =>
       fresh.status === "running" ||

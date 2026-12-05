@@ -9,7 +9,7 @@ const run = promisify(execFile);
  * GitHub PR feedback ingestion for `dev sync-pr`.
  *
  * The orchestrator talks to GitHub on the host through the gh CLI, using the
- * SAME brokered credential as the sandbox grant: DEV_GH_TOKEN or the
+ * same brokered credential as the sandbox grant: DEV_GH_TOKEN or the
  * configured sandbox.toolGrants.ghToken ref. Workers never see that token.
  * Parsing and prompt composition are pure (text in, data out) so the gh
  * response shapes and truncation rules are unit-testable without network.
@@ -430,9 +430,9 @@ export function planSyncPr(input: SyncPrPlanInput): SyncPrPlan {
 // --- host-side gh access -----------------------------------------------------
 
 /**
- * Resolve the orchestrator's brokered gh token. This deliberately mirrors the
+ * Resolve the orchestrator's brokered gh token. This mirrors the
  * sandbox grant resolution (DEV_GH_TOKEN first, then the configured op://
- * reference) and does NOT fall back to `gh auth token`: the user's full CLI
+ * reference) and does not fall back to `gh auth token`: the user's full CLI
  * credential must never be forwarded somewhere the broker did not intend.
  */
 export async function resolveGhToken(config: Config): Promise<string> {

@@ -7,11 +7,11 @@ import { mutateTaskIf, stateRoot, type Task, type TaskRepo } from "../state.ts";
  * Implementation → review workflow driver.
  *
  * Transition discipline (idempotency):
- * - review launches ONLY when persisted stage === "implementation" AND
- *   reviewStatus === "pending" AND the impl outcome is a trustworthy
+ * - review launches only when persisted stage === "implementation" and
+ *   reviewStatus === "pending" and the impl outcome is a trustworthy
  *   "completed" (from the classifier — never from Rex/exit codes).
  * - The stage flips to "review"/"starting" via an atomic compare-and-swap
- *   under the state lock BEFORE any review resource is created; duplicate
+ *   under the state lock before any review resource is created; duplicate
  *   events, restarted supervisors, and reconciling doctors re-enter and
  *   lose the CAS → no double launch. Crashes leave recoverable records
  *   (reviewStatus "starting" → any driver relaunches; doctor --fix restarts
@@ -55,7 +55,7 @@ export interface WorkflowDeps {
    * Execution-monitored implementation wait (lib/execution/supervise.ts):
    * watches the run's event stream, backstops stalled commands, enforces
    * limits, and runs the recovery ladder. Returns the terminal outcome of
-   * the CURRENT run lineage. Absent → plain awaitWorkerOutcome polling.
+   * the current run lineage. Absent → plain awaitWorkerOutcome polling.
    */
   monitorImpl?(taskId: string): Promise<{ status: string; reason?: string } | null>;
 }
@@ -249,7 +249,7 @@ export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<W
       recordRunOutcome(task, "implementation", outcome.status, outcome.reason, deps);
       deps.log(`[workflow] ${taskId}: implementation completed — launching review`);
 
-      // Idempotent gate: atomic CAS under the state lock. Exactly ONE
+      // Idempotent gate: atomic CAS under the state lock. Exactly one
       // caller flips pending → starting; losers loop and observe.
       let won: Task | null = null;
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -351,7 +351,7 @@ export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<W
       },
     );
     deps.log(`[workflow] ${taskId}: review ${outcome.status}${outcome.reason ? ` — ${outcome.reason}` : ""}`);
-    // A completed review's ASSESSMENT lives in findings.md — execution
+    // A completed review's assessment lives in findings.md — execution
     // success is not approval.
     return {
       stage: t2?.workflow?.stage ?? "done",

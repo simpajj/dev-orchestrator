@@ -38,7 +38,7 @@ test("writeSshConfig: fail closed — no pinned host keys, no config", async () 
   try {
     // keys: "" simulates "pinning failed" (the launcher only calls with keys
     // from githubHostKeyEntries, which returns undefined → lookup). An empty
-    // pin set must yield NO config — ssh would fail closed on verification,
+    // pin set must yield no config — ssh would fail closed on verification,
     // and an unpinned key must never be auto-accepted.
     const ssh = await writeSshConfig(dir, 7777, "/agent.sock", { keys: "" });
     assert.equal(ssh, undefined, "no config when host keys could not be pinned");

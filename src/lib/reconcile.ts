@@ -15,7 +15,7 @@ function isTerminalOutcome(s: WorkerStatus): s is TerminalOutcome {
 /**
  * Lifecycle reconciliation: compare persisted task state against actual Rex
  * resources and worker event history, explain inconsistencies, and — only
- * with fix=true — apply SAFE, well-understood repairs.
+ * with fix=true — apply safe, well-understood repairs.
  *
  * Safety rules:
  * - orphan sessions are identified, never killed
@@ -437,8 +437,8 @@ export async function reconcile(opts: ReconcileOptions): Promise<ReconcileResult
           message: `sandbox backend "${backend.name}" unavailable: ${avail.reason} — sandboxed launches will fail closed`,
         });
       } else {
-        // Probe the verified worker-crash class: profiles must allow pi's
-        // bash-tool tmp log writes (os.tmpdir()).
+        // Probe the worker-crash class: profiles must allow pi's bash-tool
+        // tmp log writes (os.tmpdir()).
         const probe = await sandboxTmpProbe({
           writablePaths: [join(stateRoot(), "projects")],
           readOnlyPaths: [],
@@ -457,7 +457,7 @@ export async function reconcile(opts: ReconcileOptions): Promise<ReconcileResult
     }
   }
 
-  // --- orphan sessions (report only; NEVER killed) ---
+  // --- orphan sessions (report only; never killed) ---
   for (const s of await snap.sessions()) {
     if (referencedSessions.has(s.sessionId)) continue;
     if (!s.label.startsWith("dev-")) continue; // not created by this tool

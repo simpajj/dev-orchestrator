@@ -9,7 +9,7 @@
 
 export type BackendKind = "rex" | "tmux";
 
-/** Command run in a NEW tab/window of an existing session. */
+/** Command run in a new tab/window of an existing session. */
 export interface RunOptions {
   cwd: string;
   label: string;
@@ -21,13 +21,13 @@ export interface RunOptions {
   focus?: boolean;
 }
 
-/** Command run in a pane SPLIT beside an existing one. */
+/** Command run in a pane split beside an existing one. */
 export interface SplitOptions extends RunOptions {
   /** Anchor pane to split beside (typically the shell pane). */
   anchorPaneId: string;
   /** Direction relative to the anchor (default right). */
   direction?: "right" | "left" | "above" | "below";
-  /** Percent of the split size for the NEW pane (default 50). */
+  /** Percent of the split size for the new pane (default 50). */
   ratio?: number;
 }
 
@@ -77,7 +77,7 @@ export interface TerminalBackend {
   }>;
   /** Run a command in a new tab/window; returns the new pane id. */
   run(sessionId: string, opts: RunOptions): Promise<string | undefined>;
-  /** Run a command in a pane SPLIT beside an anchor; returns the new pane id. */
+  /** Run a command in a pane split beside an anchor; returns the new pane id. */
   split(sessionId: string, opts: SplitOptions): Promise<string | undefined>;
   killSession(sessionId: string): Promise<void>;
   sessionAlive(sessionId: string): Promise<boolean>;

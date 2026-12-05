@@ -57,7 +57,7 @@ function stateRootDir(): string {
 
 /**
  * A captured (trimmed) pi event stream: narration, a tool call, then the
- * final assistant response — the plan. extractPlan must return ONLY the
+ * final assistant response — the plan. extractPlan must return only the
  * last assistant message (joining all messages would corrupt a
  * multi-paragraph plan).
  */
@@ -122,7 +122,7 @@ async function expectFail(fn: () => Promise<void>, message: string | RegExp, err
   else assert.match(out, message, out);
 }
 
-// --- extractPlan: the plan is the worker's LAST assistant message -----------
+// --- extractPlan: the plan is the worker's last assistant message -----------
 
 test("extractPlan: returns the last assistant message verbatim, ignoring narration and tool events", () => {
   const dir = mkdtempSync(join(tmpdir(), "plan-extract-"));
@@ -366,7 +366,7 @@ test("dev approve: transitions out of awaiting_approval (stamped) before the lau
 
     process.chdir(repoRoot);
     // The launch cannot get far without a real backend: cmdSpawn fails
-    // (stubbed process.exit) — but the APPROVAL TRANSITION has already
+    // (stubbed process.exit) — but the approval transition has already
     // happened, atomically, before any launch resource is created.
     await expectFail(() => cmdApprove({ slug: "plan-go" }), /worktree missing|pi` not found|not a git repository|process\.exit/, exit.errors());
 
@@ -397,7 +397,7 @@ test("spawn --plan dry run: reports plan mode, composes the planning prompt (no 
     const out = logs.join("\n");
     assert.match(out, /plan:\s+on \(plan-only run: read-only worktree/, out);
     assert.match(out, /closing:\s+none \(superseded by the plan-only instruction\)/, out);
-    // The composed prompt carries the planning instruction, NOT the commit
+    // The composed prompt carries the planning instruction, not the commit
     // instruction — a plan-only run must not be asked to commit.
     assert.ok(out.includes("PLAN-ONLY RUN"), out);
     assert.ok(out.includes("## Files to touch"), out);

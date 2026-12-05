@@ -25,19 +25,19 @@ const run = promisify(execFile);
 /**
  * Local TLS interception authority for the credential-injecting gateway.
  *
- * WHY THE CA IS PERSISTENT (not per-task):
- * macOS Go binaries fall into two camps:
+ * The CA is persistent rather than per-task because macOS Go binaries fall
+ * into two camps:
  * - Go >= 1.27 honors SSL_CERT_FILE/DIR on darwin (the platform verifier is
  *   bypassed when the env var is set). `gh` is built with a recent Go and
  *   works with a run-local CA bundle.
- * - Go < 1.27 IGNORES SSL_CERT_FILE on macOS and always asks the platform
+ * - Go < 1.27 ignores SSL_CERT_FILE on macOS and always asks the platform
  *   verifier (Security.framework → trustd → keychains). gh-stack v0.3.0
  *   ships go1.26, so it cannot be taught to trust a throwaway per-task CA —
  *   the CA has to be an anchor in a keychain, and installing a trust anchor
  *   requires a one-time GUI authorization. Per-task CAs would therefore
  *   prompt on every launch, which is unusable.
  *
- * So: ONE machine-local CA (~/.dev/tls), installed once with
+ * One machine-local CA (~/.dev/tls) is therefore installed once with
  * `dev sandbox trust --install` (user login keychain, SSL policy only).
  * Per-task leaf certificates stay short-lived (2 days), are signed by that
  * CA, and are what the gateway serves. The CA private key never enters a
@@ -49,8 +49,8 @@ const run = promisify(execFile);
  * this user. The constraint is non-critical so verifiers that ignore name
  * constraints on trust anchors still accept the chain.
  *
- * The bundle written to the run dir ALSO contains the macOS system roots:
- * Go >= 1.27 REPLACES (not extends) the root pool when SSL_CERT_FILE is set,
+ * The bundle written to the run dir also contains the macOS system roots:
+ * Go >= 1.27 replaces (not extends) the root pool when SSL_CERT_FILE is set,
  * so a CA-only file would break traffic to tunneled (non-MITM) hosts.
  */
 
@@ -202,7 +202,7 @@ export async function ensureDevCa(): Promise<DevCa> {
           "basicConstraints=critical,CA:TRUE,pathlen:0",
           "-addext",
           "keyUsage=critical,keyCertSign,cRLSign",
-          // Non-critical on purpose: trust-anchor name constraints are not
+          // Non-critical: trust-anchor name constraints are not
           // uniformly enforced by every verifier; critical constraints could
           // make the anchor itself unusable.
           "-addext",
@@ -303,7 +303,7 @@ const PEM_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/
 
 /**
  * Build a root bundle = dev CA + macOS system roots. Go >= 1.27 replaces its
- * root pool with SSL_CERT_FILE, so the bundle MUST carry the public roots or
+ * root pool with SSL_CERT_FILE, so the bundle must carry the public roots or
  * tunneled (non-MITM) HTTPS would fail.
  */
 export function buildCaBundle(caCertPem: string, files: string[] = SYSTEM_CA_FILES): string {

@@ -40,7 +40,7 @@ export async function refExists(repoRoot: string, ref: string): Promise<boolean>
 }
 
 /**
- * Resolve a base ref to something actually usable: the local ref wins; else
+ * Resolve a base ref to something usable: the local ref wins; else
  * `<remote>/<ref>` for each configured remote (a stacked branch deleted
  * locally but alive on the remote). Returns null when nothing resolves.
  * Throws when the ref lives on several remotes — ambiguous, let the user pick.
@@ -84,9 +84,9 @@ export async function gitOut(cwd: string, args: string[]): Promise<string> {
 
 /**
  * Expand a leading ~ (or bare ~) to the home directory. Shells only expand
- * ~ at the start of a WORD — a mid-word tilde (e.g. after the `:` in
- * `--repos core:~/web-app`) reaches the CLI literally (verified live:
- * "not a git repository: ~/projects/web-app" for a path that exists).
+ * ~ at the start of a word — a mid-word tilde (e.g. after the `:` in
+ * `--repos core:~/web-app`) reaches the CLI literally, and an existing path
+ * fails with "not a git repository: ~/projects/web-app".
  */
 export function expandTilde(p: string): string {
   if (p === "~") return homedir();
@@ -96,7 +96,7 @@ export function expandTilde(p: string): string {
 
 /**
  * Split a colon-separated --repos spec: trim, drop empties, expand tildes.
- * Dedupe happens later on RESOLVED roots (createMultiRepoTask).
+ * Dedupe happens later on resolved roots (createMultiRepoTask).
  */
 export function parseRepoPaths(spec: string): string[] {
   return spec
@@ -142,7 +142,7 @@ export async function worktreeAdd(
   await git(repoRoot, args);
 }
 
-/** Check out an EXISTING branch into a new worktree (no -b). */
+/** Check out an existing branch into a new worktree (no -b). */
 export async function worktreeCheckout(repoRoot: string, worktree: string, branch: string): Promise<void> {
   await git(repoRoot, ["worktree", "add", worktree, branch]);
 }

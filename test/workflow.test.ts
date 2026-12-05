@@ -17,7 +17,7 @@ class WorkflowFixture {
   exits = new Map<string, Array<WorkerExitResult>>(); // per awaitWorkerExit call
 
   constructor(tasks: Task[]) {
-    // Tasks live in a REAL state file (isolated state root) so CAS
+    // Tasks live in a real state file (isolated state root) so CAS
     // transitions exercise the actual persistence layer.
     const root = mkdtempSync(join(tmpdir(), "wf-state-"));
     process.env.DEV_STATE_ROOT = root;
@@ -123,7 +123,7 @@ function reviewTask(opts: {
 test("1. successful implementation triggers exactly one review (duplicates idempotent)", async () => {
   const fix = new WorkflowFixture([reviewTask({ id: "t1" })]);
   fix.deps().awaitWorkerExit; // noop
-  // impl worker exits OK; events say completed.
+  // impl worker exits ok; events say completed.
   const deps = fix.deps();
   fix.exits.set("session:t1", [{ ok: true, exitCode: 0 }]);
   fix.giveEvents("t1", "implementation", "completed");
@@ -143,7 +143,7 @@ test("1b. review worker with unknown events → workflow stays review, no optimi
   const fix = new WorkflowFixture([t]);
   const deps = fix.deps();
   fix.exits.set("session:t1b", [{ ok: true, exitCode: 0 }]); // process exited 0
-  // NO events written → classification unknown → not "done".
+  // no events written → classification unknown → not "done".
   const r = await runWorkflow("t1b", deps);
   assert.equal(r.reviewOutcome, "unknown");
   assert.equal(r.stopped, true);
@@ -171,7 +171,7 @@ test("3. implementation interruption does not trigger review", async () => {
 
 test("4. unknown implementation outcome does not trigger review", async () => {
   const fix = new WorkflowFixture([reviewTask({ id: "t4" })]);
-  // Process exits 0 but NO event log content → unknown.
+  // Process exits 0 but no event log content → unknown.
   const r = await runWorkflow("t4", fix.deps());
   assert.equal(fix.launches, 0);
   assert.equal(r.implOutcome, "unknown");
@@ -233,7 +233,7 @@ test("8. review completes with blocking findings: execution done ≠ approval", 
     "# Review\n\n## Findings\n\n### [blocking] NPE risk\n- File: a.ts:1\n",
   );
   const r = await runWorkflow("t8", fix.deps());
-  // Workflow EXECUTION is done — the assessment is in findings, not the status.
+  // Workflow execution is done — the assessment is in findings, not the status.
   assert.equal(r.stage, "done");
   assert.equal(r.reviewOutcome, "completed");
 });

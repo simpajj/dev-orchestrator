@@ -12,7 +12,7 @@ export interface ApproveOptions {
 /**
  * dev approve <slug>: transition a plan-first task out of awaiting_approval
  * and spawn the implementation worker with the (possibly edited) plan pinned
- * to its prompt. The plan is validated BEFORE the transition; the transition
+ * to its prompt. The plan is validated before the transition; the transition
  * itself is an atomic CAS (concurrent approvals lose). The launch reuses the
  * planning run's model/thinking and — when recorded — the original profile
  * (repos, closing instruction, review opt-in), so the approved worker behaves
@@ -52,7 +52,7 @@ export async function cmdApprove(opts: ApproveOptions): Promise<void> {
     );
   }
 
-  // Transition out of awaiting_approval BEFORE launching: the atomic stamp
+  // Transition out of awaiting_approval before launching: the atomic stamp
   // is what a concurrent dev approve loses on. If the launch below fails
   // before any resource is created, the task stays awaiting_approval with a
   // stamp and re-running dev approve recovers it (restamp — the status

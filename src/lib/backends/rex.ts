@@ -65,7 +65,7 @@ export async function rexRun(sessionId: string, opts: RunOptions): Promise<strin
 }
 
 /**
- * Run a command in a pane SPLIT beside an existing one — shell + agent
+ * Run a command in a pane split beside an existing one — shell + agent
  * side-by-side instead of tab-jumping.
  */
 export async function rexSplit(sessionId: string, opts: SplitOptions): Promise<string | undefined> {
@@ -227,8 +227,8 @@ export function parseWaitResult(
   if (opts.killed) return { kind: "failed", reason: "rex wait was terminated" };
   if (text.includes("timed out")) return { kind: "timeout" };
   if (opts.exitCode !== null && opts.exitCode !== undefined) {
-    // Child's exit status is rex's exit status (verified); parse the JSON
-    // payload for the authoritative copy when present.
+    // Child's exit status is rex's exit status; parse the JSON payload for
+    // the authoritative copy when present.
     let exitCode = opts.exitCode;
     try {
       const start = (opts.stdout ?? "").indexOf("{");

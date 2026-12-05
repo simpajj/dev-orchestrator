@@ -66,7 +66,7 @@ export interface TaskPlan {
 export interface TaskWorkflow {
   review: true;
   stage: "implementation" | "review" | "done";
-  /** Review execution status — distinct from the review's ASSESSMENT. */
+  /** Review execution status — distinct from the review's assessment. */
   reviewStatus: "pending" | "starting" | "running" | "done" | "failed" | "skipped";
 }
 
@@ -139,7 +139,7 @@ export interface Task {
     dir: string;
     startedAt: string;
     role?: WorkerRole;
-    /** Backend resources for THIS run (review runs get their own pane). */
+    /** Backend resources for this run (review runs get their own pane). */
     sessionId?: string;
     agentPaneId?: string;
     piSessionId?: string;
@@ -150,7 +150,7 @@ export interface Task {
      * How this run was launched: "headless" (dev spawn — an unattended
      * worker executing a task) or "interactive" (dev start/restart — a
      * user-driven pi TUI session in the task's session). Execution
-     * monitoring/recovery applies to headless runs ONLY: a human-driven
+     * monitoring/recovery applies to headless runs only: a human-driven
      * session legitimately spends turns without observable progress, and
      * the human owns the kill switch. Absent on legacy entries → treated
      * as headless (pre-flag behavior). Review runs are headless workers
@@ -158,7 +158,7 @@ export interface Task {
      */
     mode?: "headless" | "interactive";
     /**
-     * Raw user prompt for headless spawn runs, BEFORE composition
+     * Raw user prompt for headless spawn runs, before composition
      * (conventions, commit instruction, workspace map, context note are
      * re-generated fresh on each launch). Enables `dev retry`; absent on
      * runs from older versions and on interactive/review runs.
@@ -173,14 +173,14 @@ export interface Task {
     /** Set when this run launched with the escalation fallback model. */
     escalated?: boolean;
     /**
-     * Set when this run is PLAN-ONLY (dev spawn --plan): the plan file this
+     * Set when this run is plan-only (dev spawn --plan): the plan file this
      * run's final response becomes. The supervisor saves the plan and marks
      * the task awaiting_approval when the run completes; recovery relaunches
      * inherit it so a recovered run cannot start implementing.
      */
     planOf?: string;
     /**
-     * Set when this run is READ-ONLY (dev spawn --read-only / profile
+     * Set when this run is read-only (dev spawn --read-only / profile
      * readOnly: true): the report file this run's final response becomes.
      * The supervisor saves it when the run completes; recovery relaunches
      * inherit it so a recovered run stays read-only.
@@ -663,7 +663,7 @@ export interface GlobalTaskMatch {
 }
 
 /**
- * Find EVERY project containing a task with this id. Soft scan: missing or
+ * Find every project containing a task with this id. Soft scan: missing or
  * corrupt state dirs are skipped (same semantics as loadTasksFromDir).
  * Unlike findTaskAnywhere (first match wins — gateway use), this returns
  * all matches so commands can disambiguate instead of guessing by
@@ -733,7 +733,7 @@ export function resolutionError(id: string, resolution: TaskResolution): string 
 
 /**
  * Replace-or-append by id. The read-modify-write happens under the state
- * lock against a FRESH read, so concurrent writers to different tasks never
+ * lock against a fresh read, so concurrent writers to different tasks never
  * lose each other's updates. The task object passed in is authoritative for
  * its id.
  */
@@ -763,9 +763,9 @@ export function removeTask(repoRoot: string, id: string): void {
 
 /**
  * Atomic compare-and-swap on a task: under the state lock, re-read the
- * task FRESH, apply mut only when pred(fresh) holds, persist. Returns the
+ * task fresh, apply mut only when pred(fresh) holds, persist. Returns the
  * mutated task, or null when the predicate failed (another writer won the
- * race). This is what makes workflow transitions idempotent.
+ * race). This keeps workflow transitions idempotent.
  */
 export function mutateTaskIf(
   repoRoot: string,

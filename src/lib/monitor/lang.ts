@@ -1,14 +1,14 @@
 /**
  * Language anomaly detection for agent-generated prose.
  *
- * Goal: catch the documented drift failure mode — an agent that starts
- * producing assistant prose substantially in an unexpected language
- * (e.g. Chinese mid-English session) — WITHOUT flagging source code,
- * terminal output, identifiers, or legitimately multilingual content.
+ * Catches the documented drift failure mode — an agent that starts producing
+ * assistant prose substantially in an unexpected language (e.g. Chinese
+ * mid-English session) — without flagging source code, terminal output,
+ * identifiers, or legitimately multilingual content.
  *
  * Design constraints:
  * - Pure function, no LLM classifier in the critical path.
- * - Only ASSISTANT PROSE is ever scanned. Tool results (terminal output,
+ * - Only assistant prose is ever scanned. Tool results (terminal output,
  *   logs), repository documentation and source files are out of scope by
  *   construction — callers pass assistant text only.
  * - Code is stripped before scanning (fenced blocks, inline code, URLs,
@@ -18,7 +18,7 @@
  * - The expected script set is configurable: `en` maps to Latin; other
  *   expected languages (or explicit `allowedScripts`) extend the set. The
  *   detector never assumes "non-Latin ⇒ Chinese ⇒ invalid" — it flags
- *   scripts OUTSIDE the expected set, whatever they are.
+ *   scripts outside the expected set, whatever they are.
  */
 
 export interface LanguageConfig {
@@ -57,7 +57,7 @@ const SCRIPT_RANGES: Record<string, RegExp> = {
   Thai: /[\u0E00-\u0E7F]/g,
 };
 
-/** Language tag → scripts that count as EXPECTED for it. Extensible; the
+/** Language tag → scripts that count as expected for it. Extensible; the
  *  common cases are covered and unknown tags fall back to Latin-only. */
 const LANGUAGE_SCRIPTS: Record<string, string[]> = {
   en: ["Latin"],
@@ -107,8 +107,7 @@ function expectedScripts(config: LanguageConfig): string[] {
 
 /**
  * Strip non-prose content: fenced code blocks, inline code spans, URLs,
- * and path/identifier-like tokens. Everything removed here can never
- * trigger an anomaly — that is the point.
+ * and path/identifier-like tokens, none of which can trigger an anomaly.
  */
 export function stripNonProse(text: string): string {
   return text
@@ -137,9 +136,9 @@ export interface LanguageAssessment {
 }
 
 /**
- * Assess one assistant prose sample. Conservative by design: short
- * samples never anomaly; unexpected scripts must BOTH clear the absolute
- * floor AND dominate the ratio to count as drift.
+ * Assess one assistant prose sample. Conservative: short samples never
+ * anomaly; unexpected scripts must both clear the absolute floor and
+ * dominate the ratio to count as drift.
  */
 export function assessLanguage(text: string, config: LanguageConfig = DEFAULT_LANGUAGE_CONFIG): LanguageAssessment {
   const prose = stripNonProse(text);

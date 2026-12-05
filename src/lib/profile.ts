@@ -6,7 +6,7 @@ import { expandTilde } from "./git.ts";
  * that turn `dev spawn --issue <id> --profile <name>` into one command for
  * a repeatable headless flow (e.g. bug-fix: multi-repo, prompt template,
  * draft-PR closing). Explicit CLI flags override profile values; the
- * profile is metadata for spawn ONLY — nothing here weakens the sandbox,
+ * profile is metadata for spawn only — nothing here weakens the sandbox,
  * grants, or the risk-assessment conventions that every worker gets.
  */
 

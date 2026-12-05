@@ -16,7 +16,7 @@ export interface SandboxTrustOptions {
  * The gateway's per-task leaf is signed by one persistent CA, because Go
  * binaries older than 1.27 (gh-stack v0.3.0 ships go1.26) ignore
  * SSL_CERT_FILE on macOS and only trust keychain anchors. Installing that
- * anchor is a ONE-TIME, user-approved step (`--install`); no per-task prompts.
+ * anchor is a one-time, user-approved step (`--install`); no per-task prompts.
  */
 export async function cmdSandboxTrust(opts: SandboxTrustOptions): Promise<void> {
   if (opts.install && opts.remove) fail("choose one: --install or --remove");

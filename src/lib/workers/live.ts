@@ -2,17 +2,16 @@ import { readFileSync, statSync } from "node:fs";
 
 /**
  * Live worker signals from the captured event stream, for workers that are
- * STILL RUNNING. Complements classify.ts (which only speaks about finished
+ * still running. Complements classify.ts (which only speaks about finished
  * runs) with the two things a human watching a long worker needs to know:
  *
- * - STALL: the events file has not been written for a while. `tee` appends
+ * - Stall: the events file has not been written for a while. `tee` appends
  *   every Pi event line, so file mtime is a faithful last-activity signal.
  *   A silent worker is not always stuck (a long tool run or a slow model
  *   call produces no events) — the flag says "look", not "kill".
- * - RUNAWAY: the run accumulated many tool errors. tool_execution_end
+ * - Runaway: the run accumulated many tool errors. tool_execution_end
  *   events carry no timestamp, so there is no per-window attribution; a
- *   cumulative threshold on a live run is the honest, evidence-based
- *   version of "this worker is flailing".
+ *   cumulative threshold is the best signal available on a live run.
  */
 
 /** No writes to events.jsonl for this long on a running worker → stalled. */

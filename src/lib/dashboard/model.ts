@@ -194,7 +194,7 @@ export function formatTaskRow(entry: DashboardEntry, width: number, selected: bo
 /** Alias that returns the two lines directly. */
 export const formatTaskLines = formatTaskCard;
 
-/** The old table header is intentionally gone; cards have no columns. */
+/** The old table header is gone; cards have no columns. */
 export function formatTaskHeader(_width: number): string {
   return "";
 }

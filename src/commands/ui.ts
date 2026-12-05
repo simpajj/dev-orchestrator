@@ -374,7 +374,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
 
   /**
    * Map a mouse click in the task-list pane to a card selection. Clicking is
-   * deliberately non-destructive: it can select, never attach/merge/clean.
+   * non-destructive: it can select, never attach/merge/clean.
    */
   function clickTask(x: number, y: number): boolean {
     if (entries.length === 0) return false;

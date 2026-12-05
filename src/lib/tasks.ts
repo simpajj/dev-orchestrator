@@ -77,7 +77,7 @@ export function baseForRepo(repoRoot: string, parsed: BaseEntries): string | und
 }
 
 /**
- * Base for an ADOPTED branch — the fork point is unknowable from git alone
+ * Base for an adopted branch — the fork point is unknowable from git alone
  * (especially for stacked branches): the explicit --base wins; otherwise the
  * merge base with the repo's default merge target is the best diff base.
  */
@@ -90,7 +90,7 @@ async function adoptedBase(repoRoot: string, branch: string, base: string | unde
 /**
  * Validate, create the worktree + branch, and persist a new task.
  *
- * Existing dev/<slug> branches are ADOPTED, not rejected: a missing worktree
+ * Existing dev/<slug> branches are adopted, not rejected: a missing worktree
  * is checked out from the branch; a worktree already at the standard path is
  * registered as-is. The recorded base is the explicit --base when given, else
  * the merge base with the default merge target. An already-registered task
@@ -150,7 +150,7 @@ export async function createTask(
   const envCopied = await copyEnvFiles(repoRoot, worktree).catch(() => [] as string[]);
 
   // APFS-clone configured untracked directories (node_modules …) into the
-  // worktree — NEW worktrees only; adopted ones are not new. Best-effort:
+  // worktree — new worktrees only; adopted ones are not new. Best-effort:
   // failures are logged, never fatal (see lib/clone-dirs.ts).
   if (!worktreeTaken && cloneDirs.length > 0) {
     logCloneOutcome(await cloneDirsIntoWorktree(repoRoot, worktree, cloneDirs));
@@ -180,7 +180,7 @@ export async function createTask(
  * the primary (first) repo. Base refs may be scoped per repo via
  * `--base <repo>:<ref>` (see parseBaseEntries). Existing dev/<slug> branches
  * are adopted per repo (worktree checked out or registered as-is). Every
- * repo's resolved base is validated before ANY mutation — a bad ref fails
+ * repo's resolved base is validated before any mutation — a bad ref fails
  * atomically with a per-repo report instead of leaving earlier repos
  * half-created with no task record for `dev clean` to find. (Residual risk:
  * a non-base mid-flight failure, e.g. disk full, still leaves earlier
@@ -306,7 +306,7 @@ export async function createMultiRepoTask(
 }
 
 /**
- * Launch an agent pane in a task's EXISTING live Rex session (relaunch after
+ * Launch an agent pane in a task's existing live Rex session (relaunch after
  * detach, or recovery from a crash mid-launch). Fails when the session is
  * gone or an agent is already running. Persists the new agent block id and
  * running status atomically after the launch succeeds.

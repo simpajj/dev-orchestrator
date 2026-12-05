@@ -13,7 +13,7 @@ import { writeRunSh } from "../workers/store.ts";
 /**
  * Review worker launch — shared by the detached supervisor, `dev wait`
  * (workflow mode), and `dev doctor --fix`. The persisted stage gate
- * (reviewStatus starting/running) is what makes concurrent callers safe;
+ * (reviewStatus starting/running) keeps concurrent callers safe;
  * launchReview is called only after the gate has been flipped atomically.
  */
 export async function launchReviewWorker(task: Task): Promise<void> {
@@ -25,7 +25,7 @@ export async function launchReviewWorker(task: Task): Promise<void> {
   const findingsPath = join(runDir, "findings.md");
   writeFileSync(findingsPath, "", { flag: "wx" }); // reserve; reviewer fills it
 
-  // Frozen snapshot per repo (cross-repo tasks review ALL of them).
+  // Frozen snapshot per repo (cross-repo tasks review all of them).
   const snapshots: Array<ReviewSnapshot & { repo: TaskRepo; name: string }> = [];
   for (const repo of repos) {
     // Per-repo base: recorded at creation (multi-repo tasks may have

@@ -8,7 +8,7 @@ export interface DetachOptions {
   slug: string;
 }
 
-/** dev detach: end the agent but KEEP the session (shell tab survives). */
+/** dev detach: end the agent but keep the session (shell tab survives). */
 export async function cmdDetach(opts: DetachOptions): Promise<void> {
   const resolution = resolveTask(opts.slug, await repoRootFrom(process.cwd()));
   if (resolution.kind !== "found") fail(resolutionError(opts.slug, resolution)!);
