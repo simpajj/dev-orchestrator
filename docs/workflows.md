@@ -23,6 +23,45 @@ dev merge bug-1 --yes
 
 Workers can be merged independently when their changes do not overlap.
 
+## Model-initiated escalation (`ask_human`)
+
+A headless worker that hits a genuine ambiguity — a missing requirement,
+conflicting instructions, an unsafe choice between materially different
+designs — can pause and ask instead of guessing. The worker extension
+exposes an `ask_human(question, context?, options?)` tool that blocks the
+run until a human answers:
+
+```sh
+# The worker is blocked at status needs_input; dev status/watch/ui show it.
+dev status
+dev watch
+dev ui                     # press A on the selected task
+
+# Deliver an answer — the blocked tool call resumes immediately.
+dev answer fix-login "Keep the legacy field; add a migration later."
+
+# Omit the response for an interactive prompt (numbered options included).
+dev answer fix-login
+```
+
+When the tool is called, the extension writes the request into the
+sandbox-writable worker run directory. The detached supervisor then:
+
+- persists the question, context and options on the task record in
+  `tasks.json` and transitions the status to `needs_input`;
+- sends a macOS notification with the task slug and question summary
+  (respecting `notify` in `~/.dev/config.json`);
+- pauses execution-monitor timers (`PauseClock` excludes the waiting time
+  from run limits and resets command-backstop windows). A blocked question
+  is not a stall: no recovery, backstop, stall warning or budget limit can
+  fire while the human is thinking.
+
+`dev answer` writes the response to the run directory, clears `needsInput`
+and restores `running`; the extension reads the answer and returns it as
+the tool result. If monitoring is disabled (`--monitor=off`), `ask_human`
+still works — only the monitor pause machinery is absent. If the worker is
+stopped while waiting, the pending question is cleared as stale.
+
 ## Read-only investigation and audit reports
 
 Some tasks should inspect code without changing it: security reviews, bug

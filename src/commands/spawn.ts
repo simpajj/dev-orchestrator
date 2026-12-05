@@ -410,30 +410,34 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
     upsertTask(primaryRoot, task);
   }
 
-  // Execution monitoring: the worker extension observes the run in-process
-  // (loops, language drift, repo-convention bypasses, supervised command
-  // execution) and the detached supervisor tails the same evidence. Both
-  // run the same engine; thresholds come from config.
+  // The worker extension always loads: ask_human (model-initiated human
+  // escalation) is not monitoring. When monitoring is ON it additionally
+  // observes the run in-process (loops, language drift, repo-convention
+  // bypasses, supervised command execution) and the detached supervisor
+  // tails the same evidence. Both run the same engine; thresholds come
+  // from config.
   const exec = resolveExecution(config.execution);
   const monitorOn = opts.monitor !== "off" && exec.monitoring.enabled;
-  const monitorEnv: Record<string, string> = monitorOn
-    ? {
-        DEV_MONITOR_EXTENSION: join(import.meta.dirname, "..", "..", "extensions", "worker-monitor.ts"),
-        DEV_MONITOR_LOG: join(workerDir, "monitor.jsonl"),
-        DEV_RUN_DIR: workerDir,
-        DEV_TASK_ID: task.id,
-        DEV_MONITOR_CONFIG: JSON.stringify({
-          thresholds: exec.monitoring.thresholds,
-          language: exec.language,
-          process: {
-            commandTimeoutMs: exec.process.commandTimeoutSeconds !== null ? exec.process.commandTimeoutSeconds * 1_000 : null,
-            terminationGraceMs: exec.process.terminationGraceSeconds * 1_000,
-            cleanupTimeoutMs: exec.process.cleanupTimeoutSeconds * 1_000,
-          },
-          conventions: true,
-        }),
-      }
-    : {};
+  const workerEnv: Record<string, string> = {
+    DEV_MONITOR_EXTENSION: join(import.meta.dirname, "..", "..", "extensions", "worker-monitor.ts"),
+    DEV_RUN_DIR: workerDir,
+    DEV_TASK_ID: task.id,
+  };
+  if (monitorOn) {
+    Object.assign(workerEnv, {
+      DEV_MONITOR_LOG: join(workerDir, "monitor.jsonl"),
+      DEV_MONITOR_CONFIG: JSON.stringify({
+        thresholds: exec.monitoring.thresholds,
+        language: exec.language,
+        process: {
+          commandTimeoutMs: exec.process.commandTimeoutSeconds !== null ? exec.process.commandTimeoutSeconds * 1_000 : null,
+          terminationGraceMs: exec.process.terminationGraceSeconds * 1_000,
+          cleanupTimeoutMs: exec.process.cleanupTimeoutSeconds * 1_000,
+        },
+        conventions: true,
+      }),
+    });
+  }
   if (!monitorOn) info("  monitoring: OFF");
 
   // Sandbox (default ON; --sandbox=off disables): OS-enforced filesystem +
@@ -463,17 +467,17 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
             // sb.env is the same launcherEnv object (sb.grants.env aliases
             // it); use the top-level field so the env applies even when a
             // task has no grants (telemetry/version-check disable).
-            env: { ...sb.env, ...monitorEnv },
+            env: { ...sb.env, ...workerEnv },
             signCommits: sb.grants.signCommits,
             gitConfig: sb.grants.gitConfig,
           }
-        : { env: monitorEnv },
+        : { env: workerEnv },
     );
     sandboxAgentDir = sb.agentDir;
     for (const note of sb.grants?.notes ?? []) info(`  sandbox grant: ${note}`);
     info(`  sandbox: seatbelt (gateway [::1]:${sb.gatewayPort})`);
   } else {
-    runShPath = writeRunSh(workerDir, undefined, undefined, undefined, { env: monitorEnv });
+    runShPath = writeRunSh(workerDir, undefined, undefined, undefined, { env: workerEnv });
     info("  sandbox: OFF (--sandbox=off)");
   }
   // Resume the previous pi conversation when recovering from a run that did

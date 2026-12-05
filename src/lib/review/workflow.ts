@@ -128,6 +128,10 @@ function recordRunOutcome(
   reason: string | undefined,
   deps: WorkflowDeps,
 ): void {
+  // Re-read before writing: the supervisor may have marked needs_input (or
+  // performed a recovery) while this driver held an older snapshot. Saving
+  // the stale object would resurrect a cleared question.
+  task = deps.loadTask(task.id) ?? task;
   const runs = task.workers ?? [];
   for (let i = runs.length - 1; i >= 0; i--) {
     const w = runs[i]!;
@@ -140,6 +144,10 @@ function recordRunOutcome(
     }
   }
   task.workers = runs;
+  if (task.status === "needs_input") {
+    task.status = "stopped";
+    delete task.needsInput;
+  }
   deps.save(task);
 }
 

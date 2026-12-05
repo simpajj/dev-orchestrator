@@ -95,7 +95,10 @@ function recordOutcome(taskId: string, outcome: SuperviseResult, deps: Supervise
     }
   }
   task.workers = runs;
-  if (task.status === "running" || task.status === "starting") task.status = "stopped";
+  if (task.status === "running" || task.status === "starting" || task.status === "needs_input") {
+    task.status = "stopped";
+  }
+  delete task.needsInput;
   upsertTask(workflowOwningRootOf(task), task);
   void deps;
 }

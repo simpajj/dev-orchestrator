@@ -120,6 +120,12 @@ export function planReviewFix(input: ReviewFixInput): ReviewFixPlan {
       reason: `worker for "${task.id}" appears active — check dev status ${task.id} --deep`,
     };
   }
+  if (task.status === "needs_input") {
+    return {
+      ok: false,
+      reason: `worker for "${task.id}" is waiting for input — run: dev answer ${task.id} "<response>"`,
+    };
+  }
   if (findingsText === null) {
     return {
       ok: false,

@@ -29,6 +29,12 @@ export async function cmdWait(opts: WaitOptions): Promise<void> {
   const backend = backendForTask(task);
 
   info(`Waiting for worker ${task.id} (timeout ${opts.timeoutSeconds}s) ...`);
+  if (task.status === "needs_input" && task.needsInput) {
+    info(
+      `  This worker is waiting for input: ${task.needsInput.question} ` +
+        `(dev answer ${task.id} "<response>")`,
+    );
+  }
 
   // Fast path: a single blocking wait (push, no polling).
   const result = await backend.wait(task.sessionId, task.agentPaneId, opts.timeoutSeconds);
@@ -39,7 +45,10 @@ export async function cmdWait(opts: WaitOptions): Promise<void> {
     // the user can decide between keep-waiting and intervening.
     const implDir = latestWorkerDir(task);
     const signals = implDir ? liveSignals(join(implDir, "events.jsonl")) : null;
-    if (signals) info(`  ${describeSignals(signals)}`);
+    if (signals && task.status !== "needs_input") info(`  ${describeSignals(signals)}`);
+    if (task.status === "needs_input") {
+      info(`  The worker is blocked on ask_human — dev answer ${task.id} "<response>" to resume it.`);
+    }
     info(`Check: dev logs ${task.id} --lines 20  ·  or dev wait ${task.id} again.`);
     return;
   }
@@ -63,6 +72,7 @@ export async function cmdWait(opts: WaitOptions): Promise<void> {
   info(`Worker exited (code ${code ?? "?"}). Outcome: ${outcome?.status ?? "unknown"}${outcome?.reason ? ` — ${outcome.reason}` : ""}`);
   notifyCompletion(task.id, `worker ${outcome?.status ?? "unknown"}${outcome?.reason ? ` — ${outcome.reason}` : ""}`);
   task.status = "stopped";
+  delete task.needsInput;
   attachPiSession(task, outcome);
   recordOutcome(task, outcome);
   upsertTask(primaryRoot, task);
@@ -123,6 +133,7 @@ function reportAndPersist(
   }
   notifyCompletion(task.id, `worker ${outcome?.status ?? "unknown"}${outcome?.reason ? ` — ${outcome.reason}` : ""}`);
   task.status = "stopped";
+  delete task.needsInput;
   attachPiSession(task, outcome);
   recordOutcome(task, outcome);
   upsertTask(primaryRoot, task);

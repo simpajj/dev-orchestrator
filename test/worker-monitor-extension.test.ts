@@ -31,6 +31,8 @@ function buildSandbox(): string {
     cpSync(join(repo, "src", "lib", "lsp", f), join(dir, "src", "lib", "lsp", f));
   }
   cpSync(join(repo, "src", "lib", "exec-supervision.ts"), join(dir, "src", "lib", "exec-supervision.ts"));
+  cpSync(join(repo, "src", "lib", "human-input.ts"), join(dir, "src", "lib", "human-input.ts"));
+  cpSync(join(repo, "src", "lib", "human-input-tool.ts"), join(dir, "src", "lib", "human-input-tool.ts"));
   // Stub of pi's own package (only what the extension imports).
   const stubDir = join(dir, "node_modules", "@earendil-works", "pi-coding-agent");
   mkdirSync(stubDir, { recursive: true });
@@ -100,6 +102,9 @@ test("worker-monitor extension: full wiring with a stubbed pi package", async ()
   const bash = registered.find((t) => t.name === "bash");
   assert.ok(bash, "supervised bash tool must be registered");
   assert.equal(bash!.tool.__stub, true);
+
+  // Model-initiated escalation is available in every worker run.
+  assert.ok(registered.find((t) => t.name === "ask_human"), "ask_human must be registered");
 
   // Warm TypeScript navigation tools are exposed alongside bash.
   for (const name of ["lsp_definition", "lsp_references", "lsp_hover", "lsp_diagnostics", "lsp_symbols"]) {

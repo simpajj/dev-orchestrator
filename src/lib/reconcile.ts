@@ -330,15 +330,17 @@ export async function reconcile(opts: ReconcileOptions): Promise<ReconcileResult
 
       const alive = await snap.sessionAlive(kind, task.sessionId);
       if (!alive) {
-        if (task.status === "running" || task.status === "starting") {
+        if (task.status === "running" || task.status === "starting" || task.status === "needs_input") {
           problems.push({
             scope: "session",
             taskId: task.id,
             message: `${kind} session ${task.sessionId} is gone while task says ${task.status}`,
-            fix: "status → stopped (neutral: nothing is running; outcome from worker events if any)",
+            fix:
+              "status → stopped; clear pending needs_input (nothing is running; outcome from worker events if any)",
           });
           if (opts.fix) {
             task.status = "stopped";
+            delete task.needsInput;
             recordLatestOutcome(task);
             upsertTask(upsertTarget(task, repoRoot), task);
             problems[problems.length - 1]!.fixed = true;
@@ -376,7 +378,7 @@ export async function reconcile(opts: ReconcileOptions): Promise<ReconcileResult
         }
         // Agent not running: derive outcome from worker events when present.
         const outcome = readWorkerOutcome(latestWorkerDir(task));
-        if (task.status === "running" || task.status === "starting") {
+        if (task.status === "running" || task.status === "starting" || task.status === "needs_input") {
           const derived = outcome?.status ?? "unknown";
           problems.push({
             scope: "task",
@@ -384,10 +386,11 @@ export async function reconcile(opts: ReconcileOptions): Promise<ReconcileResult
             message: outcome
               ? `worker exited; classified outcome ${derived}${outcome.reason ? ` — ${outcome.reason}` : ""} (task still says ${task.status})`
               : "agent exited with no worker event log (interactive session?)",
-            fix: "status → stopped; record outcome on worker run",
+            fix: "status → stopped; record outcome on worker run; clear pending needs_input",
           });
           if (opts.fix && !isMerged) {
             task.status = "stopped";
+            delete task.needsInput;
             recordLatestOutcome(task);
             upsertTask(upsertTarget(task, repoRoot), task);
             problems[problems.length - 1]!.fixed = true;

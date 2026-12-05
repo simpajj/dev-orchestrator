@@ -100,6 +100,19 @@ What is monitored (all thresholds configurable in
   stash can capture or overwrite another worker's changes. The agent is
   told to make a temporary commit on its task branch instead.
 
+### Model-initiated escalation (ask_human)
+
+A monitored worker can call `ask_human(question, context?, options?)` when a
+genuine ambiguity blocks progress. The extension writes the request into the
+run dir; the supervisor persists it on the task, flips the status to
+`needs_input`, notifies, and PAUSES monitoring timers (`PauseClock`): the
+blocked tool call must never look like a stalled command, a no-progress run,
+or an exceeded duration limit. Paused time is excluded from run limits and
+command backstop windows are restarted on resume. `dev answer <slug>
+"<response>"` writes the answer, clears `needsInput`, and resumes the worker;
+`dev status`, `dev watch` and `dev ui` (key `A`) surface waiting tasks. See
+docs/workflows.md "Model-initiated escalation".
+
 ### TypeScript navigation (LSP)
 
 Monitored headless workers load five native Pi tools from the worker

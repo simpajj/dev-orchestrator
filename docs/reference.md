@@ -135,7 +135,9 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
     becomes unhealthy — recovers with a fresh session and a checkpoint
     (bounded attempts, optional fallback model). See docs/execution.md
     "Execution monitoring and recovery"; dev status <slug> shows the run
-    summary.
+    summary. A worker that hits a genuine ambiguity can call ask_human;
+    the run pauses at status needs_input until dev answer supplies a
+    response (see the answer command below).
 
 dev plan <slug> [--edit]
     Print the Markdown plan a plan-only worker produced (dev spawn --plan):
@@ -242,7 +244,23 @@ dev restart <slug> [--sandbox=off]
 ```text
 dev status [slug] [--deep]
     Show tasks; --deep also checks live state and flags stalled or
-    runaway workers; single-task view includes captured usage.
+    runaway workers; single-task view includes captured usage. Tasks
+    waiting on ask_human appear in a banner as status needs_input, with
+    the pending question, options and the exact dev answer command.
+
+dev answer <slug> "<response>" | dev answer <slug>
+    Answer a headless worker that called the ask_human tool and resume its
+    blocked tool call. The pending question, context and optional options
+    are persisted on the task record in tasks.json and the status is
+    needs_input. With no response, prompts interactively (the model's
+    options are shown as a numbered menu; a number selects one).
+
+    Delivery writes the answer to the worker's run directory, clears
+    needsInput and restores running. While waiting, execution-monitor
+    timers are paused: no stall warning, command backstop, recovery or
+    run-limit can fire for a deliberate human wait. The ask_human request
+    also sends a macOS notification (config notify). Stop the worker while
+    waiting and the pending question is cleared as stale.
 
 dev logs <slug> [--lines <n>]
     Show captured output from the agent pane (default 50 lines). Prefers
@@ -272,6 +290,9 @@ dev wait <slug> [--timeout <s>] [--impl-only]
 dev watch [slug]
     Monitor task completion and session changes. Notifies on completion
     (bell + macOS notification) and alerts on stalled/runaway workers.
+    Prints a prominent needs-input alert (question, options, answer hint)
+    as soon as a worker calls ask_human; a blocked worker is never
+    reported as stalled.
 
 dev cost
     Token/cost totals across all projects, from captured run evidence.
@@ -300,14 +321,16 @@ dev ui [--repo <path>]
       s                     start the selected task; stop it when running
       r                     dev retry <slug>
       c                     dev clean <slug>
+      A                     dev answer <slug> (only when the task needs input)
       R                     force refresh
       q, Ctrl-C             quit
 
-    Mouse-wheel scrolling works in the preview pane. The dashboard is a
+    Mouse-wheel scrolling works in the preview pane; clicking a task card
+    selects it. Mouse clicks never dispatch actions. The dashboard is a
     pure view/dispatcher: it reads tasks.json and invokes existing dev
     commands, never mutating state directly. Interactive commands (attach,
-    merge, clean) temporarily leave the alternate screen, run with the
-    terminal attached, and restore the dashboard when they exit.
+    merge, clean, answer) temporarily leave the alternate screen, run with
+    the terminal attached, and restore the dashboard when they exit.
 ```
 
 ### Review and merge

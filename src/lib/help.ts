@@ -67,6 +67,16 @@ const SECTIONS: HelpSection[] = [
     ],
   },
   {
+    title: "Unblock workers",
+    commands: [
+      {
+        name: "answer",
+        args: "<slug> [response]",
+        summary: "answer a worker's pending question and resume it",
+      },
+    ],
+  },
+  {
     title: "Review & merge",
     commands: [
       { name: "review", args: "<slug>", summary: "show review status and findings" },
@@ -273,7 +283,11 @@ the run's event stream: it detects loops, unexpected-language drift and
 no-progress runs, enforces command and run deadlines, and — when a run
 becomes unhealthy — recovers with a fresh session and a checkpoint
 (bounded attempts, optional fallback model). See docs/execution.md "Execution
-monitoring and recovery"; dev status <slug> shows the run summary.`,
+monitoring and recovery"; dev status <slug> shows the run summary.
+
+Workers that hit a genuine ambiguity can call ask_human: the run pauses at
+status needs_input until dev answer <slug> "<response>" supplies a decision.
+See dev help answer.`,
 
   plan: `dev plan — print or edit a task's saved plan
 
@@ -397,7 +411,11 @@ Usage:
 
 Without a slug: all tasks in the current project (or --repo target). With
 --deep: checks the live session and agent state and flags stalled or
-runaway workers. A single-task view includes captured usage.`,
+runaway workers. A single-task view includes captured usage.
+
+Tasks waiting on ask_human show status needs_input, the pending question,
+its options and the exact dev answer command. They are listed first in a
+banner above the table.`,
 
   logs: `dev logs — show captured agent output
 
@@ -447,7 +465,9 @@ Usage:
 
 Streams task events and waits for completions; alerts on stalled or
 runaway workers; rings the terminal bell and sends a desktop notification
-on completion (config notify).`,
+on completion (config notify). A task blocked on ask_human is reported as
+needs input (with the question and dev answer hint) and is never treated
+as a stall.`,
 
   cost: `dev cost — token and cost totals across all projects
 
@@ -483,12 +503,37 @@ Keys:
   s                     start the selected task; stop it when running
   r                     dev retry <slug>
   c                     dev clean <slug>
+  A                     dev answer <slug> (only when the task needs input)
   R                     force refresh
   q, Ctrl-C             quit
 
-Mouse wheel scrolling works in the preview pane. Interactive commands
-(attach, merge, clean) temporarily leave the dashboard, run with the
+Mouse wheel scrolling works in the preview pane. Clicking a task card
+selects it (clicks never dispatch actions). Interactive commands (attach,
+merge, clean, answer) temporarily leave the dashboard, run with the
 terminal attached, and restore it when the child exits.`,
+
+  answer: `dev answer — answer a waiting worker's question and resume it
+
+Usage:
+  dev answer <slug> "<response>"
+  dev answer <slug>
+
+A headless worker can call the ask_human tool when a genuine ambiguity
+blocks progress. The task then stops at status needs_input (with the
+question persisted in tasks.json), a macOS notification fires (config
+notify), and execution-monitor stall timers pause — a blocked question is
+not a stalled worker.
+
+Deliver an answer inline, or omit <response> for an interactive prompt (the
+model's options are listed as a numbered menu). The answer is written to
+the worker's run directory, needs_input is cleared, and the blocked tool
+call resumes immediately. dev status, dev watch and dev ui surface waiting
+tasks; in dev ui press A to answer the selected task.
+
+Examples:
+  dev answer fix-login "Keep the legacy field; add a migration later."
+  dev answer fix-login           # interactive prompt, options included
+  dev answer fix-login 2         # choose option 2`,
 
   review: `dev review — show review status and findings
 

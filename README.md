@@ -142,6 +142,7 @@ Run `dev --help` for all commands, `dev help <command>` for options, or see the 
 | `dev start <slug>`  | Start an interactive Pi session.                      |
 | `dev spawn [slug]`  | Start a headless worker (creates the task if needed). |
 | `dev status [slug]` | Show task status (`--deep` checks live state).        |
+| `dev answer <slug>` | Answer a worker's `ask_human` question and resume it. |
 | `dev diff <slug>`   | Show commits, changes, and captured token usage.      |
 | `dev report <slug>` | Print a read-only worker's saved Markdown report.     |
 | `dev review <slug>` | Inspect automated review status and findings.         |

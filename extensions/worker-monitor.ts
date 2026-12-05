@@ -48,6 +48,7 @@ import { ExecutionMonitor } from "../src/lib/monitor/engine.ts";
 import { discoverRepoCommands, type RepoCommands } from "../src/lib/monitor/conventions.ts";
 import { supervisedExec, type SupervisedExecEvent } from "../src/lib/exec-supervision.ts";
 import { registerLspTools } from "../src/lib/lsp/tools.ts";
+import { registerAskHumanTool } from "../src/lib/human-input-tool.ts";
 import type { MonitorDecision, StreamEvent } from "../src/lib/monitor/types.ts";
 
 interface MonitorEnv {
@@ -94,7 +95,10 @@ export default function workerMonitor(pi: {
   sendUserMessage(content: string, options?: { deliverAs?: "steer" | "followUp" }): void;
 }): void {
   const env = readEnv();
-  if (!env.logPath) return; // not a monitored worker: inert
+  // A run dir (without a monitor log) still enables model-initiated human
+  // escalation: ask_human is not monitoring and works with --monitor=off.
+  if (!env.logPath && !env.runDir) return; // not a dev worker: inert
+  const monitored = Boolean(env.logPath);
 
   const redact = (text: string): string => {
     // Inline low-false-positive redaction (mirrors lib/redact.ts built-ins;
@@ -108,12 +112,23 @@ export default function workerMonitor(pi: {
   };
 
   const log = (entry: Record<string, unknown>): void => {
+    if (!env.logPath) return;
     try {
-      appendFileSync(env.logPath!, redact(JSON.stringify({ ts: new Date().toISOString(), ...entry })) + "\n");
+      appendFileSync(env.logPath, redact(JSON.stringify({ ts: new Date().toISOString(), ...entry })) + "\n");
     } catch {
       // never break the session over logging
     }
   };
+
+  // --- model-initiated human escalation ------------------------------------
+  // Available even when execution monitoring is disabled: a worker can
+  // genuinely need a human decision without being monitored. The request
+  // lands in the sandbox-writable run dir; the detached supervisor persists
+  // it on the task and pauses its timers until `dev answer` responds.
+  if (env.runDir && env.taskId) {
+    registerAskHumanTool(pi, { runDir: env.runDir, taskId: env.taskId, log });
+  }
+  if (!monitored) return;
 
   // --- engine + repo discovery ---------------------------------------------
   const proc = env.config?.process ?? {};

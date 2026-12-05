@@ -1,5 +1,5 @@
 import { bold, dim, fitAnsi, padAnsi, truncateAnsi, underline, visibleLength } from "./ansi.ts";
-import { formatTaskCard, isTaskActive, type DashboardEntry } from "./model.ts";
+import { formatTaskCard, isTaskActive, isTaskAwaitingInput, type DashboardEntry } from "./model.ts";
 import {
   PREVIEW_TABS,
   clampViewport,
@@ -44,7 +44,11 @@ interface FooterBinding {
   label?: string;
 }
 
-function fullFooter(action: string): FooterBinding[] {
+function answerBinding(show: boolean): FooterBinding[] {
+  return show ? [{ key: "A", label: "answer" }] : [];
+}
+
+function fullFooter(action: string, showAnswer: boolean): FooterBinding[] {
   return [
     { key: "j/k", label: "select" },
     { key: "J/K", label: "scroll" },
@@ -54,24 +58,25 @@ function fullFooter(action: string): FooterBinding[] {
     { key: "s", label: action },
     { key: "r", label: "retry" },
     { key: "c", label: "clean" },
+    ...answerBinding(showAnswer),
     { key: "R", label: "refresh" },
     { key: "q", label: "quit" },
   ];
 }
 
-function compactFooter(action: string): FooterBinding[] {
+function compactFooter(action: string, showAnswer: boolean): FooterBinding[] {
   return [
     { key: "j/k", label: "select" },
     { key: "J/K", label: "scroll" },
     { key: "1/2/3", label: "tab" },
     { key: "a m s", label: action },
-    { key: "r c", label: "actions" },
+    { key: showAnswer ? "r c A" : "r c", label: "actions" },
     { key: "R", label: "refresh" },
     { key: "q", label: "quit" },
   ];
 }
 
-function minimalFooter(action: string): FooterBinding[] {
+function minimalFooter(action: string, showAnswer: boolean): FooterBinding[] {
   return [
     { key: "j/k", label: "select" },
     { key: "J/K" },
@@ -81,6 +86,7 @@ function minimalFooter(action: string): FooterBinding[] {
     { key: "s", label: action },
     { key: "r" },
     { key: "c" },
+    ...answerBinding(showAnswer),
     { key: "R", label: "refresh" },
     { key: "q", label: "quit" },
   ];
@@ -292,13 +298,14 @@ export function renderFooter(
   width: number,
   lastRefreshed: Date | string | null,
   taskAction = "start/stop",
+  showAnswer = false,
 ): string {
   if (width <= 0) return "";
   const right = dim(`updated ${formatTimestamp(lastRefreshed)}`);
   const candidates = [
-    { bindings: fullFooter(taskAction), separator: "  " },
-    { bindings: compactFooter(taskAction), separator: "  " },
-    { bindings: minimalFooter(taskAction), separator: " " },
+    { bindings: fullFooter(taskAction, showAnswer), separator: "  " },
+    { bindings: compactFooter(taskAction, showAnswer), separator: "  " },
+    { bindings: minimalFooter(taskAction, showAnswer), separator: " " },
   ];
   const chosen =
     candidates.find(({ bindings, separator }) => {
@@ -312,6 +319,36 @@ export function renderFooter(
   return joinSides(legendText(chosen.bindings, chosen.separator), right, width);
 }
 
+export interface DashboardLayout {
+  columns: number;
+  rows: number;
+  inner: number;
+  /** Task-list pane width (inside the borders). */
+  left: number;
+  /** Preview pane width (inside the borders). */
+  right: number;
+  contentRows: number;
+}
+
+/**
+ * Deterministic pane geometry shared by the renderer and the TTY layer's
+ * mouse hit-testing. Keeping one source prevents click coordinates from
+ * drifting away from what is drawn.
+ */
+export function dashboardLayout(dimensions: DashboardDimensions): DashboardLayout {
+  const columns = Math.max(1, Math.floor(dimensions.columns));
+  const rows = Math.max(1, Math.floor(dimensions.rows));
+  const inner = Math.max(0, columns - 3);
+  let left = Math.min(52, Math.max(18, Math.floor(inner * 0.42)));
+  if (left > inner - 8) left = Math.max(4, inner - 8);
+  let right = inner - left;
+  if (right < 4) {
+    right = Math.max(0, inner - 4);
+    left = inner - right;
+  }
+  return { columns, rows, inner, left, right, contentRows: Math.max(0, rows - 2) };
+}
+
 /**
  * Render one complete dashboard frame as exactly `rows` lines of exactly
  * `columns` visible cells. Pure: the TTY layer owns cursor movement,
@@ -322,20 +359,9 @@ export function renderDashboard(
   view: DashboardViewState,
   dimensions: DashboardDimensions,
 ): string[] {
-  const columns = Math.max(1, Math.floor(dimensions.columns));
-  const rows = Math.max(1, Math.floor(dimensions.rows));
+  const { columns, rows, inner, left, right, contentRows } = dashboardLayout(dimensions);
   if (rows < 2 || columns < 10) return renderTooSmall(columns, rows);
 
-  const inner = Math.max(0, columns - 3);
-  let left = Math.min(52, Math.max(18, Math.floor(inner * 0.42)));
-  if (left > inner - 8) left = Math.max(4, inner - 8);
-  let right = inner - left;
-  if (right < 4) {
-    right = Math.max(0, inner - 4);
-    left = inner - right;
-  }
-
-  const contentRows = Math.max(0, rows - 2);
   const selected = snapshot.entries[view.selectedIndex];
   const leftLines = renderTaskPane(snapshot, view, left, contentRows);
   const rightLines = renderPreviewPane(
@@ -358,7 +384,10 @@ export function renderDashboard(
   }
   if (rows >= 2) {
     const taskAction = selected === undefined ? "start/stop" : isTaskActive(selected.task) ? "stop" : "start";
-    out.push(`${dim("└")}${fitAnsi(renderFooter(inner, view.lastRefreshed, taskAction), inner)}${dim("┘")}`);
+    const showAnswer = selected !== undefined && isTaskAwaitingInput(selected.task);
+    out.push(
+      `${dim("└")}${fitAnsi(renderFooter(inner, view.lastRefreshed, taskAction, showAnswer), inner)}${dim("┘")}`,
+    );
   }
   while (out.length < rows) out.push(fitAnsi("", columns));
   return out.slice(0, rows).map((line) =>

@@ -26,6 +26,7 @@ _dev() {
     'spawn:Fire-and-forget headless worker'
     'plan:Print or edit a saved plan (--plan spawn)'
     'approve:Approve a saved plan and launch the implementation worker'
+    'answer:Answer a waiting worker and resume it'
     'retry:Re-run the last headless worker with its original prompt'
     'wait:Block until the worker (or workflow) exits'
     'status:Show tasks; --deep probes live agent state'
@@ -103,6 +104,11 @@ _dev() {
           ;;
         approve)
           _arguments '1:task id:_dev_slugs'
+          ;;
+        answer)
+          _arguments \
+            '1:task id:_dev_slugs' \
+            '2:response (omit for an interactive prompt):'
           ;;
         new)
           _arguments \

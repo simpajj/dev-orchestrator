@@ -76,7 +76,15 @@ export type MonitorEventKind =
 
 /** Tool names whose repetition is inspection, not a loop (spec: repeated
  *  read-only inspection is not necessarily a loop). */
-export const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
+export const READ_ONLY_TOOLS = new Set([
+  "read",
+  "grep",
+  "find",
+  "ls",
+  // A blocked human question is not a repeated mutation; repeating it after
+  // a failed/ambiguous answer must not trip the identical-call loop.
+  "ask_human",
+]);
 
 /** Monitor thresholds (all configurable via ~/.dev/config.json). */
 export interface MonitorThresholds {

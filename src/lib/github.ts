@@ -400,6 +400,12 @@ export function planSyncPr(input: SyncPrPlanInput): SyncPrPlan {
   if (task.status === "running" || task.status === "starting") {
     return { ok: false, reason: `worker for "${task.id}" appears active — check dev status ${task.id} --deep` };
   }
+  if (task.status === "needs_input") {
+    return {
+      ok: false,
+      reason: `worker for "${task.id}" is waiting for input — run: dev answer ${task.id} "<response>"`,
+    };
+  }
   if (!pr) {
     return { ok: false, reason: `no open PR found for task "${task.id}"` };
   }

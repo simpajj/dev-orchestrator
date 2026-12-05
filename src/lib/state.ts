@@ -14,6 +14,7 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { BackendKind } from "./backends/types.ts";
+import type { HumanInputRequest } from "./human-input.ts";
 
 export type TaskStatus =
   | "new"
@@ -21,8 +22,18 @@ export type TaskStatus =
   | "running"
   /** Plan-first execution: plan saved, human approval pending (dev approve). */
   | "awaiting_approval"
+  /** The worker blocked on ask_human and is waiting for `dev answer`. */
+  | "needs_input"
   | "stopped"
   | "merged";
+
+/** Pending model-initiated question persisted on the task record. */
+export interface TaskNeedsInput extends HumanInputRequest {
+  /** Worker run directory carrying input-request/input-answer IPC files. */
+  runDir: string;
+  /** Run role that asked (implementation today; review reserved). */
+  role?: WorkerRole;
+}
 
 /** One repo's slice of a task. Multi-repo tasks have several. */
 export interface TaskRepo {
@@ -86,6 +97,12 @@ export interface Task {
   workflow?: TaskWorkflow;
   /** Plan-first execution state, present when spawned with --plan. */
   plan?: TaskPlan;
+  /**
+   * Model-initiated escalation (ask_human): the pending question, persisted
+   * here so dev status/watch/ui and dev answer all agree. Present exactly
+   * while status === "needs_input"; cleared when the answer is delivered.
+   */
+  needsInput?: TaskNeedsInput;
   /**
    * Review-fix launches performed for this task (dev retry --from-review).
    * Bounded by execution.recovery.maxReviewFixAttempts so the

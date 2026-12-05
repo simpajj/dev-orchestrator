@@ -7,13 +7,23 @@ import { attachPiSession, latestWorkerDir, readWorkerOutcome, taskUsage, usageFo
 import { liveSignals, describeSignals } from "../lib/workers/live.ts";
 import { readExecutionSummary, describeExecution } from "../lib/execution.ts";
 import { formatCost, formatUsage } from "../lib/workers/usage.ts";
+import { summarizeQuestion } from "../lib/human-input.ts";
 import { fail, info } from "../lib/ui.ts";
 import { table } from "../lib/table.ts";
 
 interface LiveData {
   backend: "rex" | "tmux" | "-";
   session: "alive" | "gone" | "-";
-  agent: "running" | "gone" | "-" | `exit ${string}` | "completed" | "failed" | "interrupted" | "unknown";
+  agent:
+    | "running"
+    | "waiting"
+    | "gone"
+    | "-"
+    | `exit ${string}`
+    | "completed"
+    | "failed"
+    | "interrupted"
+    | "unknown";
   dirty: boolean | "-";
   repoCount: number;
   /** Live liveness signals — set only in --deep mode for running agents. */
@@ -40,10 +50,12 @@ async function inspect(repoRoot: string, task: Task, deep: boolean): Promise<Liv
   const backend = backendForTask(task);
   const sessionAlive = await backend.sessionAlive(task.sessionId);
 
-  // Reconcile: a "running" task whose session disappeared is stopped.
+  // Reconcile: a live status whose session disappeared is stopped. A
+  // needs_input question without a worker is stale — clear it too.
   if (!sessionAlive) {
-    if (task.status === "running") {
+    if (task.status === "running" || task.status === "needs_input") {
       task.status = "stopped";
+      delete task.needsInput;
       upsertTask(repos[0]!.repoRoot, task);
     }
     return { backend: backendKindOfTask(task), session: "gone", agent: "gone", dirty, repoCount };
@@ -56,24 +68,34 @@ async function inspect(repoRoot: string, task: Task, deep: boolean): Promise<Liv
     if (!ps.reachable) {
       agent = "gone";
     } else if (ps.running) {
-      agent = "running";
+      // Waiting on a human is a distinct live state, not a stalled worker.
+      agent = task.status === "needs_input" ? "waiting" : "running";
       // Stall/runaway evidence for LIVE workers: last write age of the
-      // implementation run's event stream + its tool-error count.
-      const implDir = latestWorkerDir(task);
-      signals = implDir ? liveSignals(join(implDir, "events.jsonl")) : undefined;
+      // implementation run's event stream + its tool-error count. Never
+      // computed while the worker deliberately waits for input.
+      if (task.status !== "needs_input") {
+        const implDir = latestWorkerDir(task);
+        signals = implDir ? liveSignals(join(implDir, "events.jsonl")) : undefined;
+      }
     } else {
       // Prefer the classified outcome over the bare exit code.
       const outcome = readWorkerOutcome(latestWorkerDir(task));
       agent = outcome ? outcome.status : `exit ${ps.lastExit ?? "?"}`;
       // Reconcile coarse task status once the worker process is done.
-      if (task.status === "running") {
+      if (task.status === "running" || task.status === "needs_input") {
         task.status = "stopped";
+        delete task.needsInput;
         attachPiSession(task, outcome);
         upsertTask(repos[0]!.repoRoot, task);
       }
     }
   } else if (task.agentPaneId) {
-    agent = task.status === "running" ? "running" : "gone";
+    agent =
+      task.status === "running"
+        ? "running"
+        : task.status === "needs_input"
+          ? "waiting"
+          : "gone";
   }
   return { backend: backendKindOfTask(task), session: "alive", agent, dirty, repoCount, signals };
 }
@@ -124,8 +146,35 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
       ],
     });
   }
+  // Prominent banner: waiting-on-human is the one state where the system is
+  // blocked on the developer rather than making progress.
+  const waiting = rows.filter((r) => r.task.status === "needs_input" || r.task.needsInput !== undefined);
+  if (waiting.length > 0) {
+    info(
+      `⚠ ${waiting.length} task${waiting.length === 1 ? "" : "s"} waiting for input: ` +
+        waiting.map((r) => r.task.id).join(", "),
+    );
+    info(
+      `  Answer: dev answer <slug> "<response>"` +
+        (waiting.length === 1 ? `  ·  or press A in dev ui` : `  ·  A in dev ui for the selected task`),
+    );
+  }
   info(table(["ID", "STATUS", "BACKEND", "SESSION", "AGENT", "DIRTY", "BRANCH"], rows.map((r) => r.cells)));
   for (const { task, live } of rows) {
+    // The pending question is the actionable content — show it before the
+    // workflow/execution summaries (and even if a stale record has status
+    // needs_input without a question).
+    if (task.needsInput) {
+      const pending = task.needsInput;
+      info(`  Needs input     ${summarizeQuestion(pending.question, 200)}`);
+      if (pending.context) info(`  Context         ${summarizeQuestion(pending.context, 200)}`);
+      if (pending.options && pending.options.length > 0) {
+        info(`  Options         ${pending.options.map((o, i) => `${i + 1}) ${o}`).join("  ·  ")}`);
+      }
+      info(`  Answer          dev answer ${task.id} "<response>"  ·  A in dev ui`);
+    } else if (task.status === "needs_input") {
+      info(`  Needs input     (question record missing — dev answer ${task.id} or dev doctor)`);
+    }
     if (task.workflow) {
       const wf = task.workflow;
       const implRun = latestWorkerRun(task, "implementation");

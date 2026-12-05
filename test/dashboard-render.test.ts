@@ -219,6 +219,37 @@ test("dashboard render: genuine errors are visible exactly once", () => {
   assert.doesNotMatch(text, /No review findings yet/);
 });
 
+test("dashboard render: A answer appears only when the selected task needs input", () => {
+  const regular: DashboardSnapshot = {
+    entries: [entry("alpha", "running")],
+    preview: { tab: "logs", lines: ["preview"] },
+  };
+  const regularFrame = renderDashboard(regular, view(), { columns: 200, rows: 12 });
+  assert.doesNotMatch(stripVTControlCharacters(regularFrame[11]!), /A answer/);
+
+  const waiting: DashboardSnapshot = {
+    entries: [
+      {
+        ...entry("blocked", "needs_input"),
+        task: {
+          ...task("blocked", "needs_input"),
+          needsInput: {
+            requestId: "r1",
+            taskId: "blocked",
+            question: "Which API?",
+            askedAt: "2026-01-01T00:00:00.000Z",
+            runDir: "/tmp/run",
+          },
+        },
+      },
+    ],
+    preview: { tab: "logs", lines: ["preview"] },
+  };
+  const waitingFrame = renderDashboard(waiting, view(), { columns: 200, rows: 12 });
+  assert.match(stripVTControlCharacters(waitingFrame[11]!), /A answer/);
+  assert.match(stripVTControlCharacters(waitingFrame[1]!), /\? blocked/);
+});
+
 test("dashboard render: footer keys are bold, labels are dim, and timestamp stays dim", () => {
   const snapshot: DashboardSnapshot = {
     entries: [entry("alpha")],

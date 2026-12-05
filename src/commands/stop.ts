@@ -66,6 +66,7 @@ export async function cmdStop(opts: StopOptions): Promise<void> {
   }
 
   task.status = "stopped";
+  delete task.needsInput;
   upsertTask(repoRoot, task);
   info(`Task ${task.id} stopped. Worktree kept: ${task.worktree}`);
 }

@@ -8,14 +8,20 @@ import { actionArgs, previewArgs } from "../lib/dashboard/commands.ts";
 import { loadDashboardEntries } from "../lib/dashboard/data.ts";
 import {
   keyToAction,
+  MouseKeypressFilter,
   parseSgrMouseEvents,
   WHEEL_SCROLL_LINES,
   type DashboardAction,
   type DashboardCommand,
   type DashboardKey,
 } from "../lib/dashboard/input.ts";
-import { entryKey, isTaskActive, type DashboardEntry } from "../lib/dashboard/model.ts";
-import { renderDashboard } from "../lib/dashboard/render.ts";
+import {
+  entryKey,
+  isTaskActive,
+  isTaskAwaitingInput,
+  type DashboardEntry,
+} from "../lib/dashboard/model.ts";
+import { dashboardLayout, renderDashboard } from "../lib/dashboard/render.ts";
 import {
   clampViewport,
   ensureSelectionVisible,
@@ -80,6 +86,9 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   let previewKey: string | null = null;
   let previewToken = 0;
   let mouseBuffer = "";
+  // Suppresses the individual keypresses readline produces from a mouse
+  // report (its release byte is literally "m" — the merge binding).
+  const mouseFilter = new MouseKeypressFilter();
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   let refreshing = false;
   let pendingRefresh = false;
@@ -343,19 +352,55 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     }
   }
 
-  function moveSelected(delta: number): void {
+  function selectIndex(next: number): void {
     if (entries.length === 0) return;
-    const next = moveSelection(view.selectedIndex, delta, entries.length);
-    if (next === view.selectedIndex) return;
-    view.selectedIndex = next;
-    view.listOffset = ensureSelectionVisible(view.listOffset, next, listCardHeight(), entries.length);
+    const index = Math.min(entries.length - 1, Math.max(0, Math.floor(next)));
+    if (index === view.selectedIndex) return;
+    view.selectedIndex = index;
+    view.listOffset = ensureSelectionVisible(view.listOffset, index, listCardHeight(), entries.length);
     previewKey = null;
     previewLines = [];
     previewError = null;
     view.previewOffset = 0;
     draw();
-    const entry = entries[next];
+    const entry = entries[index];
     if (entry) void fetchPreview(entry, view.tab, false);
+  }
+
+  function moveSelected(delta: number): void {
+    if (entries.length === 0) return;
+    selectIndex(moveSelection(view.selectedIndex, delta, entries.length));
+  }
+
+  /**
+   * Map a mouse click in the task-list pane to a card selection. Clicking is
+   * deliberately non-destructive: it can select, never attach/merge/clean.
+   */
+  function clickTask(x: number, y: number): boolean {
+    if (entries.length === 0) return false;
+    const layout = dashboardLayout(dimensions());
+    // 1-based terminal coordinates; content starts inside the top/left border.
+    if (x < 2 || x > layout.left + 1) return false;
+    if (y < 2 || y > layout.contentRows + 1) return false;
+    const errorRows = loadErrors.length > 0 ? 1 : 0;
+    const listRow = y - 2 - errorRows;
+    if (listRow < 0) return false;
+    const cardHeight = taskCardViewportHeight(Math.max(0, layout.contentRows - errorRows));
+    if (cardHeight <= 0) return false;
+    const cardIndex = Math.floor(listRow / 2);
+    if (cardIndex >= cardHeight) return false;
+    // Match renderTaskPane exactly: the drawn offset may be adjusted from
+    // view.listOffset to keep the selection visible.
+    const offset = ensureSelectionVisible(
+      view.listOffset,
+      view.selectedIndex,
+      cardHeight,
+      entries.length,
+    );
+    const index = offset + cardIndex;
+    if (index < 0 || index >= entries.length) return false;
+    selectIndex(index);
+    return true;
   }
 
   function scrollPreview(delta: number): void {
@@ -465,10 +510,14 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   function onKeypress(_text: string | undefined, key: DashboardKey): void {
     if (suspended || closed) return;
     const sequence = key.sequence ?? "";
-    if (sequence.startsWith("\x1b[<")) return; // mouse reports are handled by onMouseData
+    if (mouseFilter.shouldIgnore(sequence)) return;
+
     const selected = entries[view.selectedIndex];
     applyAction(
-      keyToAction(key, view.tab, { taskActive: selected ? isTaskActive(selected.task) : false }),
+      keyToAction(key, view.tab, {
+        taskActive: selected ? isTaskActive(selected.task) : false,
+        taskNeedsInput: selected ? isTaskAwaitingInput(selected.task) : false,
+      }),
     );
   }
 
@@ -481,6 +530,10 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     mouseBuffer = parsed.rest;
     let changed = false;
     for (const event of parsed.events) {
+      if (event.type === "click") {
+        clickTask(event.x, event.y);
+        continue;
+      }
       view.previewOffset = scrollViewport(
         view.previewOffset,
         event.type === "wheel-up" ? -WHEEL_SCROLL_LINES : WHEEL_SCROLL_LINES,

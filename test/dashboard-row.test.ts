@@ -100,6 +100,20 @@ test("dashboard card: completed, failed, stalled and interrupted states use dist
     task: task({ status: "running", execution: { interventionRequired: true } }),
   });
   assert.deepEqual(taskStatusView(unhealthy), { marker: "◌", label: "unhealthy" });
+
+  const needsInput = entry({
+    task: task({
+      status: "needs_input",
+      needsInput: {
+        requestId: "r1",
+        taskId: "demo",
+        question: "Which API shape?",
+        askedAt: "2026-01-01T00:00:00.000Z",
+        runDir: "/tmp/run",
+      },
+    }),
+  });
+  assert.deepEqual(taskStatusView(needsInput), { marker: "?", label: "needs input" });
 });
 
 test("dashboard card: only status icons get color and each state uses the expected hue", () => {

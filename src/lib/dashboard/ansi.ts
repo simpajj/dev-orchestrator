@@ -65,6 +65,7 @@ const MARKER_COLORS: Record<string, number> = {
   "✓": 32, // green
   "●": 36, // cyan
   "◌": 33, // yellow
+  "?": 33, // yellow: blocked on a human, not broken
   "✗": 31, // red
 };
 

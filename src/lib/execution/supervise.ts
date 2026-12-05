@@ -30,6 +30,14 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { latestWorkerRun, mutateTaskIf, type Task, type WorkerRole } from "../state.ts";
+import {
+  PauseClock,
+  readHumanInputAnswer,
+  readHumanInputRequest,
+  summarizeQuestion,
+  type HumanInputRequest,
+} from "../human-input.ts";
+import { clearTaskNeedsInput, markTaskNeedsInput } from "../needs-input.ts";
 import { conventionsDocument, reportConventionsDocument } from "../conventions.ts";
 import { workspaceMap } from "../workspace.ts";
 import { resolveExecution, type Config } from "../config.ts";
@@ -113,6 +121,45 @@ interface WatchedCommand {
   toolCallId: string;
   command: string;
   startedAt: number;
+}
+
+/**
+ * Persist a worker's pending ask_human request and notify the human ONCE per
+ * request. Returns the request while it exists — the caller must pause all
+ * execution-monitor timers and wait. The answer file may already exist while
+ * the extension is still clearing the request; in that case the task state
+ * was already restored by dev answer, so do NOT re-mark needs_input.
+ */
+function pendingHumanInput(
+  taskId: string,
+  runDir: string,
+  deps: SuperviseDeps,
+  notified: Set<string>,
+): HumanInputRequest | null {
+  const request = readHumanInputRequest(runDir);
+  if (!request) return null;
+  const task = deps.loadTask(taskId);
+  let pending = false;
+  if (task) {
+    const answer = readHumanInputAnswer(runDir, request.requestId);
+    const already =
+      task.status === "needs_input" && task.needsInput?.requestId === request.requestId;
+    if (already) {
+      pending = true;
+    } else if (!answer) {
+      // markTaskNeedsInput refuses stopped/merged tasks: a stale request file
+      // from a dead worker must not resurrect needs_input.
+      pending = markTaskNeedsInput(owningRootOf(task), taskId, request, runDir, "implementation") !== null;
+    }
+  }
+  if (pending && !notified.has(request.requestId)) {
+    notified.add(request.requestId);
+    deps.log(
+      `[supervise] ${taskId}: needs input — ${summarizeQuestion(request.question)} (dev answer ${taskId})`,
+    );
+    deps.notify?.(taskId, `needs input — ${summarizeQuestion(request.question)}`);
+  }
+  return request;
 }
 
 export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Promise<SuperviseResult> {
@@ -205,14 +252,71 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
     let monitorLogConventionDeviations = 0;
 
     const startMs = deps.now();
+    const runtimeClock = new PauseClock(deps.now);
     const durationLimitMs = exec.limits.maxDurationMinutes !== null ? exec.limits.maxDurationMinutes * 60_000 : null;
     let lastDecisionRecovery: { kind: string; reason: string } | null = null;
     let pendingRecovery: { kind: string; reason: string } | null = null;
+    const notifiedInput = new Set<string>();
 
     // --- watch this run -----------------------------------------------------
     let terminal: { status: WorkerStatus; reason?: string } | null = null;
     while (!terminal && !pendingRecovery) {
+      // Human escalation gate: the ask_human tool call is BLOCKED inside the
+      // worker. Nothing here may count that as a stall, kill a backstop, or
+      // trigger recovery/limits while the human is thinking.
+      const inputRequest = pendingHumanInput(taskId, run.dir, deps, notifiedInput);
+      if (inputRequest) {
+        if (runtimeClock.pause()) {
+          deps.log(
+            `[supervise] ${taskId}: execution-monitor timers paused while awaiting human input ` +
+              `(dev answer ${taskId})`,
+          );
+        }
+        const wait = await deps.awaitWorkerExit(sessionId, paneId, POLL_SECONDS);
+        if (wait.kind === "exited") {
+          terminal = classifyExit(run.dir, wait.exitCode);
+          break;
+        }
+        if (wait.kind === "failed") await deps.sleep(POLL_SECONDS * 1_000);
+        continue;
+      }
+      if (runtimeClock.paused) {
+        const pausedMs = runtimeClock.resume();
+        // A paused command is not a stalled one: restart its backstop window
+        // from the resume point instead of firing immediately.
+        for (const w of watched) w.startedAt = deps.now();
+        deps.log(
+          `[supervise] ${taskId}: human input received — execution-monitor timers resumed ` +
+            `(paused ${Math.round(pausedMs / 1_000)}s)`,
+        );
+        const fresh = deps.loadTask(taskId);
+        if (fresh?.status === "needs_input" && fresh.needsInput?.runDir === run.dir) {
+          // Request vanished without an answer (tool cancellation): do not
+          // leave the task pinned to needs_input forever.
+          if (clearTaskNeedsInput(owningRootOf(fresh), taskId)) {
+            deps.log(`[supervise] ${taskId}: input request disappeared — resuming worker`);
+          }
+        }
+      }
+
       const wait = await deps.awaitWorkerExit(sessionId, paneId, POLL_SECONDS);
+
+      // The request may have been written DURING the bounded wait. Pause
+      // before this iteration's backstop/limit checks can see it as a stall.
+      if (pendingHumanInput(taskId, run.dir, deps, notifiedInput)) {
+        if (runtimeClock.pause()) {
+          deps.log(
+            `[supervise] ${taskId}: execution-monitor timers paused while awaiting human input ` +
+              `(dev answer ${taskId})`,
+          );
+        }
+        if (wait.kind === "exited") {
+          terminal = classifyExit(run.dir, wait.exitCode);
+          break;
+        }
+        if (wait.kind === "failed") await deps.sleep(POLL_SECONDS * 1_000);
+        continue;
+      }
 
       // 1. Event tail → engine.
       const tail = tailJsonl(join(run.dir, "events.jsonl"), tailState.current);
@@ -280,7 +384,7 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
       }
 
       // 4. Run-level limits (outside the agent's control).
-      if (durationLimitMs !== null && deps.now() - startMs > durationLimitMs) {
+      if (durationLimitMs !== null && runtimeClock.elapsed(startMs) > durationLimitMs) {
         deps.log(`[supervise] ${taskId}: max duration exceeded — stopping worker`);
         await stopWorker(task, run.dir, sessionId, paneId, deps);
         summary.interventionRequired = true;
@@ -418,7 +522,20 @@ async function plainWait(
 ): Promise<{ status: WorkerStatus; reason?: string }> {
   const sessionId = run.sessionId ?? task.sessionId!;
   const paneId = run.agentPaneId ?? task.agentPaneId!;
+  const notifiedInput = new Set<string>();
   for (;;) {
+    // Even unmonitored workers escalate through the same task/IPC path; only
+    // the timer machinery is absent here.
+    if (!pendingHumanInput(task.id, run.dir, deps, notifiedInput)) {
+      const fresh = deps.loadTask(task.id);
+      if (
+        fresh?.status === "needs_input" &&
+        fresh.needsInput?.runDir === run.dir &&
+        readHumanInputAnswer(run.dir, fresh.needsInput.requestId) === null
+      ) {
+        clearTaskNeedsInput(owningRootOf(fresh), task.id);
+      }
+    }
     const wait = await deps.awaitWorkerExit(sessionId, paneId, 15);
     if (wait.kind === "exited") return classifyExit(run.dir, wait.exitCode);
     if (wait.kind === "failed") await deps.sleep(5_000);
@@ -724,7 +841,10 @@ function markIntervention(taskId: string, deps: SuperviseDeps, reason: string): 
   if (!task) return;
   mutateTaskIf(owningRootOfTask(deps, taskId), taskId, (fresh) => fresh.execution?.interventionRequired !== true, (fresh) => {
     fresh.execution = { ...fresh.execution, interventionRequired: true, lastRecoveryReason: reason };
-    if (fresh.status === "running" || fresh.status === "starting") fresh.status = "stopped";
+    if (fresh.status === "running" || fresh.status === "starting" || fresh.status === "needs_input") {
+      fresh.status = "stopped";
+    }
+    delete fresh.needsInput;
   });
 }
 

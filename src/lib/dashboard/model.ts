@@ -39,9 +39,15 @@ export function entryKey(entry: DashboardEntry): string {
   return `${entry.repoRoot}\u0000${entry.task.id}`;
 }
 
-/** True while a task has a live or launching agent. */
+/** True while a task has a live or launching agent (including one blocked
+ *  on ask_human — starting another agent would collide with it). */
 export function isTaskActive(task: Pick<Task, "status">): boolean {
-  return task.status === "running" || task.status === "starting";
+  return task.status === "running" || task.status === "starting" || task.status === "needs_input";
+}
+
+/** True while the worker is blocked awaiting a human answer. */
+export function isTaskAwaitingInput(task: Pick<Task, "status">): boolean {
+  return task.status === "needs_input";
 }
 
 /** Single-width status glyphs (no emoji/wide symbols — columns stay stable). */
@@ -50,6 +56,7 @@ export const STATUS_MARKERS = {
   completed: "✓",
   failed: "✗",
   other: "◌",
+  input: "?",
   selected: "▸",
 } as const;
 
@@ -67,6 +74,7 @@ export function taskStatusView(
   entry: Pick<DashboardEntry, "task" | "outcome" | "live">,
 ): TaskStatusView {
   const { task, outcome, live } = entry;
+  if (task.status === "needs_input") return { marker: STATUS_MARKERS.input, label: "needs input" };
   if (task.execution?.interventionRequired) return { marker: STATUS_MARKERS.other, label: "unhealthy" };
   if (task.status === "running" || task.status === "starting") {
     if (live?.stalled) return { marker: STATUS_MARKERS.failed, label: "stalled" };

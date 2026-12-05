@@ -1,7 +1,7 @@
 import { tabForKey, type PreviewTab } from "./view.ts";
 
 /** Commands the dashboard dispatches through the existing CLI. */
-export type DashboardCommand = "attach" | "merge" | "start" | "stop" | "retry" | "clean";
+export type DashboardCommand = "attach" | "merge" | "start" | "stop" | "retry" | "clean" | "answer";
 
 export interface DashboardKey {
   sequence?: string | undefined;
@@ -35,6 +35,8 @@ const COMMANDS: Record<string, DashboardCommand> = {
 export interface DashboardKeyContext {
   /** Selected task is running/starting, so `s` means stop. */
   taskActive?: boolean;
+  /** Selected task is blocked on ask_human, so `A` means answer. */
+  taskNeedsInput?: boolean;
 }
 
 /**
@@ -69,6 +71,11 @@ export function keyToAction(
   if (!key.ctrl && !key.meta && char === "s") {
     return { type: "command", command: context.taskActive === true ? "stop" : "start" };
   }
+  if (!key.ctrl && !key.meta && (sequence === "A" || (name === "a" && key.shift === true))) {
+    return context.taskNeedsInput === true
+      ? { type: "command", command: "answer" }
+      : { type: "none" };
+  }
   if (!key.ctrl && !key.meta && char !== "" && COMMANDS[char] !== undefined) {
     return { type: "command", command: COMMANDS[char]! };
   }
@@ -76,9 +83,49 @@ export function keyToAction(
 }
 
 export interface SgrMouseEvent {
-  type: "wheel-up" | "wheel-down";
+  type: "wheel-up" | "wheel-down" | "click";
   x: number;
   y: number;
+}
+
+const SGR_MOUSE_RE = /^\x1b\[<\d*(?:;\d*(?:;\d*)?)?[Mm]$/;
+
+/**
+ * readline's keypress parser splits a mouse report into individual
+ * characters: `\x1b[<0;10;5m` arrives as ESC[<, 0, ;, 1, 0, ;, 5, m. The
+ * final `m` would dispatch the dashboard's merge binding, and coordinate
+ * digits can be any action letter. This filter swallows every keypress that
+ * belongs to an SGR or X10 mouse report; the complete report is handled by
+ * parseSgrMouseEvents/onMouseData instead.
+ */
+export class MouseKeypressFilter {
+  private sgrBuffer = "";
+  private x10Bytes = 0;
+
+  /** True when this keypress is part of a mouse report and must be ignored. */
+  shouldIgnore(sequence: string): boolean {
+    if (this.x10Bytes > 0) {
+      this.x10Bytes--;
+      return true;
+    }
+    if (this.sgrBuffer !== "") {
+      this.sgrBuffer += sequence;
+      if (SGR_MOUSE_RE.test(this.sgrBuffer) || this.sgrBuffer.length > 32) {
+        this.sgrBuffer = "";
+      }
+      return true;
+    }
+    // X10 reports are ESC[M followed by exactly three bytes.
+    if (sequence.startsWith("\x1b[M")) {
+      this.x10Bytes = Math.max(0, 3 - (sequence.length - 3));
+      return true;
+    }
+    if (sequence.startsWith("\x1b[<")) {
+      if (!SGR_MOUSE_RE.test(sequence)) this.sgrBuffer = sequence;
+      return true;
+    }
+    return false;
+  }
 }
 
 export interface SgrMouseParseResult {
@@ -98,9 +145,11 @@ function incompleteMousePrefix(input: string): string {
 }
 
 /**
- * Parse SGR mouse reports (`\x1b[<b;x;yM`). Only wheel up/down are exposed;
- * clicks and drags are ignored. Incomplete sequences are returned as `rest`
- * so a sequence split across stdin chunks is never dropped.
+ * Parse SGR mouse reports (`\x1b[<b;x;yM`). Wheel up/down and left clicks are
+ * exposed; drags and other buttons are ignored. Clicks are used ONLY to
+ * select a task row — never to dispatch an action. Incomplete sequences are
+ * returned as `rest` so a sequence split across stdin chunks is never
+ * dropped.
  */
 export function parseSgrMouseEvents(input: string): SgrMouseParseResult {
   const events: SgrMouseEvent[] = [];
@@ -126,6 +175,10 @@ export function parseSgrMouseEvents(input: string): SgrMouseParseResult {
       const wheel = button & 3;
       if (wheel === 0) events.push({ type: "wheel-up", x, y });
       else if (wheel === 1) events.push({ type: "wheel-down", x, y });
+    } else if (press && (button & 32) === 0 && (button & 3) === 0) {
+      // Left press only (no drag/motion bit); releases (lowercase m) are not
+      // actionable. Clicks are harmless selections — never destructive.
+      events.push({ type: "click", x, y });
     }
     index = start + match[0].length;
   }

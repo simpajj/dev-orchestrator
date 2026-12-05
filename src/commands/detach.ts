@@ -22,6 +22,7 @@ export async function cmdDetach(opts: DetachOptions): Promise<void> {
 
   const sessionAlive = await backendForTask(task).sessionAlive(task.sessionId);
   task.status = "stopped";
+  delete task.needsInput;
   upsertTask(repoRoot, task);
 
   if (sessionAlive) {

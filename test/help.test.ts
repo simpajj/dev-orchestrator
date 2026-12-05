@@ -9,6 +9,7 @@ test("overview: commands are complete and internal commands stay hidden", () => 
     "start", "spawn", "restart", "retry", "attach", "detach", "stop",
     "plan", "approve",
     "status", "logs", "report", "diff", "wait", "watch", "cost", "list", "ui",
+    "answer",
     "review", "sync-pr", "merge", "audit",
     "sandbox",
     "edit", "clean", "doctor",

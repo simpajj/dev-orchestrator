@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import {
+  MouseKeypressFilter,
   PAGE_SCROLL_LINES,
   keyToAction,
   parseSgrMouseEvents,
@@ -60,6 +61,17 @@ test("dashboard keys: action keys dispatch existing dev commands", () => {
     command: "start",
   });
   assert.deepEqual(actionArgs("start", "task-1"), ["start", "task-1"]);
+  assert.deepEqual(keyToAction({ sequence: "A" }, "logs"), { type: "none" });
+  assert.deepEqual(keyToAction({ sequence: "A" }, "logs", { taskNeedsInput: true }), {
+    type: "command",
+    command: "answer",
+  });
+  assert.deepEqual(actionArgs("answer", "task-1"), ["answer", "task-1"]);
+  assert.deepEqual(keyToAction({ name: "a", shift: true }, "logs"), { type: "none" });
+  assert.deepEqual(keyToAction({ name: "a", shift: true }, "logs", { taskNeedsInput: true }), {
+    type: "command",
+    command: "answer",
+  });
   assert.deepEqual(keyToAction({ sequence: "R" }, "logs"), { type: "refresh" });
   assert.deepEqual(keyToAction({ sequence: "q" }, "logs"), { type: "quit" });
   assert.deepEqual(keyToAction({ sequence: "\u0003" }, "logs"), { type: "quit" });
@@ -98,6 +110,38 @@ test("dashboard mouse: partial sequences survive across input chunks", () => {
   const second = parseSgrMouseEvents(`${first.rest};5M`);
   assert.equal(second.rest, "");
   assert.deepEqual(second.events, [{ type: "wheel-up", x: 10, y: 5 }]);
+});
+
+test("dashboard mouse: split SGR release bytes are swallowed (never `m` = merge)", () => {
+  const filter = new MouseKeypressFilter();
+  // readline emits the report one character at a time (verified against
+  // Node's readline parser). The final lowercase m is the release report.
+  for (const part of ["\x1b[<", "0", ";", "1", "0", ";", "5", "m"]) {
+    assert.equal(filter.shouldIgnore(part), true, `must ignore mouse part ${JSON.stringify(part)}`);
+  }
+  // Real keyboard input after the mouse report is processed normally.
+  assert.equal(filter.shouldIgnore("m"), false);
+  assert.equal(filter.shouldIgnore("A"), false);
+
+  // A report delivered in one keypress is also ignored.
+  assert.equal(filter.shouldIgnore("\x1b[<0;1;2M"), true);
+  assert.equal(filter.shouldIgnore("j"), false);
+
+  // X10 reports: ESC[M plus exactly three bytes.
+  for (const part of ["\x1b[M", " ", "#", "m"]) {
+    assert.equal(filter.shouldIgnore(part), true, `must ignore X10 part ${JSON.stringify(part)}`);
+  }
+  assert.equal(filter.shouldIgnore("m"), false);
+});
+
+test("dashboard mouse: left clicks are parsed but releases/right clicks are ignored", () => {
+  const parsed = parseSgrMouseEvents(
+    "\x1b[<0;12;7M\x1b[<0;12;7m\x1b[<2;3;4M\x1b[<64;5;6M",
+  );
+  assert.deepEqual(parsed.events, [
+    { type: "click", x: 12, y: 7 },
+    { type: "wheel-up", x: 5, y: 6 },
+  ]);
 });
 
 test("dashboard mouse: keyboard text around mouse reports is ignored", () => {
