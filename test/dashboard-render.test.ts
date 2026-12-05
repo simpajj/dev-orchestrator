@@ -5,7 +5,12 @@ import type { Task } from "../src/lib/state.ts";
 import { emptyUsage } from "../src/lib/workers/usage.ts";
 import { visibleLength } from "../src/lib/dashboard/ansi.ts";
 import type { DashboardEntry } from "../src/lib/dashboard/model.ts";
-import { renderDashboard, type DashboardSnapshot, type DashboardViewState } from "../src/lib/dashboard/render.ts";
+import {
+  renderDashboard,
+  renderFooter,
+  type DashboardSnapshot,
+  type DashboardViewState,
+} from "../src/lib/dashboard/render.ts";
 
 function task(id: string, status: Task["status"] = "stopped"): Task {
   return {
@@ -40,6 +45,18 @@ function view(overrides: Partial<DashboardViewState> = {}): DashboardViewState {
   };
 }
 
+function withNoColor<T>(enabled: boolean, run: () => T): T {
+  const previous = process.env["NO_COLOR"];
+  try {
+    if (enabled) process.env["NO_COLOR"] = "1";
+    else delete process.env["NO_COLOR"];
+    return run();
+  } finally {
+    if (previous === undefined) delete process.env["NO_COLOR"];
+    else process.env["NO_COLOR"] = previous;
+  }
+}
+
 test("dashboard render: every frame line has the terminal width and row count", () => {
   const previewLines = Array.from({ length: 30 }, (_, i) =>
     i === 6 ? "\x1b[31mred line that is intentionally much longer than the preview pane width\x1b[0m" : `preview line ${i}`,
@@ -52,29 +69,171 @@ test("dashboard render: every frame line has the terminal width and row count", 
 
   assert.equal(frame.length, 24);
   for (const line of frame) assert.equal(visibleLength(line), 80);
-  assert.match(stripVTControlCharacters(frame[0]!), /Tasks \(2\)/);
-  assert.match(stripVTControlCharacters(frame[0]!), /Preview: Logs/);
-  assert.match(stripVTControlCharacters(frame[23]!), /updated \d\d:\d\d:\d\d/);
-  assert.match(stripVTControlCharacters(frame[23]!), /q quit/);
-  assert.match(stripVTControlCharacters(frame[23]!), /s stop/);
-  assert.match(stripVTControlCharacters(frame[1]!), /6-/);
+  const plain = frame.map(stripVTControlCharacters);
+  assert.match(plain[0]!, /Tasks \(2\)/);
+  assert.match(plain[0]!, /Preview: Logs/);
+  assert.match(plain[23]!, /updated \d\d:\d\d:\d\d/);
+  assert.match(plain[23]!, /q quit/);
+  assert.match(plain[23]!, /s stop/);
+  assert.match(plain[1]!, /6-/);
 
   const red = frame.find((line) => stripVTControlCharacters(line).includes("red line"));
   assert.ok(red, "preview content should be visible");
-  assert.ok(red!.startsWith("│"));
-  assert.ok(red!.endsWith("│"), "ANSI reset must protect the right pane border");
+  assert.ok(stripVTControlCharacters(red!).startsWith("│"));
+  assert.ok(stripVTControlCharacters(red!).endsWith("│"), "ANSI reset must protect the right pane border");
   assert.equal(visibleLength(red!), 80);
 });
 
-test("dashboard render: tab title follows the active preview tab", () => {
+test("dashboard render: tasks render as 2-line cards with no table header", () => {
+  const snapshot: DashboardSnapshot = {
+    entries: [entry("alpha"), entry("beta")],
+    preview: { tab: "logs", lines: ["preview"] },
+  };
+  const frame = renderDashboard(snapshot, view(), { columns: 120, rows: 12 });
+  const plain = frame.map(stripVTControlCharacters);
+
+  assert.ok(plain[1]!.includes("▸ ✓ alpha"));
+  assert.ok(plain[2]!.includes("    completed · review: – · $0.1000 · 1.2k"));
+  assert.ok(plain[3]!.includes("  ✓ beta"));
+  assert.ok(plain[4]!.includes("    completed · review: – · $0.1000 · 1.2k"));
+  const text = plain.join("\n");
+  assert.doesNotMatch(text, /TASK\s+STATUS\s+REVIEW\s+USAGE/);
+});
+
+test("dashboard render: task-list viewport uses complete 2-line cards", () => {
+  const entries = Array.from({ length: 8 }, (_, i) => entry(`task-${i}`));
+  const snapshot: DashboardSnapshot = {
+    entries,
+    preview: { tab: "logs", lines: ["preview"] },
+  };
+  const frame = renderDashboard(
+    snapshot,
+    view({ selectedIndex: 5, listOffset: 2 }),
+    { columns: 90, rows: 10 },
+  );
+  const plain = frame.map(stripVTControlCharacters);
+  const text = plain.join("\n");
+
+  // 8 content rows = 4 complete cards: indices 2,3,4,5.
+  for (const id of ["task-2", "task-3", "task-4", "task-5"]) assert.match(text, new RegExp(id));
+  assert.doesNotMatch(text, /task-1/);
+  assert.doesNotMatch(text, /task-6/);
+  assert.match(plain[1]!, /task-2/);
+  assert.match(plain[2]!, /completed/);
+  assert.match(plain[7]!, /task-5/);
+  assert.match(plain[8]!, /completed/);
+});
+
+test("dashboard render: active tab is bold+underlined, inactive tabs are dim, and a divider separates content", () => {
   const snapshot: DashboardSnapshot = {
     entries: [entry("alpha")],
     preview: { tab: "diff", lines: ["diff --stat output"] },
   };
   const frame = renderDashboard(snapshot, view({ tab: "diff" }), { columns: 70, rows: 12 });
+  const tabs = frame[1]!;
+  assert.ok(tabs.includes("\x1b[1m"));
+  assert.ok(tabs.includes("\x1b[4m"));
+  assert.ok(tabs.includes("\x1b[2m"), "inactive tabs and range are dimmed");
+
+  const plainTabs = stripVTControlCharacters(tabs);
+  assert.match(plainTabs, /▸2 Diff/);
+  assert.match(plainTabs, /1 Logs/);
+  assert.match(plainTabs, /3 Review/);
+
+  const segments = stripVTControlCharacters(frame[2]!).split("│");
+  assert.match(segments[2]!, /^─+$/);
+  assert.ok(segments[2]!.length > 10, "divider spans the preview pane");
   assert.match(stripVTControlCharacters(frame[0]!), /Preview: Diff/);
-  assert.match(stripVTControlCharacters(frame[1]!), /▸2 Diff/);
   assert.match(stripVTControlCharacters(frame[11]!), /s start/);
+});
+
+test("dashboard render: NO_COLOR removes color and selection background but keeps styling", () => {
+  withNoColor(true, () => {
+    const snapshot: DashboardSnapshot = {
+      entries: [entry("alpha", "running")],
+      preview: { tab: "logs", lines: ["preview"] },
+    };
+    const frame = renderDashboard(snapshot, view(), { columns: 80, rows: 12 });
+    const text = frame.join("\n");
+    assert.ok(!text.includes("\x1b[48;5;236m"));
+    assert.ok(!/\x1b\[(?:3[0-9]|4[0-9]|38;|48;)/.test(text));
+    assert.ok(frame[1]!.includes("\x1b[7m"), "selection falls back to inverse");
+    assert.ok(frame[1]!.includes("\x1b[2m"));
+    assert.ok(frame[1]!.includes("\x1b[1m"));
+  });
+});
+
+test("dashboard render: empty previews show one clean, tab-specific message", () => {
+  const logs: DashboardSnapshot = {
+    entries: [entry("alpha")],
+    preview: { tab: "logs", lines: [] },
+  };
+  const logsFrame = renderDashboard(logs, view(), { columns: 90, rows: 12 });
+  const logsText = logsFrame.map(stripVTControlCharacters).join("\n");
+  assert.match(logsText, /No logs captured yet for alpha\./);
+  assert.doesNotMatch(logsText, /\(no output\)/);
+  assert.doesNotMatch(logsText, /^\s*!/m);
+
+  const review: DashboardSnapshot = {
+    entries: [entry("alpha")],
+    preview: { tab: "review", lines: [] },
+  };
+  const reviewFrame = renderDashboard(review, view({ tab: "review" }), { columns: 90, rows: 12 });
+  assert.match(
+    reviewFrame.map(stripVTControlCharacters).join("\n"),
+    /No review findings yet for alpha\./,
+  );
+
+  const diff: DashboardSnapshot = {
+    entries: [entry("alpha")],
+    preview: { tab: "diff", lines: [] },
+  };
+  const diffFrame = renderDashboard(diff, view({ tab: "diff" }), { columns: 90, rows: 12 });
+  assert.match(diffFrame.map(stripVTControlCharacters).join("\n"), /No diff captured yet for alpha\./);
+});
+
+test("dashboard render: no-output errors become an empty state instead of a banner plus stderr", () => {
+  const message = 'dev: no output available for task "alpha"';
+  const snapshot: DashboardSnapshot = {
+    entries: [entry("alpha")],
+    preview: { tab: "logs", lines: [message], error: message },
+  };
+  const frame = renderDashboard(snapshot, view(), { columns: 90, rows: 12 });
+  const text = frame.map(stripVTControlCharacters).join("\n");
+  assert.match(text, /No logs captured yet for alpha\./);
+  assert.doesNotMatch(text, /no output available/i);
+  assert.equal((text.match(/No logs captured yet/g) ?? []).length, 1);
+  assert.doesNotMatch(text, /^\s*!/m);
+});
+
+test("dashboard render: genuine errors are visible exactly once", () => {
+  const message = "dev: failed to inspect worktree";
+  const snapshot: DashboardSnapshot = {
+    entries: [entry("alpha")],
+    preview: { tab: "review", lines: [message], error: message },
+  };
+  const frame = renderDashboard(snapshot, view({ tab: "review" }), { columns: 90, rows: 12 });
+  const text = frame.map(stripVTControlCharacters).join("\n");
+  assert.equal((text.match(/failed to inspect worktree/g) ?? []).length, 1);
+  assert.equal((text.match(/!/g) ?? []).length, 1);
+  assert.doesNotMatch(text, /No review findings yet/);
+});
+
+test("dashboard render: footer keys are bold, labels are dim, and timestamp stays dim", () => {
+  const snapshot: DashboardSnapshot = {
+    entries: [entry("alpha")],
+    preview: { tab: "logs", lines: ["preview"] },
+  };
+  const frame = renderDashboard(snapshot, view(), { columns: 140, rows: 12 });
+  const footer = frame[11]!;
+  assert.match(footer, /\x1b\[1mj\/k\x1b\[22m/);
+  assert.match(footer, /\x1b\[2mselect\x1b\[22m/);
+  assert.match(footer, /\x1b\[2mupdated \d\d:\d\d:\d\d\x1b\[22m/);
+  assert.match(stripVTControlCharacters(footer), /q quit/);
+
+  const narrow = renderFooter(80, new Date("2026-01-01T12:34:56Z"), "stop");
+  assert.match(narrow, /\x1b\[1mj\/k\x1b\[22m \x1b\[2mselect\x1b\[22m/);
+  assert.match(narrow, /\x1b\[2mupdated \d\d:\d\d:\d\d\x1b\[22m/);
 });
 
 test("dashboard render: small terminals still produce bounded frames", () => {
@@ -96,5 +255,5 @@ test("dashboard render: no tasks shows an actionable empty state", () => {
   const text = stripVTControlCharacters(frame.join("\n"));
   assert.match(text, /No tasks\./);
   assert.match(text, /Create one: dev new <slug>/);
-  assert.match(text, /\(no output\)/);
+  assert.match(text, /No logs captured yet\./);
 });

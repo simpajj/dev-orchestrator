@@ -7,6 +7,7 @@ import {
   nextTab,
   scrollViewport,
   tabForKey,
+  taskCardViewportHeight,
   viewportSlice,
 } from "../src/lib/dashboard/view.ts";
 
@@ -30,6 +31,17 @@ test("dashboard viewport: slice returns the visible window", () => {
   assert.deepEqual(viewportSlice(lines, 2, 3), ["line-2", "line-3", "line-4"]);
   assert.deepEqual(viewportSlice(lines, 100, 3), ["line-5", "line-6", "line-7"]);
   assert.deepEqual(viewportSlice(lines, 0, 0), []);
+});
+
+test("dashboard list: 2-line cards halve the visible task count", () => {
+  assert.equal(taskCardViewportHeight(0), 0);
+  assert.equal(taskCardViewportHeight(1), 0);
+  assert.equal(taskCardViewportHeight(2), 1);
+  assert.equal(taskCardViewportHeight(7), 3);
+  assert.equal(taskCardViewportHeight(8), 4);
+
+  // A 7-line viewport fits 3 complete cards; selecting row 5 scrolls by cards.
+  assert.equal(ensureSelectionVisible(0, 5, taskCardViewportHeight(7), 10), 3);
 });
 
 test("dashboard list: selection moves clamp and stay visible while scrolling", () => {

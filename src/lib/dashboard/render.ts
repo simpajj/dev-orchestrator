@@ -1,9 +1,11 @@
-import { fitAnsi, padAnsi, truncateAnsi, visibleLength } from "./ansi.ts";
-import { formatTaskHeader, formatTaskRow, isTaskActive, type DashboardEntry } from "./model.ts";
+import { bold, dim, fitAnsi, padAnsi, truncateAnsi, underline, visibleLength } from "./ansi.ts";
+import { formatTaskCard, isTaskActive, type DashboardEntry } from "./model.ts";
 import {
   PREVIEW_TABS,
   clampViewport,
+  ensureSelectionVisible,
   tabLabel,
+  taskCardViewportHeight,
   viewportSlice,
   type PreviewTab,
 } from "./view.ts";
@@ -37,12 +39,60 @@ export interface DashboardDimensions {
 export const FOOTER_LEGEND =
   "j/k select  J/K scroll  1/2/3 tab  a attach  m merge  s start/stop  r retry  c clean  R refresh  q quit";
 
-function footerLegends(action: string): [string, string, string] {
+interface FooterBinding {
+  key: string;
+  label?: string;
+}
+
+function fullFooter(action: string): FooterBinding[] {
   return [
-    `j/k select  J/K scroll  1/2/3 tab  a attach  m merge  s ${action}  r retry  c clean  R refresh  q quit`,
-    `j/k move  J/K scroll  1/2/3 tab  a m s ${action} r c actions  R refresh  q quit`,
-    `j/k J/K 1/2/3 a m s ${action} r c R refresh q quit`,
+    { key: "j/k", label: "select" },
+    { key: "J/K", label: "scroll" },
+    { key: "1/2/3", label: "tab" },
+    { key: "a", label: "attach" },
+    { key: "m", label: "merge" },
+    { key: "s", label: action },
+    { key: "r", label: "retry" },
+    { key: "c", label: "clean" },
+    { key: "R", label: "refresh" },
+    { key: "q", label: "quit" },
   ];
+}
+
+function compactFooter(action: string): FooterBinding[] {
+  return [
+    { key: "j/k", label: "select" },
+    { key: "J/K", label: "scroll" },
+    { key: "1/2/3", label: "tab" },
+    { key: "a m s", label: action },
+    { key: "r c", label: "actions" },
+    { key: "R", label: "refresh" },
+    { key: "q", label: "quit" },
+  ];
+}
+
+function minimalFooter(action: string): FooterBinding[] {
+  return [
+    { key: "j/k", label: "select" },
+    { key: "J/K" },
+    { key: "1/2/3" },
+    { key: "a" },
+    { key: "m" },
+    { key: "s", label: action },
+    { key: "r" },
+    { key: "c" },
+    { key: "R", label: "refresh" },
+    { key: "q", label: "quit" },
+  ];
+}
+
+function bindingText(binding: FooterBinding): string {
+  const key = bold(binding.key);
+  return binding.label === undefined ? key : `${key} ${dim(binding.label)}`;
+}
+
+function legendText(bindings: FooterBinding[], separator: string): string {
+  return bindings.map(bindingText).join(separator);
 }
 
 function joinSides(left: string, right: string, width: number): string {
@@ -80,23 +130,101 @@ function renderTaskPane(
   height: number,
 ): string[] {
   if (height <= 0) return [];
-  const lines: string[] = [formatTaskHeader(width)];
+  const lines: string[] = [];
   if (snapshot.error) lines.push(fitAnsi(`! ${snapshot.error}`, width));
 
   const listHeight = Math.max(0, height - lines.length);
+  const cardHeight = taskCardViewportHeight(listHeight);
   if (snapshot.entries.length === 0) {
-    lines.push(fitAnsi(" No tasks.", width));
-    if (lines.length < height) lines.push(fitAnsi(" Create one: dev new <slug>", width));
+    lines.push(fitAnsi(dim(" No tasks."), width));
+    if (lines.length < height) lines.push(fitAnsi(dim(" Create one: dev new <slug>"), width));
     return lines;
   }
+  if (cardHeight === 0) return lines;
 
-  const offset = clampViewport(view.listOffset, snapshot.entries.length, listHeight);
-  const visible = viewportSlice(snapshot.entries, offset, listHeight);
+  const offset = ensureSelectionVisible(
+    view.listOffset,
+    view.selectedIndex,
+    cardHeight,
+    snapshot.entries.length,
+  );
+  const visible = viewportSlice(snapshot.entries, offset, cardHeight);
   for (let i = 0; i < visible.length; i++) {
     const index = offset + i;
-    lines.push(formatTaskRow(visible[i]!, width, index === view.selectedIndex));
+    const card = formatTaskCard(visible[i]!, width, index === view.selectedIndex);
+    lines.push(card[0], card[1]);
   }
-  return lines;
+  return lines.slice(0, height);
+}
+
+/** Tab-specific, human empty state for a preview with nothing to show. */
+export function previewEmptyMessage(tab: PreviewTab, slug: string | null): string {
+  const target = slug === null || slug === "" ? "" : ` for ${slug}`;
+  switch (tab) {
+    case "logs":
+      return `No logs captured yet${target}.`;
+    case "diff":
+      return `No diff captured yet${target}.`;
+    case "review":
+      return `No review findings yet${target}.`;
+  }
+}
+
+interface NormalizedPreview {
+  lines: string[];
+  error: string | null;
+  empty: string | null;
+  loading: boolean;
+}
+
+function withoutDevPrefix(text: string): string {
+  return text.trim().replace(/^dev:\s*/i, "").trim();
+}
+
+function isNoOutputError(text: string): boolean {
+  return /no output available/i.test(text);
+}
+
+function isBlank(text: string): boolean {
+  return text.trim() === "";
+}
+
+/**
+ * Collapse duplicated stderr/error output into one presentation: expected
+ * "no output available" failures become a clean empty state, while genuine
+ * errors stay visible exactly once.
+ */
+export function normalizePreview(preview: DashboardPreview, slug: string | null): NormalizedPreview {
+  const error = preview.error?.trim() || null;
+  const rawLines = preview.lines.map((line) => line.replace(/\r$/, ""));
+  const noOutputLine = rawLines.some(isNoOutputError);
+  const onlyNoOutputLines = rawLines.every((line) => isBlank(line) || isNoOutputError(line));
+  const expectedNoOutput =
+    (error !== null && isNoOutputError(error)) || (error === null && noOutputLine && onlyNoOutputLines);
+
+  if (expectedNoOutput) {
+    return { lines: [], error: null, empty: previewEmptyMessage(preview.tab, slug), loading: false };
+  }
+
+  let lines = rawLines;
+  const keptError = error;
+  if (keptError !== null) {
+    const target = withoutDevPrefix(keptError);
+    lines = lines.filter((line) => withoutDevPrefix(line) !== target);
+  }
+
+  if (lines.every(isBlank)) {
+    if (preview.loading) return { lines: [], error: null, empty: null, loading: true };
+    if (keptError !== null) return { lines: [], error: keptError, empty: null, loading: false };
+    return {
+      lines: [],
+      error: null,
+      empty: previewEmptyMessage(preview.tab, slug),
+      loading: false,
+    };
+  }
+
+  return { lines, error: keptError, empty: null, loading: false };
 }
 
 function renderPreviewTabs(
@@ -106,31 +234,46 @@ function renderPreviewTabs(
   offset: number,
   height: number,
 ): string {
-  const labels = PREVIEW_TABS.map(
-    (candidate, index) => `${candidate === tab ? "▸" : " "}${index + 1} ${tabLabel(candidate)}`,
-  ).join("  ");
+  const labels = PREVIEW_TABS.map((candidate, index) => {
+    const text = `${candidate === tab ? "▸" : " "}${index + 1} ${tabLabel(candidate)}`;
+    return candidate === tab ? bold(underline(text)) : dim(text);
+  }).join("  ");
   const range =
     lineCount === 0
       ? ""
       : `${Math.min(lineCount, offset + 1)}-${Math.min(lineCount, offset + Math.max(1, height))}/${lineCount}`;
-  return joinSides(labels, range, width);
+  return joinSides(labels, range === "" ? "" : dim(range), width);
+}
+
+function renderPreviewDivider(width: number): string {
+  return width <= 0 ? "" : dim("─".repeat(width));
 }
 
 function renderPreviewPane(
   preview: DashboardPreview,
   view: DashboardViewState,
+  slug: string | null,
   width: number,
   height: number,
 ): string[] {
   if (height <= 0) return [];
-  const bodyHeight = Math.max(0, height - 1);
+  const bodyHeight = Math.max(0, height - 2);
   const lines: string[] = [
     renderPreviewTabs(preview.tab, width, preview.lines.length, view.previewOffset, bodyHeight),
   ];
+  if (height >= 2) lines.push(renderPreviewDivider(width));
 
-  let body = preview.lines;
-  if (preview.error) body = [`! ${preview.error}`, ...(body.length > 0 ? ["", ...body] : [])];
-  if (body.length === 0) body = [preview.loading ? "Loading…" : "(no output)"];
+  const normalized = normalizePreview(preview, slug);
+  let body = normalized.lines;
+  if (normalized.empty !== null) body = [dim(normalized.empty)];
+  else if (normalized.loading) body = [dim("Loading…")];
+  else if (normalized.error !== null) {
+    const errorLines = normalized.error
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+    body = [...errorLines.map((line) => `! ${line}`), ...(body.length > 0 ? ["", ...body] : [])];
+  }
 
   const offset = clampViewport(view.previewOffset, body.length, bodyHeight);
   for (const line of viewportSlice(body, offset, bodyHeight)) lines.push(line);
@@ -151,13 +294,22 @@ export function renderFooter(
   taskAction = "start/stop",
 ): string {
   if (width <= 0) return "";
-  const right = `updated ${formatTimestamp(lastRefreshed)}`;
-  const [full, compact, minimal] = footerLegends(taskAction);
-  const legend =
-    [full, compact, minimal].find(
-      (candidate) => visibleLength(candidate) + visibleLength(right) + 1 <= width,
-    ) ?? minimal;
-  return joinSides(legend, right, width);
+  const right = dim(`updated ${formatTimestamp(lastRefreshed)}`);
+  const candidates = [
+    { bindings: fullFooter(taskAction), separator: "  " },
+    { bindings: compactFooter(taskAction), separator: "  " },
+    { bindings: minimalFooter(taskAction), separator: " " },
+  ];
+  const chosen =
+    candidates.find(({ bindings, separator }) => {
+      const plainLength = bindings.reduce(
+        (sum, binding) =>
+          sum + visibleLength(binding.key) + (binding.label === undefined ? 0 : 1 + visibleLength(binding.label)),
+        0,
+      ) + separator.length * Math.max(0, bindings.length - 1);
+      return plainLength + visibleLength(right) + 1 <= width;
+    }) ?? candidates[candidates.length - 1]!;
+  return joinSides(legendText(chosen.bindings, chosen.separator), right, width);
 }
 
 /**
@@ -184,23 +336,29 @@ export function renderDashboard(
   }
 
   const contentRows = Math.max(0, rows - 2);
+  const selected = snapshot.entries[view.selectedIndex];
   const leftLines = renderTaskPane(snapshot, view, left, contentRows);
-  const rightLines = renderPreviewPane(snapshot.preview, view, right, contentRows);
+  const rightLines = renderPreviewPane(
+    snapshot.preview,
+    view,
+    selected?.task.id ?? null,
+    right,
+    contentRows,
+  );
 
   const leftTitle = `Tasks (${snapshot.entries.length})${snapshot.error ? " !" : ""}`;
   const rightTitle = `Preview: ${tabLabel(view.tab)}`;
   const out: string[] = [
-    `┌${borderSegment(left, leftTitle)}┬${borderSegment(right, rightTitle)}┐`,
+    dim(`┌${borderSegment(left, leftTitle)}┬${borderSegment(right, rightTitle)}┐`),
   ];
   for (let i = 0; i < contentRows; i++) {
     out.push(
-      `│${fitAnsi(leftLines[i] ?? "", left)}│${fitAnsi(rightLines[i] ?? "", right)}│`,
+      `${dim("│")}${fitAnsi(leftLines[i] ?? "", left)}${dim("│")}${fitAnsi(rightLines[i] ?? "", right)}${dim("│")}`,
     );
   }
   if (rows >= 2) {
-    const selected = snapshot.entries[view.selectedIndex];
     const taskAction = selected === undefined ? "start/stop" : isTaskActive(selected.task) ? "stop" : "start";
-    out.push(`└${fitAnsi(renderFooter(inner, view.lastRefreshed, taskAction), inner)}┘`);
+    out.push(`${dim("└")}${fitAnsi(renderFooter(inner, view.lastRefreshed, taskAction), inner)}${dim("┘")}`);
   }
   while (out.length < rows) out.push(fitAnsi("", columns));
   return out.slice(0, rows).map((line) =>

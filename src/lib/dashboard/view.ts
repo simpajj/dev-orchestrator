@@ -4,6 +4,8 @@
  * exercise scrolling and tab cycling directly.
  */
 
+import { TASK_CARD_HEIGHT } from "./model.ts";
+
 export const PREVIEW_TABS = ["logs", "diff", "review"] as const;
 export type PreviewTab = (typeof PREVIEW_TABS)[number];
 
@@ -28,6 +30,14 @@ export function tabForKey(key: string, current: PreviewTab): PreviewTab | null {
   if (key === "\t" || key === "tab") return nextTab(current);
   return null;
 }
+
+/** How many complete 2-line task cards fit in `height` terminal rows. */
+export function taskCardViewportHeight(height: number): number {
+  return Math.max(0, Math.floor(Math.max(0, height) / TASK_CARD_HEIGHT));
+}
+
+/** Alias describing the same card-aware list capacity. */
+export const taskListViewportHeight = taskCardViewportHeight;
 
 /** Move a list selection, clamping at both ends (never wrapping). */
 export function moveSelection(index: number, delta: number, count: number): number {

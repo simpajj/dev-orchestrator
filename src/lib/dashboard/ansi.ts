@@ -30,6 +30,52 @@ export function visibleLength(text: string): number {
 }
 
 /**
+ * NO_COLOR is a presence check (not a truthiness check): setting it at all
+ * asks for a color-free UI. Bold/dim/reverse/underline remain available —
+ * they carry hierarchy without relying on hue.
+ */
+export function colorEnabled(): boolean {
+  return process.env["NO_COLOR"] === undefined;
+}
+
+/** Secondary text, borders, inactive tabs and metadata. */
+export function dim(text: string): string {
+  return `\x1b[2m${text}\x1b[22m`;
+}
+
+/** Primary/selected text and footer keys. */
+export function bold(text: string): string {
+  return `\x1b[1m${text}\x1b[22m`;
+}
+
+export function underline(text: string): string {
+  return `\x1b[4m${text}\x1b[24m`;
+}
+
+export function inverse(text: string): string {
+  return `\x1b[7m${text}\x1b[27m`;
+}
+
+/** Dark-gray full-width highlight for the selected 2-line task card. */
+export function selectedBackground(text: string): string {
+  return colorEnabled() ? `\x1b[48;5;236m${text}\x1b[49m` : text;
+}
+
+const MARKER_COLORS: Record<string, number> = {
+  "✓": 32, // green
+  "●": 36, // cyan
+  "◌": 33, // yellow
+  "✗": 31, // red
+};
+
+/** Color only the status glyph; NO_COLOR leaves it uncolored. */
+export function colorizeMarker(marker: string): string {
+  if (!colorEnabled()) return marker;
+  const code = MARKER_COLORS[marker];
+  return code === undefined ? marker : `\x1b[${code}m${marker}\x1b[39m`;
+}
+
+/**
  * Truncate to `width` visible columns, preserving complete ANSI sequences.
  * A styled result always ends with SGR reset so following chrome (borders,
  * padding) cannot inherit the line's color. Truncated lines use a single-width

@@ -21,6 +21,7 @@ import {
   ensureSelectionVisible,
   moveSelection,
   scrollViewport,
+  taskCardViewportHeight,
   type PreviewTab,
 } from "../lib/dashboard/view.ts";
 
@@ -104,12 +105,15 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     };
   }
 
-  function listHeight(): number {
-    return Math.max(0, dimensions().rows - 3);
+  function listCardHeight(): number {
+    const contentRows = Math.max(0, dimensions().rows - 3);
+    const errorRows = loadErrors.length > 0 ? 1 : 0;
+    return taskCardViewportHeight(Math.max(0, contentRows - errorRows));
   }
 
   function previewHeight(): number {
-    return Math.max(0, dimensions().rows - 3);
+    // Content rows minus the tab bar and its divider.
+    return Math.max(0, dimensions().rows - 4);
   }
 
   function draw(): void {
@@ -235,7 +239,9 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        const text = [stdout, stderr]
+        // When the command failed, stderr is the error (rendered once by the
+        // preview); do not also inject the same text as body lines.
+        const text = (error === null ? [stdout, stderr] : [stdout])
           .filter((part) => part.trim() !== "")
           .join("\n")
           .replace(/\s+$/, "");
@@ -309,7 +315,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
       view.listOffset = ensureSelectionVisible(
         view.listOffset,
         view.selectedIndex,
-        listHeight(),
+        listCardHeight(),
         entries.length,
       );
       view.lastRefreshed = new Date();
@@ -342,7 +348,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     const next = moveSelection(view.selectedIndex, delta, entries.length);
     if (next === view.selectedIndex) return;
     view.selectedIndex = next;
-    view.listOffset = ensureSelectionVisible(view.listOffset, next, listHeight(), entries.length);
+    view.listOffset = ensureSelectionVisible(view.listOffset, next, listCardHeight(), entries.length);
     previewKey = null;
     previewLines = [];
     previewError = null;
@@ -491,7 +497,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     view.listOffset = ensureSelectionVisible(
       view.listOffset,
       view.selectedIndex,
-      listHeight(),
+      listCardHeight(),
       entries.length,
     );
     draw();
