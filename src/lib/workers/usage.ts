@@ -1,4 +1,12 @@
-import { readFileSync } from "node:fs";
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  ensureTrustedRunDir,
+  eventsPathForRun,
+  isTrustedRun,
+  safeReadFile,
+  trustedUsagePath,
+} from "../trusted.ts";
 
 /**
  * Token/cost aggregation from captured Pi event streams (events.jsonl).
@@ -132,11 +140,112 @@ export function summarizeUsage(text: string): UsageSummary {
  */
 export function readUsageSummary(eventsPath: string | undefined): UsageSummary | null {
   if (!eventsPath) return null;
-  try {
-    return summarizeUsage(readFileSync(eventsPath, "utf8"));
-  } catch {
-    return null;
+  const text = safeReadFile(eventsPath);
+  return text === null ? null : summarizeUsage(text);
+}
+
+// --- research sub-agent usage ----------------------------------------------------
+
+/** Per-run file written by the worker extension for subagent_research calls. */
+export const SUBAGENT_USAGE_FILE = "subagent-usage.jsonl";
+
+export interface SubagentUsageRecord {
+  ts: string;
+  id: string;
+  model?: string;
+  status: "completed" | "timeout" | "aborted" | "failed";
+  durationMs?: number;
+  usage: UsageSummary;
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? [...new Set(value.filter((v): v is string => typeof v === "string" && v.length > 0))].sort()
+    : [];
+}
+
+function usageFromUnknown(raw: unknown): UsageSummary | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const u = raw as Partial<UsageSummary>;
+  return {
+    costUsd: num(u.costUsd),
+    inputTokens: num(u.inputTokens),
+    outputTokens: num(u.outputTokens),
+    cacheReadTokens: num(u.cacheReadTokens),
+    cacheWriteTokens: num(u.cacheWriteTokens),
+    reasoningTokens: num(u.reasoningTokens),
+    totalTokens: num(u.totalTokens),
+    turns: num(u.turns),
+    providers: stringList(u.providers),
+    models: stringList(u.models),
+  };
+}
+
+/** Append one sub-agent usage record to the trusted parent-run capture. */
+export function appendSubagentUsage(runDir: string, record: SubagentUsageRecord): void {
+  ensureTrustedRunDir(runDir);
+  appendFileSync(trustedUsagePath(runDir), JSON.stringify(record) + "\n", { mode: 0o600 });
+}
+
+/** Read the parent run's sub-agent usage records (missing/corrupt → []). */
+export function readSubagentUsageRecords(runDir: string): SubagentUsageRecord[] {
+  // Trusted first. Only legacy runs may fall back to the worker-writable file.
+  const trustedText = safeReadFile(trustedUsagePath(runDir));
+  const text =
+    trustedText ?? (isTrustedRun(runDir) ? null : safeReadFile(join(runDir, SUBAGENT_USAGE_FILE)));
+  if (text === null) return [];
+  const records: SubagentUsageRecord[] = [];
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const raw = JSON.parse(trimmed) as Record<string, unknown>;
+      const usage = usageFromUnknown(raw["usage"]);
+      if (!usage || typeof raw["id"] !== "string") continue;
+      const status = raw["status"];
+      records.push({
+        ts: typeof raw["ts"] === "string" ? raw["ts"] : "",
+        id: raw["id"],
+        ...(typeof raw["model"] === "string" ? { model: raw["model"] } : {}),
+        status:
+          status === "completed" || status === "timeout" || status === "aborted" || status === "failed"
+            ? status
+            : "failed",
+        ...(typeof raw["durationMs"] === "number" && Number.isFinite(raw["durationMs"])
+          ? { durationMs: raw["durationMs"] }
+          : {}),
+        usage,
+      });
+    } catch {
+      // tolerant: one corrupt record must not hide the rest
+    }
   }
+  return records;
+}
+
+/** Number of sub-agent calls already attributed to this run (call cap). */
+export function countSubagentUsageRecords(runDir: string): number {
+  return readSubagentUsageRecords(runDir).length;
+}
+
+/** Aggregate sub-agent usage for one run; null when no records exist. */
+export function readSubagentUsage(runDir: string): UsageSummary | null {
+  const records = readSubagentUsageRecords(runDir);
+  if (records.length === 0) return null;
+  let total = emptyUsage();
+  for (const record of records) total = addUsage(total, record.usage);
+  return total;
+}
+
+/**
+ * A run's complete usage: the parent event stream plus attributed sub-agent
+ * research. Null only when neither source captured anything.
+ */
+export function readRunUsage(runDir: string): UsageSummary | null {
+  const parent = readUsageSummary(eventsPathForRun(runDir));
+  const subagents = readSubagentUsage(runDir);
+  if (!parent && !subagents) return null;
+  return addUsage(parent ?? emptyUsage(), subagents ?? emptyUsage());
 }
 
 /** $0.4321 below a dollar, $2.10 above — always prefixed. */

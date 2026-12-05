@@ -5,6 +5,7 @@ import { latestWorkerRun, mutateTaskIf, stateRoot, upsertTask, StateFileError, t
 import { attachPiSession, latestWorkerDir, readWorkerOutcome } from "./workers/store.ts";
 import type { WorkerStatus } from "./workers/classify.ts";
 import type { BackendKind } from "./backends/types.ts";
+import { eventsPathForRun } from "./trusted.ts";
 
 type TerminalOutcome = "completed" | "failed" | "interrupted";
 
@@ -184,7 +185,7 @@ export async function reconcile(opts: ReconcileOptions): Promise<ReconcileResult
             taskId: task.id,
             message: `worker log missing: ${workerDir} (no outcome evidence)`,
           });
-        } else if (!existsSync(join(workerDir, "events.jsonl"))) {
+        } else if (!existsSync(eventsPathForRun(workerDir))) {
           problems.push({
             scope: "task",
             taskId: task.id,

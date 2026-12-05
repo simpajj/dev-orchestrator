@@ -1,4 +1,5 @@
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
+import { safeReadFile } from "../trusted.ts";
 
 /**
  * Live worker signals from the captured event stream, for workers that are
@@ -41,21 +42,18 @@ export function liveSignals(eventsPath: string | undefined, now: number = Date.n
   } catch {
     return null;
   }
+  const text = safeReadFile(eventsPath);
+  if (text === null) return null;
   let toolErrorCount = 0;
-  try {
-    const text = readFileSync(eventsPath, "utf8");
-    for (const line of text.split("\n")) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      try {
-        const raw = JSON.parse(trimmed) as { type?: unknown; isError?: unknown };
-        if (raw.type === "tool_execution_end" && raw.isError === true) toolErrorCount++;
-      } catch {
-        // malformed line — not a signal, skip
-      }
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const raw = JSON.parse(trimmed) as { type?: unknown; isError?: unknown };
+      if (raw.type === "tool_execution_end" && raw.isError === true) toolErrorCount++;
+    } catch {
+      // malformed line — not a signal, skip
     }
-  } catch {
-    // file vanished between stat and read — mtime evidence is still valid
   }
   return {
     silentMs,

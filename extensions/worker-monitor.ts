@@ -29,7 +29,10 @@
  *   advisory), and stalled trees are terminated TERM→KILL with bounded
  *   cleanup;
  * - captures the model's answer to progress-report requests as a handoff
- *   (handoff.md) for fresh-context recovery.
+ *   (handoff.md) for fresh-context recovery;
+ * - exposes `subagent_research`, which hands a read-only research request to
+ *   the detached supervisor (outside this sandbox) and returns the cited
+ *   answer without polluting the worker's context.
  *
  * Evidence goes to DEV_MONITOR_LOG (monitor.jsonl) — agent-side detail the
  * raw event stream lacks (block decisions, convention notes, command
@@ -49,6 +52,12 @@ import { discoverRepoCommands, type RepoCommands } from "../src/lib/monitor/conv
 import { supervisedExec, type SupervisedExecEvent } from "../src/lib/exec-supervision.ts";
 import { registerLspTools } from "../src/lib/lsp/tools.ts";
 import { registerAskHumanTool } from "../src/lib/human-input-tool.ts";
+import { registerSubagentResearchTool } from "../src/lib/subagent-tool.ts";
+import {
+  requestSubagentResearch,
+  resolveSubagentEnv,
+  shouldRegisterSubagentResearch,
+} from "../src/lib/subagent.ts";
 import type { MonitorDecision, StreamEvent } from "../src/lib/monitor/types.ts";
 
 interface MonitorEnv {
@@ -127,6 +136,27 @@ export default function workerMonitor(pi: {
   // it on the task and pauses its timers until `dev answer` responds.
   if (env.runDir && env.taskId) {
     registerAskHumanTool(pi, { runDir: env.runDir, taskId: env.taskId, log });
+  }
+
+  // Read-only research sub-agents. Available with monitoring on or off: this
+  // is context management, not execution monitoring. A sub-worker inherits
+  // DEV_SUBAGENT_DEPTH and has extensions disabled, so it can never recurse.
+  const subagentEnv = resolveSubagentEnv();
+  if (env.runDir && shouldRegisterSubagentResearch(subagentEnv.depth)) {
+    registerSubagentResearchTool(pi, {
+      runDir: env.runDir,
+      ...(env.taskId ? { taskId: env.taskId } : {}),
+      cwd: process.cwd(),
+      config: {
+        ...subagentEnv.config,
+        ...(subagentEnv.gatewayPort !== undefined ? { gatewayPort: subagentEnv.gatewayPort } : {}),
+      },
+      // The worker runs inside Seatbelt, which forbids nested sandbox-exec.
+      // Hand the request to the detached supervisor, which launches the
+      // read-only child outside this sandbox.
+      runner: requestSubagentResearch,
+      log,
+    });
   }
   if (!monitored) return;
 

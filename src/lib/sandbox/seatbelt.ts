@@ -8,6 +8,12 @@ import type { SandboxBackend, SandboxPolicy, SandboxPrepared } from "./types.ts"
 
 const run = promisify(execFile);
 
+/** Any file whose basename starts with `.env` is unreadable to workers. */
+export const GLOBAL_ENV_DENY_PATTERN = "/\\.env[^/]*$";
+
+/** Other tasks' worktrees live under this container; reopen only ours. */
+export const WORKTREE_READ_DENY_PATTERN = "\\.worktrees/";
+
 /**
  * macOS Seatbelt (sandbox-exec) backend.
  *
@@ -109,10 +115,19 @@ export function seatbeltProfile(policy: SandboxPolicy): string {
     // filesystem: broad read, secrets denied (deny beats allow in seatbelt)
     "(allow file-read*)",
     ...deniedReadPaths().map((p) => `(deny file-read* (subpath ${q(realPath(p))}))`),
-    // policy-driven file-read deny patterns (after the broad allow —
-    // last-match-wins): root-level .env* files inside worktrees/snapshots.
-    // Copied for developers to start services; agents are denied reads.
+    // cross-task isolation: deny broad state/worktree containers first, then
+    // re-open only this run's own paths below.
+    ...(policy.deniedReadPaths ?? []).map((p) => `(deny file-read* (subpath ${q(realPath(p))}))`),
+    ...(policy.deniedReadPatterns ?? []).map((p) => `(deny file-read* (regex #"${p}"))`),
+    // Re-open the current worktree/run dir/context dirs. This must come
+    // before the .env denies so a worktree allow cannot re-expose .env files.
+    ...(policy.readPathSubpaths ?? []).map((p) => `(allow file-read* (subpath ${q(realPath(p))}))`),
+    // policy-driven .env denies (after broad/worktree allows — last-match-wins):
+    // root-level .env* files inside worktrees/snapshots. Copied for developers
+    // to start services; agents are denied reads. The global pattern covers
+    // .env* files in every directory, including other worktrees.
     ...(policy.deniedFileReadPatterns ?? []).map((p) => `(deny file-read* (regex #"${p}"))`),
+    `(deny file-read* (regex #"${GLOBAL_ENV_DENY_PATTERN}"))`,
     // keychain: securityd is reached via mach RPC, which file-read denies do
     // not cover (`security find-internet-password -s github.com` succeeds
     // with the file denies alone — credential helpers like git's osxkeychain

@@ -2,7 +2,11 @@ import { mkdirSync, writeFileSync, existsSync, readFileSync, appendFileSync } fr
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { SandboxPrepared } from "./types.ts";
-import { SeatbeltBackend, envDenyPatterns } from "./seatbelt.ts";
+import {
+  SeatbeltBackend,
+  WORKTREE_READ_DENY_PATTERN,
+  envDenyPatterns,
+} from "./seatbelt.ts";
 import { spawnGatewayDetached } from "./gateway-proc.ts";
 import { withGitMetadata } from "./policy.ts";
 import { GH_CREDENTIAL_HOST, GH_UPLOADS_HOST } from "./gateway.ts";
@@ -23,7 +27,7 @@ export interface SandboxLaunchContext {
    * read-deny so a context dir can't become a secret side-channel.
    */
   contextDirs?: string[];
-  /** Worker run dir (writable: events.jsonl, findings.md, gateway-port). */
+  /** Worker run dir (writable: monitor/handoff/ask_human IPC, gateway-port). */
   runDir: string;
   /**
    * Named tool grants (gh / linear / 1Password signing). Omit for workers
@@ -228,6 +232,16 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
     }
   }
 
+  // Read isolation: deny the orchestrator state tree and all sibling task
+  // worktrees, then reopen only this task's own run dir, worktrees, review
+  // snapshots and context dirs. All worktrees are writable for normal runs;
+  // plan/read-only runs put them in readOnlyPaths instead.
+  const readable = [
+    ...ctx.worktrees,
+    ...(ctx.readOnlyPaths ?? []),
+    ctx.runDir,
+    ...(ctx.contextDirs ?? []),
+  ];
   const prepared = await backend.prepare(
     withGitMetadata({
       writablePaths: [...ctx.worktrees, ctx.runDir],
@@ -237,8 +251,12 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
       linearBrokerPort: gw.linearBrokerPort,
       unixSockets: grants?.unixSockets,
       readPaths: grants?.readPaths,
+      deniedReadPaths: [join(homedir(), ".dev")],
+      deniedReadPatterns: [WORKTREE_READ_DENY_PATTERN],
+      readPathSubpaths: [...new Set(readable)],
       // .env copies in worktrees/snapshots/context dirs are for developers
       // (start services); agents are denied reads via the seatbelt profile.
+      // A global .env deny in seatbeltProfile covers every other directory.
       deniedFileReadPatterns: envDenyPatterns([
         ...ctx.worktrees,
         ...(ctx.readOnlyPaths ?? []),

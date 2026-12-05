@@ -1,9 +1,10 @@
 /**
  * Execution metadata — the observability layer (spec §9/§10).
  *
- * Every headless worker run gets an execution.json in its run dir, written
- * by the supervisor (and backfilled by reconciliation when a supervisor
- * never ran). It aggregates what the captured evidence can prove: turns,
+ * Every headless worker run gets an execution.json, written by the
+ * supervisor to the run's trusted tree (with a compatibility mirror in the
+ * run dir; readers prefer the trusted copy). It aggregates what the captured
+ * evidence can prove: turns,
  * tool calls, command timeouts, recoveries, anomalies, deviations, token
  * usage and estimated cost (provider-reported — an estimate, never billing
  * data). This makes model comparison possible without a benchmark
@@ -15,8 +16,15 @@
  * block decisions, convention notes, command timeouts, recovery markers).
  */
 
-import { readFileSync, statSync, writeFileSync, closeSync, fsyncSync, mkdirSync, openSync, renameSync, unlinkSync } from "node:fs";
+import { mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import {
+  ensureTrustedRunDir,
+  isTrustedRun,
+  safeReadFile,
+  trustedExecutionPath,
+  writeFileAtomic,
+} from "./trusted.ts";
 
 export interface ExecutionSummary {
   taskId: string;
@@ -48,42 +56,43 @@ export interface ExecutionSummary {
   finalReason?: string;
 }
 
-/** Atomic write (tmp + fsync + rename). */
+/**
+ * Atomic write: authoritative copy in the supervisor-owned tree plus a
+ * best-effort compatibility mirror in the run dir. Readers prefer the
+ * trusted copy, so a worker tampering with the mirror changes nothing.
+ */
 export function writeExecutionSummary(dir: string, summary: ExecutionSummary): string {
-  mkdirSync(dir, { recursive: true });
-  const final = join(dir, "execution.json");
-  const tmp = join(dir, `.execution.json.tmp-${process.pid}`);
-  let fd: number | undefined;
   const body = JSON.stringify(summary, null, 2) + "\n";
+  mkdirSync(dir, { recursive: true });
+  const trustedDir = ensureTrustedRunDir(dir);
+  writeFileAtomic(trustedExecutionPath(dir), body, { tempDir: trustedDir });
+  const mirror = join(dir, "execution.json");
   try {
-    fd = openSync(tmp, "w");
-    writeFileSync(fd, body);
-    fsyncSync(fd);
-  } finally {
-    if (fd !== undefined) closeSync(fd);
+    writeFileAtomic(mirror, body, { tempDir: trustedDir });
+  } catch {
+    // the trusted copy is authoritative; a mirror failure is not fatal
   }
-  try {
-    renameSync(tmp, final);
-  } catch (err) {
-    try {
-      unlinkSync(tmp);
-    } catch {
-      // best effort
-    }
-    throw err;
-  }
-  return final;
+  return mirror;
 }
 
-/** Read a run's execution.json; null when absent/corrupt (never throws). */
-export function readExecutionSummary(dir: string): ExecutionSummary | null {
+function parseExecution(text: string | null): ExecutionSummary | null {
+  if (text === null) return null;
   try {
-    const parsed = JSON.parse(readFileSync(join(dir, "execution.json"), "utf8")) as ExecutionSummary;
+    const parsed = JSON.parse(text) as ExecutionSummary;
     if (typeof parsed.taskId !== "string") return null;
     return parsed;
   } catch {
     return null;
   }
+}
+
+/** Read a run's execution.json; trusted first, legacy mirror second. */
+export function readExecutionSummary(dir: string): ExecutionSummary | null {
+  const trusted = parseExecution(safeReadFile(trustedExecutionPath(dir)));
+  if (trusted) return trusted;
+  // New runs ignore a forged run-dir mirror; only legacy runs read it.
+  if (isTrustedRun(dir)) return null;
+  return parseExecution(safeReadFile(join(dir, "execution.json")));
 }
 
 // --- incremental JSONL tail ------------------------------------------------------
@@ -107,12 +116,8 @@ export interface TailResult {
  * and rotation: if the file shrank (rewritten), restart from zero.
  */
 export function tailJsonl(path: string, state: TailState): TailResult {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch {
-    return { lines: [], state, readable: false };
-  }
+  const text = safeReadFile(path);
+  if (text === null) return { lines: [], state, readable: false };
   let offset = state.offset;
   if (text.length < offset) offset = 0; // rewritten file
   const chunk = text.slice(offset);
@@ -171,11 +176,8 @@ export function parseMonitorLines(lines: string[]): MonitorLogEntry[] {
 
 /** Read the whole monitor log of a run dir (missing file → empty). */
 export function readMonitorLog(runDir: string): MonitorLogEntry[] {
-  try {
-    return parseMonitorLines(readFileSync(join(runDir, "monitor.jsonl"), "utf8").split("\n"));
-  } catch {
-    return [];
-  }
+  const text = safeReadFile(join(runDir, "monitor.jsonl"));
+  return text === null ? [] : parseMonitorLines(text.split("\n"));
 }
 
 /** One-line human summary for status output. */

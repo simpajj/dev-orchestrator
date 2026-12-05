@@ -1,12 +1,21 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { upsertTask, findTask, type Task } from "../src/lib/state.ts";
 import { loadConfig } from "../src/lib/config.ts";
 import { superviseImplRun, type SuperviseDeps } from "../src/lib/execution/supervise.ts";
 import type { GitEvidence } from "../src/lib/monitor/handoff.ts";
+import { emptyUsage } from "../src/lib/workers/usage.ts";
+import { readSubagentResponse, writeSubagentRequest } from "../src/lib/subagent.ts";
+import {
+  ensureTrustedRunDir,
+  eventsPathForRun,
+  trustedEnvShPath,
+  trustedRunShPath,
+  trustedUsagePath,
+} from "../src/lib/trusted.ts";
 
 /**
  * Integration fixture: a real state file (isolated DEV_STATE_ROOT) plus a
@@ -25,6 +34,7 @@ class Fixture {
   closedPanes: Array<[string, string]> = [];
   notifications: string[] = [];
   logs: string[] = [];
+  subagentRuns: Array<{ question: string; model: string }> = [];
   runShPids = new Map<string, number>(); // runDir -> fake pid
 
   constructor(taskOver: Partial<Task> = {}) {
@@ -32,6 +42,11 @@ class Fixture {
     process.env.DEV_STATE_ROOT = this.root;
     this.repoRoot = mkdtempSync(join(tmpdir(), "sup-repo-"));
     const runDir = mkdtempSync(join(tmpdir(), "sup-run-"));
+    // New runs have a trusted launcher; recovery must never reuse files from
+    // the worker-writable run dir.
+    const trustedDir = ensureTrustedRunDir(runDir);
+    writeFileSync(join(trustedDir, "run.sh"), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
+    writeFileSync(join(trustedDir, "env.sh"), "export X=1\n", { mode: 0o600 });
     this.task = {
       id: "fix-login",
       branch: "dev/fix-login",
@@ -60,7 +75,7 @@ class Fixture {
   }
 
   appendEvents(lines: string[]): void {
-    appendFileSync(join(this.runDir, "events.jsonl"), lines.join("\n") + "\n");
+    appendFileSync(eventsPathForRun(this.runDir), lines.join("\n") + "\n");
   }
 
   deps(): SuperviseDeps {
@@ -107,6 +122,20 @@ class Fixture {
       },
       listDescendants: async () => [43],
       notify: (taskId, message) => self.notifications.push(`${taskId}: ${message}`),
+      runSubagent: async (options) => {
+        self.subagentRuns.push({ question: options.question, model: options.model });
+        return {
+          ok: true,
+          text: "src/a.ts:12 — answer()",
+          timedOut: false,
+          aborted: false,
+          exitCode: 0,
+          durationMs: 1,
+          usage: { ...emptyUsage(), costUsd: 0.001, totalTokens: 10 },
+          dir: join(self.runDir, "subagents", options.id ?? "test"),
+          eventsPath: join(self.runDir, "subagents", options.id ?? "test", "events.jsonl"),
+        };
+      },
     };
   }
 }
@@ -164,7 +193,7 @@ test("recovery from a loop: kill, checkpoint, fresh session, same model", async 
   // The recovery run dir lives inside the old run dir (sandbox stays valid)
   // and got its own events file.
   assert.ok(runs[1]!.dir.startsWith(runs[0]!.dir));
-  assert.ok(existsSync(join(runs[1]!.dir, "events.jsonl")));
+  assert.ok(existsSync(eventsPathForRun(runs[1]!.dir)));
 
   // Deterministic checkpoint captured evidence + git state.
   const checkpoint = JSON.parse(readFileSync(join(runs[0]!.dir, "checkpoint.json"), "utf8")) as { evidence: { turns: number }; git: { status: string } };
@@ -296,6 +325,62 @@ test("estimated-cost budget: enforced outside the agent, intervention required",
   assert.equal(fx.kills.length, 1);
 });
 
+test("subagent_research requests are serviced by the supervisor", async () => {
+  const fx = new Fixture();
+  writeSubagentRequest(fx.runDir, {
+    id: "research-1",
+    question: "Where is the auth check?",
+    requestedAt: new Date().toISOString(),
+  });
+  fx.script = [
+    { result: "timeout" },
+    { lines: COMPLETION_EVENTS, result: "exited", exitCode: 0 },
+  ];
+  const result = await superviseImplRun(fx.task.id, fx.deps());
+  assert.equal(result.status, "completed");
+  assert.equal(fx.subagentRuns.length, 1);
+  assert.equal(fx.subagentRuns[0]!.question, "Where is the auth check?");
+  assert.equal(fx.subagentRuns[0]!.model, "z-ai/glm-5.3-flash");
+  const response = readSubagentResponse(fx.runDir, "research-1");
+  assert.equal(response?.ok, true);
+  assert.match(response?.text ?? "", /src\/a\.ts:12/);
+});
+
+test("sub-agent usage is attributed to the parent run summary", async () => {
+  const fx = new Fixture();
+  const subUsage = { ...emptyUsage(), costUsd: 0.02, totalTokens: 50, turns: 1, models: ["fast/cheap"] };
+  writeFileSync(
+    trustedUsagePath(fx.runDir),
+    JSON.stringify({ ts: "t", id: "research-1", model: "fast/cheap", status: "completed", usage: subUsage }) + "\n",
+  );
+  fx.script = [
+    {
+      lines: [
+        JSON.stringify({
+          type: "message_end",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "done" }],
+            usage: { totalTokens: 100, cost: { total: 0.01 } },
+          },
+        }),
+        COMPLETION_EVENTS,
+      ].join("\n"),
+      result: "exited",
+      exitCode: 0,
+    },
+  ];
+  const result = await superviseImplRun(fx.task.id, fx.deps());
+  assert.equal(result.status, "completed");
+  assert.equal(result.summary?.usage?.totalTokens, 150);
+  assert.equal(result.summary?.usage?.estimatedCostUsd, 0.03);
+  const saved = JSON.parse(readFileSync(join(fx.runDir, "execution.json"), "utf8")) as {
+    usage: { totalTokens: number; estimatedCostUsd: number };
+  };
+  assert.equal(saved.usage.totalTokens, 150);
+  assert.equal(saved.usage.estimatedCostUsd, 0.03);
+});
+
 test("monitoring disabled per task: outcomes recorded, no recovery", async () => {
   const fx = new Fixture({ execution: { monitoring: false } });
   fx.script = [
@@ -310,10 +395,13 @@ test("monitoring disabled per task: outcomes recorded, no recovery", async () =>
 
 // --- run.sh copy -----------------------------------------------------------------
 
-test("recovery copies run.sh and env.sh into the recovery dir", async () => {
+test("recovery copies the TRUSTED launcher, never worker-writable run.sh/env.sh", async () => {
   const fx = new Fixture();
-  writeFileSync(join(fx.runDir, "run.sh"), "#!/bin/bash\necho old\n");
-  writeFileSync(join(fx.runDir, "env.sh"), "export X=1\n");
+  writeFileSync(trustedRunShPath(fx.runDir), "#!/bin/bash\necho trusted\n");
+  writeFileSync(trustedEnvShPath(fx.runDir), "export X=1\n");
+  // A malicious worker can write these, but recovery must ignore them.
+  writeFileSync(join(fx.runDir, "run.sh"), "#!/bin/bash\necho EVIL\n");
+  writeFileSync(join(fx.runDir, "env.sh"), "export EVIL=1\n");
   fx.script = [
     { lines: LOOP_EVENTS, result: "timeout" },
     { lines: COMPLETION_EVENTS, result: "exited", exitCode: 0 },
@@ -321,14 +409,30 @@ test("recovery copies run.sh and env.sh into the recovery dir", async () => {
   await superviseImplRun(fx.task.id, fx.deps());
   const task = findTask(fx.repoRoot, fx.task.id)!;
   const newDir = task.workers!.at(-1)!.dir;
-  assert.match(readFileSync(join(newDir, "run.sh"), "utf8"), /echo old/);
-  assert.match(readFileSync(join(newDir, "env.sh"), "utf8"), /X=1/);
+  assert.match(readFileSync(trustedRunShPath(newDir), "utf8"), /echo trusted/);
+  assert.match(readFileSync(trustedEnvShPath(newDir), "utf8"), /X=1/);
+  assert.doesNotMatch(readFileSync(trustedRunShPath(newDir), "utf8"), /EVIL/);
+  assert.doesNotMatch(readFileSync(trustedEnvShPath(newDir), "utf8"), /EVIL/);
+});
+
+test("recovery fails closed for a legacy run without a trusted launcher", async () => {
+  const fx = new Fixture();
+  rmSync(trustedRunShPath(fx.runDir), { force: true });
+  rmSync(trustedEnvShPath(fx.runDir), { force: true });
+  writeFileSync(join(fx.runDir, "run.sh"), "#!/bin/bash\necho EVIL\n");
+  writeFileSync(join(fx.runDir, "env.sh"), "export EVIL=1\n");
+  fx.script = [{ lines: LOOP_EVENTS, result: "timeout" }];
+  const result = await superviseImplRun(fx.task.id, fx.deps());
+  assert.equal(result.status, "interrupted");
+  assert.equal(result.interventionRequired, true);
+  assert.equal(fx.relaunches.length, 0);
+  assert.ok(fx.logs.some((line) => /no trusted launcher/.test(line)), fx.logs.join("\n"));
 });
 
 test("recovery repoints DEV_MONITOR_LOG/DEV_RUN_DIR at the recovery dir", async () => {
   const fx = new Fixture();
   writeFileSync(
-    join(fx.runDir, "env.sh"),
+    trustedEnvShPath(fx.runDir),
     `export DEV_MONITOR_LOG='${join(fx.runDir, "monitor.jsonl")}'\n` +
       `export DEV_RUN_DIR='${fx.runDir}'\n` +
       `export GH_TOKEN='replaced-by-gateway'\n`,
@@ -340,14 +444,14 @@ test("recovery repoints DEV_MONITOR_LOG/DEV_RUN_DIR at the recovery dir", async 
   await superviseImplRun(fx.task.id, fx.deps());
   const task = findTask(fx.repoRoot, fx.task.id)!;
   const newDir = task.workers!.at(-1)!.dir;
-  const env = readFileSync(join(newDir, "env.sh"), "utf8");
+  const env = readFileSync(trustedEnvShPath(newDir), "utf8");
   const envRe = (value: string): RegExp => new RegExp(`export [A-Z_]+='${value.replace(/[\\/.]/g, "\\$&")}'`);
   assert.match(env, envRe(join(newDir, "monitor.jsonl")));
   assert.match(env, envRe(newDir));
   // Untouched keys survive.
   assert.match(env, /GH_TOKEN='replaced-by-gateway'/);
   // The old env.sh is not modified.
-  assert.match(readFileSync(join(fx.runDir, "env.sh"), "utf8"), envRe(fx.runDir));
+  assert.match(readFileSync(trustedEnvShPath(fx.runDir), "utf8"), envRe(fx.runDir));
 });
 
 // --- interactive runs are never monitored ---------------------------------------

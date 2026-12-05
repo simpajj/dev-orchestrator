@@ -480,7 +480,8 @@ Configuration lives in `~/.dev/`:
     "recovery": { "enabled": true, "maxAttempts": 1, "fallbackModel": null, "maxReviewFixAttempts": 2 },
     "language": { "enabled": true, "expectedLanguage": "en" },
     "process": { "commandTimeoutSeconds": 600, "terminationGraceSeconds": 5, "cleanupTimeoutSeconds": 10 },
-    "limits": { "maxDurationMinutes": null, "maxEstimatedCostUsd": null }
+    "limits": { "maxDurationMinutes": null, "maxEstimatedCostUsd": null },
+    "subagent": { "model": null, "maxDurationSeconds": 120, "maxCallsPerRun": 5 }
   }
 }
 ```
@@ -493,7 +494,8 @@ Configuration lives in `~/.dev/`:
 - `profiles` — named workflow presets. See [Workflows](workflows.md#profiles).
 - `sandbox.allowedHosts` — global allowlist for the network gateway. See [Security](security.md#network-sandbox).
 - `sandbox.toolGrants` — brokered capabilities for workers. See [Security](security.md#tool-grants).
-- `execution` — monitoring, recovery, language, process and limit settings. See [Execution](execution.md#execution-monitoring-and-recovery).
+- `execution` — monitoring, recovery, language, process, limit and research-sub-agent settings. See [Execution](execution.md#execution-monitoring-and-recovery).
+- `execution.subagent.model` — fast/cheap model for `subagent_research`; `null`/absent uses the task's model. `execution.subagent.maxDurationSeconds` (default 120) is the hard deadline per sub-agent call; `execution.subagent.maxCallsPerRun` (default 5) caps delegated research per parent run. Sub-agent token usage and cost are attributed to the parent run. See [Read-only research sub-agents](execution.md#read-only-research-sub-agents-subagent_research).
 
 ### Commit, PR and report conventions
 

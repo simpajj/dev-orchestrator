@@ -4,6 +4,7 @@ import { backendForTask, backendKindOfTask } from "../lib/backends/index.ts";
 import { resolveTask, resolutionError, upsertTask, latestWorkerRun } from "../lib/state.ts";
 import { killTreeLive } from "../lib/proctree.ts";
 import { fail, info } from "../lib/ui.ts";
+import { runShPathForRun } from "../lib/trusted.ts";
 
 export interface StopOptions {
   slug: string;
@@ -31,7 +32,7 @@ export async function cmdStop(opts: StopOptions): Promise<void> {
     try {
       const { listProcessTable, pidsMatching, descendantsOf } = await import("../lib/proctree.ts");
       const table = await listProcessTable();
-      const runShPids = pidsMatching(`${run.dir}/run.sh`, table).filter((p) => p !== process.pid);
+      const runShPids = pidsMatching(runShPathForRun(run.dir), table).filter((p) => p !== process.pid);
       const targets = new Set<number>();
       for (const pid of runShPids) {
         targets.add(pid);

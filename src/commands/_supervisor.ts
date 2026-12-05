@@ -5,7 +5,6 @@ import { finalizeReport } from "../lib/report.ts";
 import { loadConfig } from "../lib/config.ts";
 import { notifyCompletion } from "../lib/notify.ts";
 import { execFile } from "node:child_process";
-import { join } from "node:path";
 import { promisify } from "node:util";
 import {
   awaitWorkerOutcome,
@@ -24,6 +23,7 @@ import {
 } from "../lib/execution/supervise.ts";
 import { descendantsOf, killPids, listProcessTable, pidsMatching } from "../lib/proctree.ts";
 import type { GitEvidence } from "../lib/monitor/handoff.ts";
+import { eventsPathForRun, runShPathForRun } from "../lib/trusted.ts";
 
 const run = promisify(execFile);
 
@@ -120,7 +120,7 @@ async function finalizePlanIfRequested(taskId: string, deps: SuperviseDeps, outc
       return;
     }
     const owning = owningRootOf(task);
-    const result = finalizePlan(owning, taskId, run.planOf, join(run.dir, "events.jsonl"));
+    const result = finalizePlan(owning, taskId, run.planOf, eventsPathForRun(run.dir));
     if (result.ok) {
       deps.log(`[workflow] ${taskId}: plan saved to ${result.planFile} — awaiting approval (dev approve ${taskId})`);
     } else {
@@ -146,7 +146,7 @@ async function finalizeReportIfRequested(taskId: string, deps: SuperviseDeps, ou
       deps.log(`[workflow] ${taskId}: read-only run ${outcome} — no report saved; dev retry re-runs it`);
       return;
     }
-    const result = finalizeReport(run.reportOf, join(run.dir, "events.jsonl"));
+    const result = finalizeReport(run.reportOf, eventsPathForRun(run.dir));
     if (result.ok) {
       deps.log(`[workflow] ${taskId}: report saved to ${result.reportFile}`);
     } else {
@@ -209,7 +209,7 @@ export async function buildSuperviseDeps(taskId: string): Promise<SuperviseDeps>
     findRunPid: async (runDir) => {
       try {
         const table = await listProcessTable();
-        const marker = `${runDir}/run.sh`;
+        const marker = runShPathForRun(runDir);
         const pids = pidsMatching(marker, table).filter((pid) => pid !== process.pid);
         return pids.length > 0 ? pids[0]! : null;
       } catch {

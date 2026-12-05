@@ -8,6 +8,7 @@ import {
   type Task,
 } from "../state.ts";
 import { liveSignals } from "../workers/live.ts";
+import { eventsPathForRun } from "../trusted.ts";
 import { readWorkerOutcome, taskUsage } from "../workers/store.ts";
 import type { DashboardEntry } from "./model.ts";
 
@@ -30,7 +31,7 @@ function entryFor(task: Task, repoRoot: string, project: string): DashboardEntry
   const run = latestWorkerRun(task);
   const outcome = run ? (readWorkerOutcome(run.dir)?.status ?? null) : null;
   const active = task.status === "running" || task.status === "starting";
-  const live = active && run ? liveSignals(join(run.dir, "events.jsonl")) : null;
+  const live = active && run ? liveSignals(eventsPathForRun(run.dir)) : null;
   return {
     task,
     repoRoot: repoRoot || task.repos?.[0]?.repoRoot || process.cwd(),

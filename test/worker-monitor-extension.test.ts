@@ -22,6 +22,8 @@ function buildSandbox(): string {
   // (extensions/../src = <dir>/src).
   mkdirSync(join(dir, "src", "lib", "monitor"), { recursive: true });
   mkdirSync(join(dir, "src", "lib", "lsp"), { recursive: true });
+  mkdirSync(join(dir, "src", "lib", "workers"), { recursive: true });
+  mkdirSync(join(dir, "src", "lib", "sandbox"), { recursive: true });
   mkdirSync(join(dir, "extensions"), { recursive: true });
   cpSync(join(repo, "extensions", "worker-monitor.ts"), join(dir, "extensions", "worker-monitor.ts"));
   for (const f of ["types.ts", "lang.ts", "conventions.ts", "engine.ts"]) {
@@ -33,6 +35,13 @@ function buildSandbox(): string {
   cpSync(join(repo, "src", "lib", "exec-supervision.ts"), join(dir, "src", "lib", "exec-supervision.ts"));
   cpSync(join(repo, "src", "lib", "human-input.ts"), join(dir, "src", "lib", "human-input.ts"));
   cpSync(join(repo, "src", "lib", "human-input-tool.ts"), join(dir, "src", "lib", "human-input-tool.ts"));
+  for (const f of ["subagent.ts", "subagent-tool.ts", "subagent-config.ts", "trusted.ts"]) {
+    cpSync(join(repo, "src", "lib", f), join(dir, "src", "lib", f));
+  }
+  cpSync(join(repo, "src", "lib", "workers", "usage.ts"), join(dir, "src", "lib", "workers", "usage.ts"));
+  for (const f of ["seatbelt.ts", "types.ts"]) {
+    cpSync(join(repo, "src", "lib", "sandbox", f), join(dir, "src", "lib", "sandbox", f));
+  }
   // Stub of pi's own package (only what the extension imports).
   const stubDir = join(dir, "node_modules", "@earendil-works", "pi-coding-agent");
   mkdirSync(stubDir, { recursive: true });
@@ -93,6 +102,13 @@ test("worker-monitor extension: full wiring with a stubbed pi package", async ()
   process.env["DEV_MONITOR_CONFIG"] = JSON.stringify({
     process: { commandTimeoutMs: 5_000, terminationGraceMs: 100, cleanupTimeoutMs: 500 },
   });
+  process.env["DEV_SUBAGENT_CONFIG"] = JSON.stringify({
+    model: "fast/cheap",
+    maxDurationSeconds: 30,
+    maxCallsPerRun: 2,
+    gatewayPort: 4444,
+  });
+  delete process.env["DEV_SUBAGENT_DEPTH"];
 
   const mod = await import(join(dir, "extensions", "worker-monitor.ts"));
   const { pi, registered, sent, fire } = fakePi();
@@ -105,6 +121,9 @@ test("worker-monitor extension: full wiring with a stubbed pi package", async ()
 
   // Model-initiated escalation is available in every worker run.
   assert.ok(registered.find((t) => t.name === "ask_human"), "ask_human must be registered");
+
+  // Read-only research delegation is available even without monitoring.
+  assert.ok(registered.find((t) => t.name === "subagent_research"), "subagent_research must be registered");
 
   // Warm TypeScript navigation tools are exposed alongside bash.
   for (const name of ["lsp_definition", "lsp_references", "lsp_hover", "lsp_diagnostics", "lsp_symbols"]) {
@@ -159,6 +178,7 @@ test("worker-monitor extension: full wiring with a stubbed pi package", async ()
   delete process.env["DEV_RUN_DIR"];
   delete process.env["DEV_TASK_ID"];
   delete process.env["DEV_MONITOR_CONFIG"];
+  delete process.env["DEV_SUBAGENT_CONFIG"];
 }, 30_000);
 
 function assertblockReason(): string {
@@ -172,4 +192,47 @@ test("worker-monitor extension is inert without DEV_MONITOR_LOG", async () => {
   const { pi, registered } = fakePi();
   (mod.default as (pi: unknown) => void)(pi);
   assert.equal(registered.length, 0, "no tools registered when unconfigured");
+});
+
+test("worker-monitor extension: subagent_research works with monitoring off", async () => {
+  const dir = buildSandbox();
+  const runDir = mkdtempSync(join(tmpdir(), "ext-sub-off-"));
+  delete process.env["DEV_MONITOR_LOG"];
+  delete process.env["DEV_MONITOR_CONFIG"];
+  process.env["DEV_RUN_DIR"] = runDir;
+  process.env["DEV_TASK_ID"] = "fix-login";
+  process.env["DEV_SUBAGENT_CONFIG"] = JSON.stringify({ model: "fast/cheap", gatewayPort: 4444 });
+  delete process.env["DEV_SUBAGENT_DEPTH"];
+  try {
+    const mod = await import(join(dir, "extensions", "worker-monitor.ts"));
+    const { pi, registered } = fakePi();
+    (mod.default as (pi: unknown) => void)(pi);
+    assert.ok(registered.find((t) => t.name === "ask_human"), "ask_human remains available");
+    assert.ok(registered.find((t) => t.name === "subagent_research"), "subagent_research remains available");
+  } finally {
+    delete process.env["DEV_RUN_DIR"];
+    delete process.env["DEV_TASK_ID"];
+    delete process.env["DEV_SUBAGENT_CONFIG"];
+  }
+});
+
+test("worker-monitor extension: a sub-agent depth cannot register subagent_research", async () => {
+  const dir = buildSandbox();
+  const runDir = mkdtempSync(join(tmpdir(), "ext-sub-run-"));
+  process.env["DEV_RUN_DIR"] = runDir;
+  process.env["DEV_TASK_ID"] = "fix-login";
+  process.env["DEV_SUBAGENT_CONFIG"] = JSON.stringify({ model: "fast/cheap", gatewayPort: 4444 });
+  process.env["DEV_SUBAGENT_DEPTH"] = "1";
+  try {
+    const mod = await import(join(dir, "extensions", "worker-monitor.ts"));
+    const { pi, registered } = fakePi();
+    (mod.default as (pi: unknown) => void)(pi);
+    assert.ok(registered.find((t) => t.name === "ask_human"), "ask_human remains available");
+    assert.equal(registered.find((t) => t.name === "subagent_research"), undefined);
+  } finally {
+    delete process.env["DEV_RUN_DIR"];
+    delete process.env["DEV_TASK_ID"];
+    delete process.env["DEV_SUBAGENT_CONFIG"];
+    delete process.env["DEV_SUBAGENT_DEPTH"];
+  }
 });

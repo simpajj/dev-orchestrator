@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { repoRootFrom } from "../lib/git.ts";
 import { backendForTask } from "../lib/backends/index.ts";
 import { findTaskAnywhere, resolveTask, resolutionError, reposOf, upsertTask, type Task } from "../lib/state.ts";
@@ -9,6 +8,7 @@ import { owningRootOf, runWorkflow } from "../lib/review/workflow.ts";
 import { launchReviewWorker } from "../lib/review/launch.ts";
 import { pollUntilExit } from "../lib/watch.ts";
 import { fail, info } from "../lib/ui.ts";
+import { eventsPathForRun } from "../lib/trusted.ts";
 
 export interface WaitOptions {
   slug: string;
@@ -44,7 +44,7 @@ export async function cmdWait(opts: WaitOptions): Promise<void> {
     // The wait ended but the worker did not — surface liveness evidence so
     // the user can decide between keep-waiting and intervening.
     const implDir = latestWorkerDir(task);
-    const signals = implDir ? liveSignals(join(implDir, "events.jsonl")) : null;
+    const signals = implDir ? liveSignals(eventsPathForRun(implDir)) : null;
     if (signals && task.status !== "needs_input") info(`  ${describeSignals(signals)}`);
     if (task.status === "needs_input") {
       info(`  The worker is blocked on ask_human — dev answer ${task.id} "<response>" to resume it.`);

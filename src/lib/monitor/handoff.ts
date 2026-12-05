@@ -17,8 +17,15 @@
  * torn checkpoint.
  */
 
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import {
+  ensureTrustedRunDir,
+  isTrustedRun,
+  safeReadFile,
+  trustedCheckpointPath,
+  writeFileAtomic,
+} from "../trusted.ts";
 import type { MonitorSnapshot } from "./engine.ts";
 
 export interface Checkpoint {
@@ -130,40 +137,40 @@ export function buildCheckpoint(input: {
   };
 }
 
-/** Atomic checkpoint write: tmp file + fsync + rename in the run dir. */
+/**
+ * Checkpoint write: authoritative copy in the supervisor-owned tree plus a
+ * compatibility mirror in the run dir. Readers prefer the trusted copy.
+ */
 export function writeCheckpoint(dir: string, checkpoint: Checkpoint): string {
-  mkdirSync(dir, { recursive: true });
-  const final = join(dir, "checkpoint.json");
-  const tmp = join(dir, `.checkpoint.json.tmp-${process.pid}`);
-  let fd: number | undefined;
   const body = JSON.stringify(checkpoint, null, 2) + "\n";
+  mkdirSync(dir, { recursive: true });
+  const trustedDir = ensureTrustedRunDir(dir);
+  writeFileAtomic(trustedCheckpointPath(dir), body, { tempDir: trustedDir });
+  const mirror = join(dir, "checkpoint.json");
   try {
-    fd = openSync(tmp, "w");
-    writeFileSync(fd, body);
-    fsyncSync(fd);
-  } finally {
-    if (fd !== undefined) closeSync(fd);
+    writeFileAtomic(mirror, body, { tempDir: trustedDir });
+  } catch {
+    // trusted copy is authoritative
   }
-  try {
-    renameSync(tmp, final);
-  } catch (err) {
-    try {
-      unlinkSync(tmp);
-    } catch {
-      // best effort
-    }
-    throw err;
-  }
-  return final;
+  return mirror;
 }
 
-/** Read the latest checkpoint; null when missing/corrupt (never throws). */
-export function readCheckpoint(dir: string): Checkpoint | null {
+function parseCheckpoint(text: string | null): Checkpoint | null {
+  if (text === null) return null;
   try {
-    const parsed = JSON.parse(readFileSync(join(dir, "checkpoint.json"), "utf8")) as Checkpoint;
+    const parsed = JSON.parse(text) as Checkpoint;
     if (typeof parsed.taskId !== "string" || typeof parsed.updatedAt !== "string") return null;
     return parsed;
   } catch {
     return null;
   }
+}
+
+/** Read the latest checkpoint; trusted first, legacy mirror second. */
+export function readCheckpoint(dir: string): Checkpoint | null {
+  const trusted = parseCheckpoint(safeReadFile(trustedCheckpointPath(dir)));
+  if (trusted) return trusted;
+  // New runs ignore a forged run-dir mirror; only legacy runs read it.
+  if (isTrustedRun(dir)) return null;
+  return parseCheckpoint(safeReadFile(join(dir, "checkpoint.json")));
 }

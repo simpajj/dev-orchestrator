@@ -8,10 +8,28 @@ Each headless run is stored outside the worktree. Captures survive `dev clean` a
 
 ```text
 ~/.dev/projects/<primary-repo-key>/workers/<task-id>/<run-start>/
-  events.jsonl   Raw Pi JSON event stream
-  exit-code      Pi's exit code
-  run.sh         Generated launcher
+  monitor.jsonl  Agent-side monitor evidence (worker-writable)
+  handoff.md     Model-authored progress report (worker-writable)
+  input-*.json   ask_human IPC (worker-writable)
+
+~/.dev/projects/<primary-repo-key>/workers/<task-id>/.trusted/<run-id>/
+  run.sh         Generated launcher (supervisor-owned)
+  env.sh         Launcher env (supervisor-owned)
+  events.jsonl   Raw Pi JSON event stream (supervisor-owned)
+  exit-code      Pi's exit code (supervisor-owned)
+  execution.json Authoritative execution summary
+  checkpoint.json
+  subagent-usage.jsonl
+  subagents/     Research sub-agent scratch/captures
 ```
+
+The run dir remains writable by the sandboxed worker because the extension and
+`ask_human` need it. Authoritative launch and evidence files live in the
+sibling `.trusted` tree, which is outside every worker-writable path. The
+supervisor writes temp files there and replaces run-dir mirrors atomically;
+reads use `O_NOFOLLOW`, so a worker-created symlink is ignored rather than
+followed. Legacy runs without a trusted launcher still read their run-dir
+capture, but recovery refuses to reuse worker-writable `run.sh`/`env.sh`.
 
 The event stream is parsed on demand using Pi 1.5.2 semantics.
 
@@ -146,6 +164,52 @@ prefer `lsp_*` over grep for TypeScript navigation. Interactive sessions
 and new headless runs pick this up on their next launch; an already running
 session must be restarted to load the extension.
 
+### Read-only research sub-agents (subagent_research)
+
+A headless worker can delegate broad codebase archaeology to a short-lived
+read-only sub-agent with `subagent_research(question, scope?)`. The child
+runs in the same worktree with its own context window and its own Pi
+process, so the intermediate reads, greps and history spelunking never
+enter the parent conversation.
+
+- **Read-only by construction** — the detached supervisor (outside the
+  worker sandbox, because Seatbelt forbids nested `sandbox-exec`) launches
+  the child under a dedicated Seatbelt profile: the worktree is explicitly
+  write-denied, it has no writable git metadata, and its tool set is limited
+  to `read`, `grep`, `find`, `ls` and `bash`. It cannot commit, push, stash
+  or modify the task branch. It gets the same cross-task read isolation and
+  global `.env*` deny as the parent.
+- **Bounded** — each call has a hard `maxDurationSeconds` deadline
+  (SIGTERM, then SIGKILL) and a per-run call budget. The tool is sequential,
+  so parallel model calls cannot race the budget.
+- **No recursion** — the child starts with `--no-extensions` (and a
+  `DEV_SUBAGENT_DEPTH` guard), so `subagent_research` is not available
+  inside a sub-agent.
+- **Cited answers** — the child is instructed to return a concise answer
+  (under ~30 lines) with exact `file:line` citations and symbol names.
+- **Attributed cost** — the child's provider-reported token usage and
+  estimated cost are appended to the parent run's trusted
+  `subagent-usage.jsonl`; `dev cost`, `dev diff`, `dev status`, execution
+  summaries and the estimated-cost budget include delegated work. Child
+  scratch, profiles, auth copies and raw events also live in the trusted
+  tree, never in the worker-writable run dir.
+
+The tool is available whether or not execution monitoring is enabled. It
+requires the task gateway (the worker must be sandboxed), because the child
+also runs under Seatbelt. Configure it under `execution.subagent`:
+
+```jsonc
+{
+  "execution": {
+    "subagent": {
+      "model": "z-ai/glm-5.3-flash",  // fast/cheap; null/absent → the task's model
+      "maxDurationSeconds": 120,
+      "maxCallsPerRun": 5
+    }
+  }
+}
+```
+
 What the harness enforces OUTSIDE the agent (never model-dependent):
 
 - **Command deadlines** — every bash command the worker runs is executed
@@ -193,7 +257,8 @@ billing data.
     "recovery": { "enabled": true, "maxAttempts": 1, "fallbackModel": null },
     "language": { "enabled": true, "expectedLanguage": "en" },
     "process": { "commandTimeoutSeconds": 600, "terminationGraceSeconds": 5, "cleanupTimeoutSeconds": 10 },
-    "limits": { "maxDurationMinutes": null, "maxEstimatedCostUsd": null }
+    "limits": { "maxDurationMinutes": null, "maxEstimatedCostUsd": null },
+    "subagent": { "model": null, "maxDurationSeconds": 120, "maxCallsPerRun": 5 }
   }
 }
 ```

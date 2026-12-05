@@ -40,9 +40,27 @@ export interface SandboxPolicy {
    */
   readPaths?: string[];
   /**
+   * Additional file-read denies (subpaths), applied after the broad allow.
+   * Use with `readPathSubpaths` to isolate a worker from sibling tasks/state:
+   * deny a parent, then re-open the current run/worktree.
+   */
+  deniedReadPaths?: string[];
+  /**
+   * File-read deny patterns (seatbelt regex) applied before the policy's
+   * readPathSubpaths. Used for cross-task worktree isolation.
+   */
+  deniedReadPatterns?: string[];
+  /**
+   * File-read allow subpaths applied after the denies but before the .env
+   * denies. Re-opens the current worktree/run dir/context dirs when a parent
+   * (e.g. ~/.dev or a .worktrees container) was denied.
+   */
+  readPathSubpaths?: string[];
+  /**
    * File-read deny patterns (seatbelt regex) applied after the broad allow:
    * root-level .env* files inside worktrees/snapshots. The copies exist for
-   * developers to start services; agents are denied reads via these.
+   * developers to start services; agents are denied reads via these. A global
+   * .env deny is always emitted after this list.
    */
   deniedFileReadPatterns?: string[];
   /**

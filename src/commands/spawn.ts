@@ -35,6 +35,12 @@ import {
   writeRunSh,
 } from "../lib/workers/store.ts";
 import { refreshTaskEnvFiles } from "../lib/env-files.ts";
+import {
+  ensureTrustedRunDir,
+  trustedEventsPath,
+  trustedExitCodePath,
+  trustedSandboxPrefix,
+} from "../lib/trusted.ts";
 import { spawnSupervisorDetached } from "../lib/review/supervise.ts";
 import { prepareSandbox } from "../lib/sandbox/launch.ts";
 import { toolGrantsFromConfig } from "../lib/sandbox/grants.ts";
@@ -393,8 +399,9 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   const startedAt = new Date().toISOString();
   const workerDir = workerDirPath(primaryRoot, task.id, startedAt);
   mkdirSync(workerDir, { recursive: true });
-  const eventsPath = join(workerDir, "events.jsonl");
-  const exitCodePath = join(workerDir, "exit-code");
+  const trustedDir = ensureTrustedRunDir(workerDir);
+  const eventsPath = trustedEventsPath(workerDir);
+  const exitCodePath = trustedExitCodePath(workerDir);
 
   // Plan-first: record the plan intent before the launch so a crash still
   // leaves a reviewable plan (the supervisor finalizes it on completion).
@@ -418,10 +425,17 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   // from config.
   const exec = resolveExecution(config.execution);
   const monitorOn = opts.monitor !== "off" && exec.monitoring.enabled;
+  const subagentConfig = {
+    model: exec.subagent.model ?? model,
+    maxDurationSeconds: exec.subagent.maxDurationSeconds,
+    maxCallsPerRun: exec.subagent.maxCallsPerRun,
+  };
   const workerEnv: Record<string, string> = {
     DEV_MONITOR_EXTENSION: join(import.meta.dirname, "..", "..", "extensions", "worker-monitor.ts"),
     DEV_RUN_DIR: workerDir,
     DEV_TASK_ID: task.id,
+    DEV_MODEL: model,
+    DEV_SUBAGENT_CONFIG: JSON.stringify(subagentConfig),
   };
   if (monitorOn) {
     Object.assign(workerEnv, {
@@ -457,10 +471,15 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
       runDir: workerDir,
       toolGrants: toolGrantsFromConfig(config),
     }).catch((err: unknown) => fail(err instanceof Error ? err.message : String(err)));
+    workerEnv.DEV_SUBAGENT_CONFIG = JSON.stringify({
+      ...subagentConfig,
+      gatewayPort: sb.gatewayPort,
+      sandboxed: true,
+    });
     runShPath = writeRunSh(
-      workerDir,
+      trustedDir,
       sb.gatewayPort,
-      sb.prefix,
+      trustedSandboxPrefix(sb.prefix, workerDir),
       sb.agentDir,
       sb.grants
         ? {
@@ -477,7 +496,8 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
     for (const note of sb.grants?.notes ?? []) info(`  sandbox grant: ${note}`);
     info(`  sandbox: seatbelt (gateway [::1]:${sb.gatewayPort})`);
   } else {
-    runShPath = writeRunSh(workerDir, undefined, undefined, undefined, { env: workerEnv });
+    workerEnv.DEV_SUBAGENT_CONFIG = JSON.stringify({ ...subagentConfig, sandboxed: false });
+    runShPath = writeRunSh(trustedDir, undefined, undefined, undefined, { env: workerEnv });
     info("  sandbox: OFF (--sandbox=off)");
   }
   // Resume the previous pi conversation when recovering from a run that did

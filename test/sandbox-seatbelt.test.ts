@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir, homedir as os_homedir } from "node:os";
 import { join } from "node:path";
-import { seatbeltProfile, SeatbeltBackend, deniedReadPaths, sandboxTmpProbe, regexLiteral, unixSocketAllowLine, envDenyPatterns } from "../src/lib/sandbox/seatbelt.ts";
+import { seatbeltProfile, SeatbeltBackend, deniedReadPaths, sandboxTmpProbe, regexLiteral, unixSocketAllowLine, envDenyPatterns, GLOBAL_ENV_DENY_PATTERN, WORKTREE_READ_DENY_PATTERN } from "../src/lib/sandbox/seatbelt.ts";
 import { runShContent, writeRunSh } from "../src/lib/workers/store.ts";
 import { toolGrantsFromConfig } from "../src/lib/sandbox/grants.ts";
 
@@ -50,6 +50,49 @@ test("profile: explicit network deny + gateway allow + secret read denies", () =
   assert.match(profile, /dev.{1,3}tls/);
   // no github or arbitrary hosts in the profile — gateway is the only host
   assert.doesNotMatch(profile, /github/);
+  rmSync(p.root, { recursive: true, force: true });
+});
+
+test("profile: global .env deny survives worktree/context read re-opens", () => {
+  const p = testPolicy();
+  const worktree = join(p.root, "core.worktrees", "task");
+  const context = join(p.root, "context");
+  mkdirSync(worktree, { recursive: true });
+  mkdirSync(context, { recursive: true });
+  const profile = seatbeltProfile({
+    ...p,
+    deniedReadPaths: [join(p.root, "state")],
+    deniedReadPatterns: [WORKTREE_READ_DENY_PATTERN],
+    readPathSubpaths: [worktree, context, join(p.root, "run")],
+    deniedFileReadPatterns: envDenyPatterns([worktree]),
+  });
+  const lines = profile.split("\n");
+  const worktreeAllow = lines.findIndex((l) => l.includes(`(allow file-read* (subpath ${JSON.stringify(realpathSync(worktree))})`));
+  const contextAllow = lines.findIndex((l) => l.includes(`(allow file-read* (subpath ${JSON.stringify(realpathSync(context))})`));
+  const worktreeDeny = lines.findIndex((l) => l.includes(`(deny file-read* (regex #"${WORKTREE_READ_DENY_PATTERN}"))`));
+  const globalEnvDeny = lines.findIndex((l) => l.includes(`(deny file-read* (regex #"${GLOBAL_ENV_DENY_PATTERN}"))`));
+  assert.ok(worktreeDeny >= 0 && worktreeAllow > worktreeDeny, "current worktree re-opened after sibling-worktree deny");
+  assert.ok(contextAllow > worktreeDeny, "context dir re-opened after sibling-worktree deny");
+  assert.ok(globalEnvDeny > worktreeAllow && globalEnvDeny > contextAllow, "global .env deny comes last");
+  rmSync(p.root, { recursive: true, force: true });
+});
+
+test("profile: every multi-repo worktree is writable; context dirs are readable", () => {
+  const p = testPolicy();
+  const wt1 = join(p.root, "core.worktrees", "task");
+  const wt2 = join(p.root, "web.worktrees", "task");
+  const context = join(p.root, "context");
+  for (const dir of [wt1, wt2, context]) mkdirSync(dir, { recursive: true });
+  const profile = seatbeltProfile({
+    ...p,
+    writablePaths: [wt1, wt2, join(p.root, "run")],
+    readPathSubpaths: [wt1, wt2, context, join(p.root, "run")],
+  });
+  for (const wt of [wt1, wt2]) {
+    assert.ok(profile.includes(`(allow file-write* (subpath ${JSON.stringify(realpathSync(wt))}))`), wt);
+    assert.ok(profile.includes(`(allow file-read* (subpath ${JSON.stringify(realpathSync(wt))}))`), wt);
+  }
+  assert.ok(profile.includes(`(allow file-read* (subpath ${JSON.stringify(realpathSync(context))}))`));
   rmSync(p.root, { recursive: true, force: true });
 });
 
@@ -211,6 +254,8 @@ test("ENFORCEMENT: worktree .env files unreadable by agents (dev-only copies)", 
   mkdirSync(wt, { recursive: true });
   writeFileSync(join(wt, ".env"), "DATABASE_URL=postgres://dev:dev@localhost/x\n");
   writeFileSync(join(wt, ".env.local"), "FEATURE=1\n");
+  mkdirSync(join(wt, "nested"), { recursive: true });
+  writeFileSync(join(wt, "nested", ".env"), "NESTED_SECRET=1\n");
   writeFileSync(join(wt, "README.md"), "readable\n");
   const policy = { ...testPolicy(), writablePaths: [root], deniedFileReadPatterns: envDenyPatterns([wt]) };
   const profile = join(root, "p.sb");
@@ -225,8 +270,50 @@ test("ENFORCEMENT: worktree .env files unreadable by agents (dev-only copies)", 
   // .env copies exist for developers to start services — agents are denied.
   assert.equal(cat(join(wt, ".env")), null, "worktree .env must be denied for agents");
   assert.equal(cat(join(wt, ".env.local")), null, "worktree .env.local must be denied for agents");
+  assert.equal(cat(join(wt, "nested", ".env")), null, "nested .env must be denied everywhere");
   // precision: non-env files in the same worktree stay readable
   assert.equal(cat(join(wt, "README.md")), "readable\n", "non-env files stay readable");
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("ENFORCEMENT: cross-task state/worktrees are unreadable, current run/worktree/context stay readable", { skip: !IS_MAC && "macOS only" }, async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sb-isolation-")));
+  const current = join(root, "core.worktrees", "current");
+  const other = join(root, "core.worktrees", "other-task");
+  const stateRun = join(root, "state", "run");
+  const stateOther = join(root, "state", "other-task");
+  const context = join(root, "context");
+  for (const dir of [current, other, stateRun, stateOther, context]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(current, "visible.txt"), "current\n");
+  writeFileSync(join(other, "secret.txt"), "other task\n");
+  writeFileSync(join(stateRun, "own.json"), "own run\n");
+  writeFileSync(join(stateOther, "secret.json"), "other state\n");
+  writeFileSync(join(context, "context.md"), "context\n");
+  const profile = join(root, "p.sb");
+  writeFileSync(
+    profile,
+    seatbeltProfile({
+      writablePaths: [root],
+      readOnlyPaths: [],
+      sessionStorePath: join(stateRun, "sessions"),
+      gatewayPort: 7777,
+      deniedReadPaths: [join(root, "state")],
+      deniedReadPatterns: [WORKTREE_READ_DENY_PATTERN],
+      readPathSubpaths: [current, context, stateRun],
+    }),
+  );
+  const cat = (f: string): string | null => {
+    try {
+      return execFileSync("sandbox-exec", ["-f", profile, "/bin/cat", f], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    } catch {
+      return null;
+    }
+  };
+  assert.equal(cat(join(current, "visible.txt")), "current\n");
+  assert.equal(cat(join(context, "context.md")), "context\n");
+  assert.equal(cat(join(stateRun, "own.json")), "own run\n");
+  assert.equal(cat(join(other, "secret.txt")), null, "other task worktree must be unreadable");
+  assert.equal(cat(join(stateOther, "secret.json")), null, "other task state must be unreadable");
   rmSync(root, { recursive: true, force: true });
 });
 

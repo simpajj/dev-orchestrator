@@ -45,6 +45,43 @@ Decisions are recorded in `net-log.jsonl`, including cases where no approval UI 
 
 For HTTPS CONNECT, the dialog sees only the host and port. The request path stays inside the encrypted tunnel.
 
+## Run-dir trust boundary
+
+A worker's run directory is writable by the worker: the Pi extension needs it
+for monitor evidence, `ask_human` IPC, and the model-authored handoff. The
+supervisor therefore treats those files as untrusted input.
+
+Authoritative launch and evidence artifacts — `run.sh`, `env.sh`,
+`events.jsonl`, `exit-code`, `execution.json`, checkpoints, sandbox profile
+copies, and sub-agent captures/usage — live in a sibling `.trusted` tree
+outside every worker-writable path. The supervisor writes temp files there,
+replaces run-dir mirrors with atomic renames, and reads with `O_NOFOLLOW` so a
+worker-created symlink is never followed. Recovery refuses to reuse legacy
+worker-writable `run.sh`/`env.sh`; such runs need a fresh spawn.
+
+This protects against a malicious worker using the unsandboxed supervisor as a
+confused deputy. It does not make the worker's own worktree or task outcome
+trustworthy in an adversarial sense — it prevents the worker from redirecting
+supervisor reads/writes to host files outside the sandbox.
+
+## Cross-task read isolation
+
+Workers do not share a read boundary with other tasks:
+
+- `~/.dev` is denied except for the current run directory.
+- Paths containing `.worktrees/` are denied, then the current task's
+  worktree(s), review snapshot(s), run dir and context dirs are explicitly
+  re-opened. Multi-repo runs keep every task worktree writable; plan/read-only
+  runs keep them readable but write-denied.
+- Context dirs are readable, as intended for reference material.
+- **All `.env*` files are denied in every directory**, including nested
+  directories and other worktrees. The per-worktree `.env` rules are now a
+  second layer, not the only one.
+
+The sub-agent Seatbelt profile applies the same read-isolation and global
+`.env` rules. Already-running workers keep the profile they were launched
+with; restart or respawn them to pick up the new policy.
+
 ## Keychain isolation
 
 The Seatbelt profile blocks reads of keychain databases and access to the `securityd` XPC service. File-read restrictions alone are insufficient because keychain access can use Mach RPC.

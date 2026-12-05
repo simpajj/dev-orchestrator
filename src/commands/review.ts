@@ -1,10 +1,10 @@
-import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { findTask, findTaskAnywhere, mutateTaskIf, type Task } from "../lib/state.ts";
 import { latestWorkerRun } from "../lib/state.ts";
 import { spawnSupervisorDetached } from "../lib/review/supervise.ts";
 import { forceReviewClaim, owningRootOf } from "../lib/review/workflow.ts";
 import { fail, info } from "../lib/ui.ts";
+import { safeReadFile } from "../lib/trusted.ts";
 
 export interface ReviewOptions {
   slug: string;
@@ -15,8 +15,8 @@ export interface ReviewOptions {
 
 /** Findings severity counts, parsed from findings.md headings. */
 function assessment(findingsPath: string): { blocking: number; minor: number; info: number } | null {
-  if (!existsSync(findingsPath)) return null;
-  const text = readFileSync(findingsPath, "utf8");
+  const text = safeReadFile(findingsPath);
+  if (text === null) return null;
   const counts = { blocking: 0, minor: 0, info: 0 };
   for (const m of text.matchAll(/^### \[(blocking|minor|info)\]/gm)) {
     const sev = m[1] as keyof typeof counts;
@@ -79,10 +79,11 @@ export async function cmdReview(opts: ReviewOptions): Promise<void> {
     if (counts) {
       info(`Assessment: ${counts.blocking} blocking, ${counts.minor} minor, ${counts.info} info`);
     }
-    if (existsSync(findingsPath)) {
+    const findingsText = safeReadFile(findingsPath);
+    if (findingsText !== null) {
       info("──────────────── findings ────────────────");
-      process.stdout.write(readFileSync(findingsPath, "utf8"));
-      const tail = existsSync(findingsPath) && !readFileSync(findingsPath, "utf8").endsWith("\n") ? "\n" : "";
+      process.stdout.write(findingsText);
+      const tail = findingsText.endsWith("\n") ? "" : "\n";
       process.stdout.write(tail);
     } else {
       info("(findings file not written yet)");

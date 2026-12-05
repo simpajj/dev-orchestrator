@@ -9,6 +9,12 @@ import { buildReviewSnapshot, type ReviewSnapshot } from "./snapshot.ts";
 import { latestOutcomeOf, reviewFindingsDir, reviewPrompt } from "./workflow.ts";
 import { prepareSandbox } from "../sandbox/launch.ts";
 import { writeRunSh } from "../workers/store.ts";
+import {
+  ensureTrustedRunDir,
+  trustedEventsPath,
+  trustedExitCodePath,
+  trustedSandboxPrefix,
+} from "../trusted.ts";
 
 /**
  * Review worker launch — shared by the detached supervisor, `dev wait`
@@ -66,14 +72,23 @@ export async function launchReviewWorker(task: Task): Promise<void> {
   // pi-agent dir (sandbox-denied otherwise — pi's default ~/.pi/agent/sessions
   // is not writable; the run-dir copy is seeded with auth.json by
   // prepareSandbox). Same contract as implementation workers.
-  const runSh = writeRunSh(runDir, sandbox.gatewayPort, sandbox.prefix, sandbox.agentDir, {
-    // Review workers have no grants, but the launcher env (telemetry and
-    // version-check disabled) must still apply to every pi invocation.
-    env: sandbox.env,
-  });
+  const trustedDir = ensureTrustedRunDir(runDir);
+  const runSh = writeRunSh(
+    trustedDir,
+    sandbox.gatewayPort,
+    trustedSandboxPrefix(sandbox.prefix, runDir),
+    sandbox.agentDir,
+    {
+      // Review workers have no grants, but the launcher env (telemetry and
+      // version-check disabled) must still apply to every pi invocation.
+      // DEV_RUN_DIR keeps RUN_CACHE in the worker-writable run dir now that
+      // events live in the trusted tree.
+      env: { ...sandbox.env, DEV_RUN_DIR: runDir },
+    },
+  );
   const workerArgs = [
     "bash", runSh,
-    primary.worktree, join(runDir, "events.jsonl"), join(runDir, "exit-code"),
+    primary.worktree, trustedEventsPath(runDir), trustedExitCodePath(runDir),
     config.defaultModel, config.defaultThinking,
     prompt,
   ];

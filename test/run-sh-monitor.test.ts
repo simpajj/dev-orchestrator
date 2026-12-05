@@ -13,6 +13,11 @@ test("run.sh loads the monitor extension only when the env names it", () => {
   assert.ok(envSourceIdx > -1 && gateIdx > envSourceIdx && piIdx > gateIdx);
 });
 
+test("run.sh keeps its cache in DEV_RUN_DIR when events live in the trusted tree", () => {
+  const sh = runShContent(7777, undefined, undefined, undefined, {});
+  assert.match(sh, /RUN_CACHE="\$\{DEV_RUN_DIR:-\$\(dirname "\$2"\)\}\/cache"/);
+});
+
 test("run.sh keeps legacy behavior when no monitor env is present", () => {
   const sh = runShContent(undefined, undefined, undefined, undefined);
   assert.match(sh, /piArgs=\(--mode json --provider openrouter/);

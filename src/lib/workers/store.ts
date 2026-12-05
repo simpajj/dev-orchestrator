@@ -1,18 +1,24 @@
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import type { Stats } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { projectKey, type Task, type WorkerRole } from "../state.ts";
 import { classifyWorker, parseWorkerStream, type WorkerOutcome } from "./classify.ts";
-import { addUsage, readUsageSummary, type UsageSummary } from "./usage.ts";
+import { addUsage, readRunUsage, type UsageSummary } from "./usage.ts";
+import {
+  eventsPathForRun,
+  exitCodePathForRun,
+  safeReadFile,
+} from "../trusted.ts";
 import type { SandboxPrepared } from "../sandbox/types.ts";
 
 /**
  * Worker run storage lives outside the worktree so it survives worktree
- * cleanup: ~/.dev/projects/<primary-repo-key>/workers/<task-id>/<run-start>/
- * containing events.jsonl (raw Pi stream), exit-code (pi's own exit code),
- * and run.sh (the generated launcher).
+ * cleanup: ~/.dev/projects/<primary-repo-key>/workers/<task-id>/<run-start>/.
+ * Authoritative events.jsonl/exit-code/run.sh/env.sh live in the sibling
+ * .trusted tree (see lib/trusted.ts); the run dir holds only worker-writable
+ * IPC/monitor/handoff files.
  */
 
 /**
@@ -87,7 +93,7 @@ export function runShContent(
     gatewayPort === undefined
       ? ""
       : [
-          `export RUN_CACHE="$(dirname "$2")/cache"`,
+          `export RUN_CACHE="\${DEV_RUN_DIR:-$(dirname "$2")}/cache"`,
           `mkdir -p "$RUN_CACHE/npm"`,
           `export HTTP_PROXY=http://localhost:${gatewayPort}`,
           `export HTTPS_PROXY=http://localhost:${gatewayPort}`,
@@ -189,19 +195,12 @@ export function latestWorkerDir(task: Task, role: WorkerRole = "implementation")
  */
 export function readWorkerOutcome(workerDir: string | undefined): WorkerOutcome | null {
   if (!workerDir) return null;
-  let streamText = "";
-  try {
-    streamText = readFileSync(join(workerDir, "events.jsonl"), "utf8");
-  } catch {
-    streamText = "";
-  }
+  const streamText = safeReadFile(eventsPathForRun(workerDir)) ?? "";
+  const exitRaw = safeReadFile(exitCodePathForRun(workerDir));
   let exitCode: number | null = null;
-  try {
-    const raw = readFileSync(join(workerDir, "exit-code"), "utf8").trim();
-    const parsed = Number.parseInt(raw, 10);
+  if (exitRaw !== null) {
+    const parsed = Number.parseInt(exitRaw.trim(), 10);
     if (Number.isFinite(parsed)) exitCode = parsed;
-  } catch {
-    exitCode = null;
   }
   const { events } = parseWorkerStream(streamText);
   return classifyWorker(events, exitCode);
@@ -233,13 +232,14 @@ export function findPiSessionFile(
         const full = join(dir, e);
         let st: Stats;
         try {
-          st = statSync(full);
+          st = lstatSync(full);
         } catch {
           continue;
         }
+        if (st.isSymbolicLink()) continue;
         if (st.isDirectory()) {
           stack.push(full);
-        } else if (e.endsWith(".jsonl") && e.includes(sessionId)) {
+        } else if (st.isFile() && e.endsWith(".jsonl") && e.includes(sessionId)) {
           return { path: full, root: base, rel: full.slice(base.length + 1) };
         }
       }
@@ -261,7 +261,7 @@ export function resolvePiSessionResume(
   prevRunDir: string | undefined,
   newAgentDir: string | undefined,
 ): { ref?: string; piSessionId?: string; carried: boolean } {
-  const piSessionId = prevRunDir ? readPiSessionIdFromEvents(join(prevRunDir, "events.jsonl")) : undefined;
+  const piSessionId = prevRunDir ? readPiSessionIdFromEvents(eventsPathForRun(prevRunDir)) : undefined;
   if (!piSessionId) return { piSessionId: undefined, carried: false };
   const prevSessions = prevRunDir ? join(prevRunDir, "pi-agent", "sessions") : "";
   const hit = findPiSessionFile(
@@ -271,8 +271,10 @@ export function resolvePiSessionResume(
   if (!hit) return { piSessionId, carried: false };
   if (newAgentDir) {
     const target = join(newAgentDir, "sessions", hit.rel);
+    const content = safeReadFile(hit.path);
+    if (content === null) return { piSessionId, carried: false };
     mkdirSync(join(newAgentDir, "sessions", hit.rel.split("/").slice(0, -1).join("/")), { recursive: true });
-    copyFileSync(hit.path, target);
+    writeFileSync(target, content, { mode: 0o600 });
     return { ref: target, piSessionId, carried: true };
   }
   return { ref: hit.path, piSessionId, carried: false };
@@ -285,20 +287,17 @@ export function resolvePiSessionResume(
  * "no session to resume".
  */
 export function readPiSessionIdFromEvents(eventsPath: string): string | undefined {
-  try {
-    const text = readFileSync(eventsPath, "utf8");
-    for (const line of text.split("\n")) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      try {
-        const raw = JSON.parse(trimmed) as { type?: string; id?: string };
-        if (raw.type === "session" && typeof raw.id === "string" && raw.id) return raw.id;
-      } catch {
-        // skip malformed line
-      }
+  const text = safeReadFile(eventsPath);
+  if (text === null) return undefined;
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const raw = JSON.parse(trimmed) as { type?: string; id?: string };
+      if (raw.type === "session" && typeof raw.id === "string" && raw.id) return raw.id;
+    } catch {
+      // skip malformed line
     }
-  } catch {
-    // no file
   }
   return undefined;
 }
@@ -327,7 +326,7 @@ export function taskUsage(task: Task): UsageSummary | null {
   let total: UsageSummary | null = null;
   let sawAny = false;
   for (const run of task.workers ?? []) {
-    const u = readUsageSummary(join(run.dir, "events.jsonl"));
+    const u = readRunUsage(run.dir);
     if (!u) continue;
     sawAny = true;
     total = total ? addUsage(total, u) : u;
@@ -340,7 +339,7 @@ export function usageForRole(task: Task, role: WorkerRole): UsageSummary | null 
   let total: UsageSummary | null = null;
   for (const run of task.workers ?? []) {
     if ((run.role ?? "implementation") !== role) continue;
-    const u = readUsageSummary(join(run.dir, "events.jsonl"));
+    const u = readRunUsage(run.dir);
     if (!u) continue;
     total = total ? addUsage(total, u) : u;
   }

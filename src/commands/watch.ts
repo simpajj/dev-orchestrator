@@ -12,6 +12,7 @@ import { isAwaitingHumanInput, summarizeQuestion } from "../lib/human-input.ts";
 import { findTaskAnywhere, loadProjectStrict, stateRoot, upsertTask, type Task } from "../lib/state.ts";
 import { runWatch, type WatchDeps } from "../lib/watch.ts";
 import { info } from "../lib/ui.ts";
+import { eventsPathForRun } from "../lib/trusted.ts";
 
 export interface WatchOptions {
   slug?: string;
@@ -141,7 +142,7 @@ export async function cmdWatch(opts: WatchOptions): Promise<void> {
       }
       if (opts.slug && task.id !== opts.slug) continue;
       const implDir = latestWorkerDir(task);
-      const signals = implDir ? liveSignals(join(implDir, "events.jsonl")) : null;
+      const signals = implDir ? liveSignals(eventsPathForRun(implDir)) : null;
       if (!signals) continue;
       const kinds = [signals.stalled && "stall", signals.runaway && "runaway"].filter(Boolean) as string[];
       if (kinds.length === 0) {

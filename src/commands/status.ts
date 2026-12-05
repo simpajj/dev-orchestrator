@@ -10,6 +10,7 @@ import { formatCost, formatUsage } from "../lib/workers/usage.ts";
 import { summarizeQuestion } from "../lib/human-input.ts";
 import { fail, info } from "../lib/ui.ts";
 import { table } from "../lib/table.ts";
+import { eventsPathForRun } from "../lib/trusted.ts";
 
 interface LiveData {
   backend: "rex" | "tmux" | "-";
@@ -75,7 +76,7 @@ async function inspect(repoRoot: string, task: Task, deep: boolean): Promise<Liv
       // computed while the worker waits for input.
       if (task.status !== "needs_input") {
         const implDir = latestWorkerDir(task);
-        signals = implDir ? liveSignals(join(implDir, "events.jsonl")) : undefined;
+        signals = implDir ? liveSignals(eventsPathForRun(implDir)) : undefined;
       }
     } else {
       // Prefer the classified outcome over the bare exit code.

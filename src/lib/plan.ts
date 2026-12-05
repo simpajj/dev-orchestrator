@@ -19,9 +19,10 @@
  * path, the detached supervisor and the tests share exactly one definition.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { mutateTaskIf, type Task } from "./state.ts";
+import { safeReadFile } from "./trusted.ts";
 
 /**
  * The plan-only instruction appended to the user's task prompt (in place of
@@ -63,12 +64,8 @@ export function approvedPrompt(rawPrompt: string, plan: string): string {
  * must not write an empty plan file.
  */
 export function extractFinalAssistantText(eventsPath: string): string | null {
-  let text: string;
-  try {
-    text = readFileSync(eventsPath, "utf8");
-  } catch {
-    return null;
-  }
+  const text = safeReadFile(eventsPath);
+  if (text === null) return null;
   let last: string | null = null;
   for (const line of text.split("\n")) {
     const trimmed = line.trim();

@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { latestWorkerRun, reportPath, resolveTask, resolutionError } from "../lib/state.ts";
 import { readWorkerOutcome } from "../lib/workers/store.ts";
 import { finalizeReport } from "../lib/report.ts";
 import { fail, info } from "../lib/ui.ts";
+import { eventsPathForRun } from "../lib/trusted.ts";
 
 export interface ReportOptions {
   slug: string;
@@ -29,7 +29,7 @@ export async function cmdReport(opts: ReportOptions): Promise<void> {
   if (!existsSync(reportFile) && run?.reportOf) {
     const outcome = readWorkerOutcome(run.dir)?.status ?? run.outcome ?? null;
     if (outcome === "completed") {
-      const result = finalizeReport(reportFile, join(run.dir, "events.jsonl"));
+      const result = finalizeReport(reportFile, eventsPathForRun(run.dir));
       if (!result.ok) {
         fail(`report not available for "${task.id}": ${result.reason}`);
       }

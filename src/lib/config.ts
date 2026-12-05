@@ -15,6 +15,12 @@ import type { ToolGrants } from "./sandbox/grants.ts";
 import { DEFAULT_THRESHOLDS, type MonitorThresholds } from "./monitor/types.ts";
 import { DEFAULT_LANGUAGE_CONFIG, type LanguageConfig } from "./monitor/lang.ts";
 import { DEFAULT_RECOVERY_CONFIG, type RecoveryConfig } from "./recovery.ts";
+import {
+  DEFAULT_SUBAGENT_CONFIG,
+  resolveSubagentConfig,
+  type ResolvedSubagentConfig,
+  type SubagentConfig,
+} from "./subagent-config.ts";
 
 /** Process-supervision timeouts (spec §4). All in seconds in the file. */
 export interface ProcessTimeouts {
@@ -54,6 +60,8 @@ export interface ExecutionConfig {
   language?: Partial<LanguageConfig>;
   process?: Partial<ProcessTimeouts>;
   limits?: Partial<ExecutionLimits>;
+  /** Read-only research sub-agents (subagent_research tool). */
+  subagent?: SubagentConfig;
 }
 
 export interface Config {
@@ -193,6 +201,7 @@ export interface ResolvedExecution {
   language: LanguageConfig;
   process: ProcessTimeouts;
   limits: ExecutionLimits;
+  subagent: ResolvedSubagentConfig;
 }
 
 export function resolveExecution(exec: ExecutionConfig | undefined): ResolvedExecution {
@@ -205,8 +214,11 @@ export function resolveExecution(exec: ExecutionConfig | undefined): ResolvedExe
     language: { ...DEFAULT_LANGUAGE_CONFIG, ...exec?.language },
     process: { ...DEFAULT_PROCESS_TIMEOUTS, ...exec?.process },
     limits: { ...DEFAULT_EXECUTION_LIMITS, ...exec?.limits },
+    subagent: resolveSubagentConfig(exec?.subagent),
   };
 }
+
+export { DEFAULT_SUBAGENT_CONFIG, type SubagentConfig };
 
 /**
  * Effective cloneDirs for a task: the profile's list when set (an explicit

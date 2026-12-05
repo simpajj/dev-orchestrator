@@ -27,8 +27,8 @@
  * the prepared sandbox (gateway, agent dir, seatbelt profile) stays valid.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { copyFileSync, existsSync, lstatSync, mkdirSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { latestWorkerRun, mutateTaskIf, type Task, type WorkerRole } from "../state.ts";
 import {
   PauseClock,
@@ -60,6 +60,24 @@ import {
   type TailState,
 } from "../execution.ts";
 import { killPids, type KillTreeResult } from "../proctree.ts";
+import { readSubagentUsage } from "../workers/usage.ts";
+import {
+  ensureTrustedRunDir,
+  eventsPathForRun,
+  safeReadFile,
+  trustedEnvShPath,
+  trustedEventsPath,
+  trustedExitCodePath,
+  trustedPath,
+  trustedRunShPath,
+  writeFileAtomic,
+} from "../trusted.ts";
+import {
+  processSubagentResearchRequest,
+  readSubagentRequest,
+  type ResearchSubagentResult,
+  type RunResearchSubagentOptions,
+} from "../subagent.ts";
 import type { WorkerStatus } from "../workers/classify.ts";
 
 export interface SuperviseResult {
@@ -91,7 +109,7 @@ export interface SuperviseDeps {
   loadConfig(): Config;
   /** Live git evidence for a worktree (status/diffstat). */
   gitEvidence: GitProbe;
-  /** Find the OS pid of the process running `bash <runDir>/run.sh`. */
+  /** Find the OS pid of the process running the run's trusted run.sh. */
   findRunPid(runDir: string): Promise<number | null>;
   /** Find the OS pid of the pi process under a run.sh pid. */
   findPiPid(runShPid: number): Promise<number | null>;
@@ -100,6 +118,8 @@ export interface SuperviseDeps {
   /** Live descendants of a pid (ps ancestry; [] on failure). */
   listDescendants(pid: number): Promise<number[]>;
   notify?(taskId: string, message: string): void;
+  /** Run one subagent_research request (tests inject; default: real child). */
+  runSubagent?(options: RunResearchSubagentOptions): Promise<ResearchSubagentResult>;
 }
 
 /** Poll cadence: bounded worker-exit waits + event tailing. */
@@ -160,6 +180,129 @@ function pendingHumanInput(
     deps.notify?.(taskId, `needs input — ${summarizeQuestion(request.question)}`);
   }
   return request;
+}
+
+/**
+ * Gateway port from the trusted launcher env. Never fall back to the
+ * worker-writable env.sh/gateway-port: that would let a worker choose which
+ * localhost port the sub-agent profile allows.
+ */
+function gatewayPortForRun(runDir: string): number | undefined {
+  const env = safeReadFile(trustedEnvShPath(runDir));
+  if (env === null) return undefined;
+  const m = /(?:HTTPS?_PROXY|https?_proxy)=['"]?http:\/\/localhost:(\d+)/.exec(env);
+  if (!m?.[1]) return undefined;
+  const port = Number.parseInt(m[1], 10);
+  return Number.isFinite(port) && port > 0 ? port : undefined;
+}
+
+/** The run's private pi agent dir (trusted launcher first). */
+function agentDirForRun(runDir: string): string {
+  const local = join(runDir, "pi-agent");
+  try {
+    const st = lstatSync(local);
+    if (st.isDirectory() && !st.isSymbolicLink()) return local;
+  } catch {
+    // missing — try the trusted launcher
+  }
+  for (const file of [trustedRunShPath(runDir), trustedEnvShPath(runDir)]) {
+    const text = safeReadFile(file);
+    if (text === null) continue;
+    const m = /PI_CODING_AGENT_DIR=["']?([^"'\n]+)/.exec(text);
+    if (m?.[1]) {
+      try {
+        const st = lstatSync(m[1]);
+        if (st.isDirectory() && !st.isSymbolicLink()) return m[1];
+      } catch {
+        // missing — try the next source
+      }
+    }
+  }
+  // Never hand the child a worker-controlled symlink as its agent dir.
+  return trustedPath(runDir, "pi-agent");
+}
+
+/** Parent env for the child: private agent dir + the task gateway proxy. */
+function subagentParentEnv(runDir: string, gatewayPort: number | undefined): NodeJS.ProcessEnv {
+  const proxy = gatewayPort === undefined
+    ? {}
+    : {
+        HTTP_PROXY: `http://localhost:${gatewayPort}`,
+        HTTPS_PROXY: `http://localhost:${gatewayPort}`,
+        http_proxy: `http://localhost:${gatewayPort}`,
+        https_proxy: `http://localhost:${gatewayPort}`,
+        ALL_PROXY: `http://localhost:${gatewayPort}`,
+        all_proxy: `http://localhost:${gatewayPort}`,
+        NO_PROXY: "localhost",
+        no_proxy: "localhost",
+      };
+  // Do not hand the supervisor's whole environment to the child: the host
+  // process may carry credentials the worker launcher deliberately omits.
+  // The child authenticates from the copied auth.json in its agent dir.
+  const base: NodeJS.ProcessEnv = {};
+  for (const key of [
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "LANG",
+    "LC_ALL",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "TERM",
+    "COLORTERM",
+  ]) {
+    const value = process.env[key];
+    if (value !== undefined) base[key] = value;
+  }
+  return {
+    ...base,
+    PI_CODING_AGENT_DIR: agentDirForRun(runDir),
+    PI_SKIP_VERSION_CHECK: "1",
+    PI_TELEMETRY: "0",
+    PI_OFFLINE: "1",
+    CI: "true",
+    npm_config_yes: "true",
+    ...proxy,
+  };
+}
+
+/**
+ * Service one pending subagent_research request. The worker tool blocks
+ * while this runs; the child itself is spawned here, outside the worker
+ * sandbox, so it can apply the read-only Seatbelt profile.
+ */
+async function serviceSubagentRequest(
+  task: Task,
+  runDir: string,
+  deps: SuperviseDeps,
+  config: Config,
+  exec: ReturnType<typeof resolveExecution>,
+): Promise<boolean> {
+  if (!readSubagentRequest(runDir)) return false;
+  const gatewayPort = gatewayPortForRun(runDir);
+  const fresh = deps.loadTask(task.id);
+  const model = exec.subagent.model ?? (fresh ? latestWorkerRun(fresh, "implementation")?.model : undefined) ?? config.defaultModel;
+  deps.log(`[supervise] ${task.id}: servicing subagent_research request (model ${model})`);
+  await processSubagentResearchRequest({
+    runDir,
+    cwd: task.worktree,
+    model,
+    maxDurationSeconds: exec.subagent.maxDurationSeconds,
+    ...(gatewayPort !== undefined ? { gatewayPort } : {}),
+    protectedReadRoots: [
+      ...new Set([
+        ...(task.repos ?? []).map((repo) => repo.worktree),
+        ...(task.contextDirs ?? []),
+      ]),
+    ],
+    parentEnv: subagentParentEnv(runDir, gatewayPort),
+    log: (entry) => deps.log(`[supervise] ${task.id}: ${entry["type"]} ${entry["id"] ?? ""}`.trim()),
+    ...(deps.runSubagent ? { runner: deps.runSubagent } : {}),
+  });
+  return true;
 }
 
 export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Promise<SuperviseResult> {
@@ -280,6 +423,10 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
         if (wait.kind === "failed") await deps.sleep(POLL_SECONDS * 1_000);
         continue;
       }
+      // Research sub-agents are serviced outside the worker sandbox while
+      // the parent tool call waits; they are not stalls or run-away commands.
+      await serviceSubagentRequest(task, run.dir, deps, config, exec);
+
       if (runtimeClock.paused) {
         const pausedMs = runtimeClock.resume();
         // A paused command is not a stalled one: restart its backstop window
@@ -319,7 +466,7 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
       }
 
       // 1. Event tail → engine.
-      const tail = tailJsonl(join(run.dir, "events.jsonl"), tailState.current);
+      const tail = tailJsonl(eventsPathForRun(run.dir), tailState.current);
       tailState.current = tail.state;
       if (tail.lines.length > 0) {
         for (const ev of streamEventsFromLines(tail.lines)) {
@@ -368,6 +515,16 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
         }
       }
       summary.conventionDeviations = Math.max(summary.conventionDeviations, monitorLogConventionDeviations);
+
+      // 2b. Research sub-agents: attribute their token/cost usage to this
+      // parent run so limits, dev cost and dev diff include delegated work.
+      const subagentUsage = readSubagentUsage(run.dir);
+      const snapUsage = engine.snapshot();
+      summary.usage = {
+        totalTokens: snapUsage.totalTokens + (subagentUsage?.totalTokens ?? 0),
+        estimatedCostUsd: snapUsage.estimatedCostUsd + (subagentUsage?.costUsd ?? 0),
+      };
+      if (subagentUsage) writeExecutionSummary(run.dir, summary);
 
       // 3. Command backstop: tool_start with no tool_end past deadline.
       if (exec.process.commandTimeoutSeconds !== null && watched.length > 0) {
@@ -494,24 +651,22 @@ function graceOf(terminationGraceSeconds: number): number {
  * Missing keys are appended; the file is left untouched on read failure.
  */
 function rewriteEnvSh(path: string, overrides: Record<string, string>): void {
-  try {
-    const lines = readFileSync(path, "utf8").split("\n");
-    const quoted = (k: string, v: string): string => `export ${k}='${v.replace(/'/g, "'\\''")}'`;
-    const seen = new Set<string>();
-    const out = lines.map((line) => {
-      const m = /^export ([A-Za-z_][A-Za-z0-9_]*)=/.exec(line);
-      if (!m || !(m[1]! in overrides)) return line;
-      const k = m[1]!;
-      seen.add(k);
-      return quoted(k, overrides[k]!);
-    });
-    for (const [k, v] of Object.entries(overrides)) {
-      if (!seen.has(k)) out.push(quoted(k, v));
-    }
-    writeFileSync(path, out.join("\n"));
-  } catch {
-    // env.sh absent (legacy unsandboxed run): nothing to repoint
+  const text = safeReadFile(path);
+  if (text === null) return; // env.sh absent (legacy run): nothing to repoint
+  const lines = text.split("\n");
+  const quoted = (k: string, v: string): string => `export ${k}='${v.replace(/'/g, "'\\''")}'`;
+  const seen = new Set<string>();
+  const out = lines.map((line) => {
+    const m = /^export ([A-Za-z_][A-Za-z0-9_]*)=/.exec(line);
+    if (!m || !(m[1]! in overrides)) return line;
+    const k = m[1]!;
+    seen.add(k);
+    return quoted(k, overrides[k]!);
+  });
+  for (const [k, v] of Object.entries(overrides)) {
+    if (!seen.has(k)) out.push(quoted(k, v));
   }
+  writeFileAtomic(path, out.join("\n"), { tempDir: dirname(path) });
 }
 
 /** Plain (unmonitored) wait: outcomes only, no tail, no backstops. */
@@ -523,6 +678,8 @@ async function plainWait(
   const sessionId = run.sessionId ?? task.sessionId!;
   const paneId = run.agentPaneId ?? task.agentPaneId!;
   const notifiedInput = new Set<string>();
+  const config = deps.loadConfig();
+  const exec = resolveExecution(config.execution);
   for (;;) {
     // Even unmonitored workers escalate through the same task/IPC path; only
     // the timer machinery is absent here.
@@ -536,6 +693,9 @@ async function plainWait(
         clearTaskNeedsInput(owningRootOf(fresh), task.id);
       }
     }
+    // Monitoring may be off, but subagent_research still needs the
+    // supervisor to run its read-only child outside the sandbox.
+    await serviceSubagentRequest(task, run.dir, deps, config, exec);
     const wait = await deps.awaitWorkerExit(sessionId, paneId, 15);
     if (wait.kind === "exited") return classifyExit(run.dir, wait.exitCode);
     if (wait.kind === "failed") await deps.sleep(5_000);
@@ -545,12 +705,8 @@ async function plainWait(
 /** Incrementally read monitor.jsonl (returns parsed entries + new offset). */
 function readMonitorLogFrom(runDir: string, offset: number): { entries: MonitorLogEntry[]; nextOffset: number } {
   const path = join(runDir, "monitor.jsonl");
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch {
-    return { entries: [], nextOffset: offset };
-  }
+  const text = safeReadFile(path);
+  if (text === null) return { entries: [], nextOffset: offset };
   const safeOffset = text.length < offset ? 0 : offset;
   const chunk = text.slice(safeOffset);
   const parts = chunk.split("\n");
@@ -561,24 +717,17 @@ function readMonitorLogFrom(runDir: string, offset: number): { entries: MonitorL
 
 /** Classify an exited run from its captured events (exit code secondary). */
 function classifyExit(runDir: string, exitCode: number | null): { status: WorkerStatus; reason?: string } {
-  try {
-    const text = readFileSync(join(runDir, "events.jsonl"), "utf8");
-    const { events } = parseWorkerStream(text);
-    const outcome = classifyWorker(events, exitCode);
-    return { status: outcome.status, reason: outcome.reason };
-  } catch {
-    return { status: "unknown", reason: "unreadable event stream" };
-  }
+  const text = safeReadFile(eventsPathForRun(runDir));
+  if (text === null) return { status: "unknown", reason: "unreadable event stream" };
+  const { events } = parseWorkerStream(text);
+  const outcome = classifyWorker(events, exitCode);
+  return { status: outcome.status, reason: outcome.reason };
 }
 
 /** PR URLs from the run's assistant prose (best-effort association). */
 function prUrlsFromStream(runDir: string): string[] {
-  try {
-    const text = readFileSync(join(runDir, "events.jsonl"), "utf8");
-    return extractPrUrls(text);
-  } catch {
-    return [];
-  }
+  const text = safeReadFile(eventsPathForRun(runDir));
+  return text === null ? [] : extractPrUrls(text);
 }
 
 /** Stop the worker: kill the run.sh tree, close the pane. Never touches
@@ -701,7 +850,13 @@ async function performRecovery(
         loopDetections: 0,
         conventionDeviations: snapshot.conventionDeviations,
         interventionRequired: false,
-        usage: { totalTokens: snapshot.totalTokens, estimatedCostUsd: snapshot.estimatedCostUsd },
+        usage: (() => {
+          const subagent = readSubagentUsage(run.dir);
+          return {
+            totalTokens: snapshot.totalTokens + (subagent?.totalTokens ?? 0),
+            estimatedCostUsd: snapshot.estimatedCostUsd + (subagent?.costUsd ?? 0),
+          };
+        })(),
         prUrls: [],
         finalStatus: "interrupted",
         finalReason: `replaced by fresh-context recovery (${decision.kind}: ${decision.reason})`,
@@ -731,27 +886,33 @@ async function performRecovery(
     writeCheckpoint(run.dir, checkpoint);
 
     // 3. Model-authored handoff (may not exist — the deterministic
-    //    checkpoint is the fallback).
-    let handoff: string | undefined;
-    try {
-      handoff = readFileSync(join(run.dir, "handoff.md"), "utf8");
-    } catch {
-      handoff = undefined;
-    }
+    //    checkpoint is the fallback). It is worker-authored content, but the
+    //    read itself must not follow a worker-created symlink.
+    const handoff = safeReadFile(join(run.dir, "handoff.md")) ?? undefined;
 
     // 4. New run dir inside the previous run dir: the prepared sandbox
     //    (gateway, agent dir, seatbelt profile paths) stays valid — its
     //    writable paths still cover the parent run dir.
     const newRunDir = join(run.dir, `recovery-${plan.attempt}-${new Date().toISOString().replace(/[:.]/g, "-")}`);
     mkdirSync(newRunDir, { recursive: true });
-    for (const file of ["run.sh", "env.sh"]) {
-      const src = join(run.dir, file);
-      if (existsSync(src)) copyFileSync(src, join(newRunDir, file));
+    // Never reuse launcher files from the worker-writable run dir. Only the
+    // supervisor-owned copies are safe to source/execute.
+    const oldRunSh = trustedRunShPath(run.dir);
+    const oldEnvSh = trustedEnvShPath(run.dir);
+    if (!existsSync(oldRunSh) || !existsSync(oldEnvSh)) {
+      deps.log(
+        `[supervise] ${taskId}: refusing recovery — run has no trusted launcher ` +
+          `(legacy/unsafe run dir); intervention required`,
+      );
+      return false;
     }
-    // Repoint the copied env.sh's monitor paths at this run dir — otherwise
+    const newTrustedDir = ensureTrustedRunDir(newRunDir);
+    copyFileSync(oldRunSh, join(newTrustedDir, "run.sh"));
+    copyFileSync(oldEnvSh, join(newTrustedDir, "env.sh"));
+    // Repoint the trusted env.sh's monitor paths at this run dir — otherwise
     // the recovery run's extension would append its evidence to the old
     // run's monitor.jsonl where the supervisor is not looking.
-    rewriteEnvSh(join(newRunDir, "env.sh"), {
+    rewriteEnvSh(trustedEnvShPath(newRunDir), {
       DEV_MONITOR_LOG: join(newRunDir, "monitor.jsonl"),
       DEV_RUN_DIR: newRunDir,
     });
@@ -789,9 +950,9 @@ async function performRecovery(
 
     // 7. Relaunch in the same session — a fresh pi conversation (no
     //    --session ref), continuing from the current repo state.
-    const eventsPath = join(newRunDir, "events.jsonl");
-    const exitCodePath = join(newRunDir, "exit-code");
-    const runShPath = join(newRunDir, "run.sh");
+    const eventsPath = trustedEventsPath(newRunDir);
+    const exitCodePath = trustedExitCodePath(newRunDir);
+    const runShPath = trustedRunShPath(newRunDir);
     const workerArgs = ["bash", runShPath, task.worktree, eventsPath, exitCodePath, model, thinking, prompt];
     await deps.relaunchInSession(claimed, owningRootOfTask(deps, taskId), workerArgs, "Worker");
 

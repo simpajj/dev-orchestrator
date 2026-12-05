@@ -1,10 +1,9 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { repoRootFrom } from "../lib/git.ts";
 import { backendForTask } from "../lib/backends/index.ts";
 import { resolveTask, resolutionError } from "../lib/state.ts";
 import { assistantTextFromStream, latestWorkerDir } from "../lib/workers/store.ts";
 import { fail, info } from "../lib/ui.ts";
+import { eventsPathForRun, safeReadFile } from "../lib/trusted.ts";
 
 export interface LogsOptions {
   slug: string;
@@ -29,16 +28,14 @@ export async function cmdLogs(opts: LogsOptions): Promise<void> {
   if (text.trim() === "") {
     const workerDir = latestWorkerDir(task);
     if (workerDir) {
-      try {
-        const raw = readFileSync(join(workerDir, "events.jsonl"), "utf8");
+      const raw = safeReadFile(eventsPathForRun(workerDir));
+      if (raw !== null) {
         const assistant = assistantTextFromStream(raw);
         if (assistant) {
           info(`(from captured events: ${workerDir})`);
           process.stdout.write(assistant + "\n");
           return;
         }
-      } catch {
-        // fall through to error
       }
     }
     fail(`no output available for task "${opts.slug}"`);

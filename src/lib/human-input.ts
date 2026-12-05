@@ -16,9 +16,10 @@
  * graph.
  */
 
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { unlinkSync } from "node:fs";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { ensureTrustedRunDir, safeReadFile, writeFileAtomic } from "./trusted.ts";
 
 export const INPUT_REQUEST_FILE = "input-request.json";
 export const INPUT_ANSWER_FILE = "input-answer.json";
@@ -49,25 +50,17 @@ export function inputAnswerPath(runDir: string): string {
   return join(runDir, INPUT_ANSWER_FILE);
 }
 
-function writeJsonAtomic(path: string, value: unknown): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
-  try {
-    writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n");
-    renameSync(tmp, path);
-  } catch (err) {
-    try {
-      unlinkSync(tmp);
-    } catch {
-      // best effort
-    }
-    throw err;
-  }
+function writeJsonAtomic(path: string, value: unknown, tempDir?: string): void {
+  writeFileAtomic(path, JSON.stringify(value, null, 2) + "\n", {
+    ...(tempDir ? { tempDir } : {}),
+  });
 }
 
 function readJson(path: string): Record<string, unknown> | null {
+  const text = safeReadFile(path);
+  if (text === null) return null;
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+    const parsed = JSON.parse(text) as unknown;
     return parsed !== null && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
   } catch {
     return null;
@@ -82,6 +75,7 @@ function stringArray(value: unknown): string[] | undefined {
 
 /** Write the pending request atomically (the supervisor polls this file). */
 export function writeHumanInputRequest(runDir: string, request: HumanInputRequest): void {
+  // Worker-side write: temp stays in the worker-writable run dir.
   writeJsonAtomic(inputRequestPath(runDir), request);
 }
 
@@ -108,7 +102,9 @@ export function readHumanInputRequest(runDir: string): HumanInputRequest | null 
 
 /** Write the answer atomically (the extension polls this file). */
 export function writeHumanInputAnswer(runDir: string, answer: HumanInputAnswer): void {
-  writeJsonAtomic(inputAnswerPath(runDir), answer);
+  // Orchestrator-side write: temp in the supervisor-owned tree so a worker
+  // cannot redirect it with a symlink.
+  writeJsonAtomic(inputAnswerPath(runDir), answer, ensureTrustedRunDir(runDir));
 }
 
 /** Read the answer; null when absent/corrupt or for a different request. */

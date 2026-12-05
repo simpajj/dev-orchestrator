@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { repoRootFrom } from "../lib/git.ts";
 import { loadConfig, resolveExecution } from "../lib/config.ts";
 import { latestWorkerRun, mutateTaskIf, resolveTask, resolutionError, type Task } from "../lib/state.ts";
@@ -9,6 +7,7 @@ import { planReviewFix } from "../lib/review/findings.ts";
 import { owningRootOf } from "../lib/review/workflow.ts";
 import { cmdSpawn, type SpawnOptions } from "./spawn.ts";
 import { fail, info } from "../lib/ui.ts";
+import { safeReadFile } from "../lib/trusted.ts";
 
 export interface RetryOptions {
   slug: string;
@@ -150,11 +149,7 @@ async function retryFromReview(task: Task, opts: RetryOptions): Promise<void> {
   const reviewRun = latestWorkerRun(task, "review");
   let findingsText: string | null = null;
   if (reviewRun) {
-    try {
-      findingsText = readFileSync(join(reviewRun.dir, "findings.md"), "utf8");
-    } catch {
-      findingsText = null; // findings file not written (or unreadable)
-    }
+    findingsText = safeReadFile(`${reviewRun.dir}/findings.md`);
   }
   const plan = planReviewFix({ task, reviewRun: reviewRun ?? null, findingsText, maxAttempts });
   if (!plan.ok) fail(plan.reason);
