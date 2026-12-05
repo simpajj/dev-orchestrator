@@ -10,7 +10,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "dev": "node src/cli.ts",
-    "test": "node --test test/"
+    "test": "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false node --test test/"
   },
   "engines": {
     "node": ">=26"
