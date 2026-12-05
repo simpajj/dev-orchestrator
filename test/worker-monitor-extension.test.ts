@@ -21,10 +21,14 @@ function buildSandbox(): string {
   // Extension + its import graph, preserving the repo layout
   // (extensions/../src = <dir>/src).
   mkdirSync(join(dir, "src", "lib", "monitor"), { recursive: true });
+  mkdirSync(join(dir, "src", "lib", "lsp"), { recursive: true });
   mkdirSync(join(dir, "extensions"), { recursive: true });
   cpSync(join(repo, "extensions", "worker-monitor.ts"), join(dir, "extensions", "worker-monitor.ts"));
   for (const f of ["types.ts", "lang.ts", "conventions.ts", "engine.ts"]) {
     cpSync(join(repo, "src", "lib", "monitor", f), join(dir, "src", "lib", "monitor", f));
+  }
+  for (const f of ["jsonrpc.ts", "position.ts", "format.ts", "client.ts", "tools.ts"]) {
+    cpSync(join(repo, "src", "lib", "lsp", f), join(dir, "src", "lib", "lsp", f));
   }
   cpSync(join(repo, "src", "lib", "exec-supervision.ts"), join(dir, "src", "lib", "exec-supervision.ts"));
   // Stub of pi's own package (only what the extension imports).
@@ -96,6 +100,11 @@ test("worker-monitor extension: full wiring with a stubbed pi package", async ()
   const bash = registered.find((t) => t.name === "bash");
   assert.ok(bash, "supervised bash tool must be registered");
   assert.equal(bash!.tool.__stub, true);
+
+  // Warm TypeScript navigation tools are exposed alongside bash.
+  for (const name of ["lsp_definition", "lsp_references", "lsp_hover", "lsp_diagnostics", "lsp_symbols"]) {
+    assert.ok(registered.find((t) => t.name === name), `${name} must be registered`);
+  }
 
   // Repo discovery happened at session start.
   await fire("session_start", {}, { sessionManager: { getSessionId: () => "pi-1" }, cwd: repo });

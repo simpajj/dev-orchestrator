@@ -100,6 +100,33 @@ What is monitored (all thresholds configurable in
   stash can capture or overwrite another worker's changes. The agent is
   told to make a temporary commit on its task branch instead.
 
+### TypeScript navigation (LSP)
+
+Monitored workers also load five native Pi tools from the same extension,
+backed by a single warm `typescript-language-server --stdio` child:
+
+- `lsp_definition(file, line, symbol)` — where the symbol is defined.
+- `lsp_references(file, line, symbol)` — workspace references, capped at
+  50 results with the total count.
+- `lsp_hover(file, line, symbol)` — resolved type signature and JSDoc.
+- `lsp_diagnostics(file)` — current TypeScript diagnostics (line,
+  severity, message).
+- `lsp_symbols(file)` — compact document outline of classes, functions,
+  methods and their line ranges.
+
+`file` is relative to the task worktree; `line` is 1-indexed. The tools
+locate `symbol` on that line to derive the LSP column, so agents never
+need to count columns. Before querying, the file is opened or full-synced
+with `textDocument/didOpen` / `didChange`, so hover and diagnostics reflect
+recent edits. The child starts on the first LSP call, runs in the task
+worktree under the existing sandbox, and is terminated cleanly on session
+shutdown. If `typescript-language-server` is not installed or the worktree
+has no `tsconfig.json`, the tool returns a clear message and the worker
+continues with grep/read.
+
+The tool definitions carry a system-prompt guideline telling the agent to
+prefer `lsp_*` over grep for TypeScript navigation.
+
 What the harness enforces OUTSIDE the agent (never model-dependent):
 
 - **Command deadlines** — every bash command the worker runs is executed

@@ -14,6 +14,10 @@
  *   the captured stream, so both views agree by construction;
  * - BLOCKS tool calls proposed in an assistant response that substantially
  *   drifted out of the expected language, and asks (once) for English;
+ * - exposes warm `lsp_*` tools backed by one lazy-started, persistent
+ *   typescript-language-server child (cwd = task worktree) for definitions,
+ *   references, hover/type info, diagnostics and document outlines — no
+ *   grep/column guessing required;
  * - watches for loops (identical calls, repeated failing commands, edit
  *   churn) and no-progress runs, steering the agent at the warning
  *   thresholds and writing recovery-needed markers at the recovery ones;
@@ -43,6 +47,7 @@ import { createBashTool } from "@earendil-works/pi-coding-agent";
 import { ExecutionMonitor } from "../src/lib/monitor/engine.ts";
 import { discoverRepoCommands, type RepoCommands } from "../src/lib/monitor/conventions.ts";
 import { supervisedExec, type SupervisedExecEvent } from "../src/lib/exec-supervision.ts";
+import { registerLspTools } from "../src/lib/lsp/tools.ts";
 import type { MonitorDecision, StreamEvent } from "../src/lib/monitor/types.ts";
 
 interface MonitorEnv {
@@ -178,6 +183,12 @@ export default function workerMonitor(pi: {
       }
     }
   };
+
+  // --- warm TypeScript language server --------------------------------------
+  // One persistent child per worker session, lazy-started by the first tool
+  // call. Registration itself is cheap and does no I/O; missing binaries or
+  // a non-TypeScript repo produce a clear tool message, never a crash.
+  const lsp = registerLspTools(pi, { cwd: process.cwd() });
 
   // --- supervised bash -------------------------------------------------------
   // Overrides the built-in bash tool: the HARNESS owns the deadline. The
@@ -318,5 +329,6 @@ export default function workerMonitor(pi: {
 
   pi.on("session_shutdown", async () => {
     log({ type: "session-end", snapshot: engine.snapshot() });
+    await lsp.dispose();
   });
 }
