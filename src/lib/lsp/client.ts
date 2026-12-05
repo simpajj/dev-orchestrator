@@ -225,6 +225,12 @@ export class LspClient {
       this.started = false;
       this.startPromise = null;
       this.removeExitHandler();
+      // The replacement process knows nothing about documents the old one had
+      // open: drop the cache so syncFile() sends didOpen again. Cached
+      // diagnostics go too, or the next diagnostics() call would return them
+      // as if they came from the new server.
+      this.opened.clear();
+      this.diagnosticsByUri.clear();
       this.failPending(
         new LspUnavailableError(
           `typescript-language-server exited (${signal ?? `code ${code ?? "unknown"}`}). ` +
@@ -240,7 +246,13 @@ export class LspClient {
         child.once("error", (err) => reject(err));
       });
       await this.request("initialize", {
-        processId: process.pid,
+        // Deliberately null. typescript-language-server starts a 3s watchdog
+        // that calls process.kill(processId, 0) and exits(1) when that throws.
+        // Sandboxed workers (Seatbelt) deny signalling other processes with
+        // EPERM, so a real pid makes the server kill itself three seconds into
+        // every session, leaving navigation dead. The stdio pipe is the real
+        // lifecycle link: when this client dies the server reads EOF and exits.
+        processId: null,
         clientInfo: { name: "dev-orchestrator" },
         rootPath: this.cwd,
         rootUri: this.rootUri,

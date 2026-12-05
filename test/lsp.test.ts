@@ -278,12 +278,14 @@ function publish(uri, version) {
 
 function handle(message) {
   if (message.method === "initialize") {
+    appendFileSync(process.argv[1] + ".init", JSON.stringify(message.params) + "\n");
     send({ jsonrpc: "2.0", id: message.id, result: { capabilities: {} } });
     return;
   }
   if (message.method === "initialized") return;
   if (message.method === "textDocument/didOpen") {
     docs.set(message.params.textDocument.uri, message.params.textDocument.text);
+    appendFileSync(process.argv[1] + ".opens", "open\n");
     publish(message.params.textDocument.uri, message.params.textDocument.version);
     return;
   }
@@ -321,6 +323,11 @@ function handle(message) {
       id: message.id,
       result: { contents: { kind: "markdown", value: "const foo: number\n\nJSDoc for foo" } },
     });
+    // Crash after answering so the client sees a live server that then dies,
+    // like typescript-language-server's watchdog exiting mid-session.
+    if ((docs.get(message.params.textDocument.uri) ?? "").includes("please-crash")) {
+      setTimeout(() => process.exit(1), 20);
+    }
     return;
   }
   if (message.method === "textDocument/documentSymbol") {
@@ -421,8 +428,46 @@ test("LSP client: one warm process, didOpen/didChange sync, all five queries", {
     const starts = readFileSync(server + ".starts", "utf8").trim().split("\n");
     assert.equal(starts.length, 1);
     assert.equal(registered.client.isRunning, true);
+
+    // processId is null on purpose: typescript-language-server's watchdog
+    // kills itself when process.kill(processId, 0) throws, which is exactly
+    // what happens under a worker sandbox (EPERM).
+    const init = JSON.parse(readFileSync(server + ".init", "utf8").trim().split("\n")[0]!);
+    assert.equal(init.processId, null);
   } finally {
     await registered.dispose();
   }
   assert.equal(registered.client.isRunning, false);
+});
+
+test("LSP client: a restarted server re-opens known documents for navigation", { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "lsp-restart-"));
+  writeFileSync(join(dir, "tsconfig.json"), "{}");
+  const file = join(dir, "fake.ts");
+  writeFileSync(file, "const foo = 1;\n// please-crash\nconst bar = foo;\n");
+  const server = join(dir, "fake-lsp.mjs");
+  writeFileSync(server, FAKE_LSP, { mode: 0o755 });
+
+  const { tools, pi } = capturePi();
+  const registered = registerLspTools(pi, { cwd: dir, command: server });
+  try {
+    // First server: opens the document, then exits right after the hover.
+    const hover = await tools.get("lsp_hover")!.execute("r1", { file: "fake.ts", line: 1, symbol: "foo" });
+    assert.match(hover.content[0]!.text, /const foo: number/);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(registered.client.isRunning, false);
+
+    // The next call spawns a replacement. It must receive didOpen again, or
+    // navigation and diagnostics go blind on this document.
+    const diagnostics = await tools.get("lsp_diagnostics")!.execute("r2", { file: "fake.ts" });
+    assert.match(diagnostics.content[0]!.text, /saw \d+ chars/, "replacement server must publish diagnostics for a re-opened document");
+    assert.equal(registered.client.isRunning, true);
+
+    const starts = readFileSync(server + ".starts", "utf8").trim().split("\n");
+    const opens = readFileSync(server + ".opens", "utf8").trim().split("\n");
+    assert.equal(starts.length, 2, "a crashed server is restarted once");
+    assert.equal(opens.length, 2, "each server process sees one didOpen");
+  } finally {
+    await registered.dispose();
+  }
 });
