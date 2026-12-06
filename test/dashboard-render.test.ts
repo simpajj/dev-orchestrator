@@ -75,7 +75,7 @@ test("dashboard render: every frame line has the terminal width and row count", 
   assert.match(plain[23]!, /updated \d\d:\d\d:\d\d/);
   assert.match(plain[23]!, /q quit/);
   assert.match(plain[23]!, /s stop/);
-  assert.match(plain[1]!, /6-/);
+  assert.match(plain[1]!, /6(?:-25)?\/30/);
 
   const red = frame.find((line) => stripVTControlCharacters(line).includes("red line"));
   assert.ok(red, "preview content should be visible");
@@ -287,4 +287,40 @@ test("dashboard render: no tasks shows an actionable empty state", () => {
   assert.match(text, /No tasks\./);
   assert.match(text, /Create one: dev new <slug>/);
   assert.match(text, /No logs captured yet\./);
+});
+
+test("dashboard render: Walkthrough is the fourth preview tab", () => {
+  const snapshot: DashboardSnapshot = {
+    entries: [entry("alpha")],
+    preview: { tab: "walkthrough", lines: ["Summary", "1. Centralize the guard"] },
+  };
+  const frame = renderDashboard(snapshot, view({ tab: "walkthrough" }), { columns: 96, rows: 14 });
+  const tabs = stripVTControlCharacters(frame[1]!);
+  assert.match(tabs, /▸4 Walkthrough/);
+  assert.match(tabs, /1 Logs/);
+  assert.match(tabs, /2 Diff/);
+  assert.match(tabs, /3 Review/);
+  assert.match(stripVTControlCharacters(frame[0]!), /Preview: Walkthrough/);
+  assert.match(frame.map(stripVTControlCharacters).join("\n"), /Centralize the guard/);
+
+  const empty: DashboardSnapshot = {
+    entries: [entry("alpha")],
+    preview: { tab: "walkthrough", lines: [] },
+  };
+  const emptyFrame = renderDashboard(empty, view({ tab: "walkthrough" }), { columns: 96, rows: 14 });
+  assert.match(
+    emptyFrame.map(stripVTControlCharacters).join("\n"),
+    /No walkthrough yet for alpha\./,
+  );
+
+  // At a common 80-column terminal the fourth tab stays readable; the
+  // scroll range compacts instead of truncating the label.
+  const narrow = renderDashboard(
+    { entries: [entry("alpha")], preview: { tab: "walkthrough", lines: Array.from({ length: 30 }, (_, i) => `line ${i}`) } },
+    view({ tab: "walkthrough", previewOffset: 5 }),
+    { columns: 80, rows: 24 },
+  );
+  const narrowTabs = stripVTControlCharacters(narrow[1]!);
+  assert.match(narrowTabs, /4 Walkthrough/);
+  assert.match(narrowTabs, /6\/30/);
 });

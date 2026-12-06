@@ -1,7 +1,15 @@
 import { tabForKey, type PreviewTab } from "./view.ts";
 
 /** Commands the dashboard dispatches through the existing CLI. */
-export type DashboardCommand = "attach" | "merge" | "start" | "stop" | "retry" | "clean" | "answer";
+export type DashboardCommand =
+  | "attach"
+  | "merge"
+  | "start"
+  | "stop"
+  | "retry"
+  | "clean"
+  | "answer"
+  | "walkthrough";
 
 export interface DashboardKey {
   sequence?: string | undefined;
@@ -18,6 +26,11 @@ export type DashboardAction =
   | { type: "scroll"; delta: number }
   | { type: "tab"; tab: PreviewTab }
   | { type: "command"; command: DashboardCommand }
+  | { type: "ask" }
+  | { type: "diff-prefix" }
+  | { type: "diff-digit"; digit: number }
+  | { type: "diff-commit" }
+  | { type: "diff-cancel" }
   | { type: "none" };
 
 /** J/K and PageUp/PageDown move a screenful at a time. */
@@ -30,6 +43,7 @@ const COMMANDS: Record<string, DashboardCommand> = {
   m: "merge",
   r: "retry",
   c: "clean",
+  w: "walkthrough",
 };
 
 export interface DashboardKeyContext {
@@ -37,6 +51,8 @@ export interface DashboardKeyContext {
   taskActive?: boolean;
   /** Selected task is blocked on ask_human, so `A` means answer. */
   taskNeedsInput?: boolean;
+  /** A `d` prefix is active: digits select a diff, Enter commits. */
+  diffPrefix?: boolean;
 }
 
 /**
@@ -56,6 +72,22 @@ export function keyToAction(
   if (sequence === "q" || (name === "q" && !key.ctrl && !key.meta)) return { type: "quit" };
   if (sequence === "R" || (name === "r" && key.shift === true && !key.ctrl && !key.meta)) {
     return { type: "refresh" };
+  }
+  if (sequence === "?" || name === "?") return { type: "ask" };
+
+  // `d` prefix: `d1`, `d12`, … toggle one numbered diff; `d` then Enter (or
+  // the UI timeout) toggles all. Escape cancels.
+  if (context.diffPrefix === true) {
+    if (/^[0-9]$/.test(sequence) || /^[0-9]$/.test(name)) {
+      return { type: "diff-digit", digit: Number.parseInt(sequence || name, 10) };
+    }
+    if (sequence === "\r" || sequence === "\n" || name === "return" || name === "enter") {
+      return { type: "diff-commit" };
+    }
+    return { type: "diff-cancel" };
+  }
+  if (!key.ctrl && !key.meta && (sequence === "d" || (name === "d" && !key.shift))) {
+    return { type: "diff-prefix" };
   }
 
   if (sequence === "j" || name === "down") return { type: "select", delta: 1 };

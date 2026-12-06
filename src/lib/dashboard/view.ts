@@ -6,7 +6,7 @@
 
 import { TASK_CARD_HEIGHT } from "./model.ts";
 
-export const PREVIEW_TABS = ["logs", "diff", "review"] as const;
+export const PREVIEW_TABS = ["logs", "diff", "review", "walkthrough"] as const;
 export type PreviewTab = (typeof PREVIEW_TABS)[number];
 
 export function isPreviewTab(value: string): value is PreviewTab {
@@ -14,7 +14,16 @@ export function isPreviewTab(value: string): value is PreviewTab {
 }
 
 export function tabLabel(tab: PreviewTab): string {
-  return tab === "logs" ? "Logs" : tab === "diff" ? "Diff" : "Review";
+  switch (tab) {
+    case "logs":
+      return "Logs";
+    case "diff":
+      return "Diff";
+    case "review":
+      return "Review";
+    case "walkthrough":
+      return "Walkthrough";
+  }
 }
 
 export function nextTab(tab: PreviewTab): PreviewTab {
@@ -22,11 +31,12 @@ export function nextTab(tab: PreviewTab): PreviewTab {
   return PREVIEW_TABS[(index + 1) % PREVIEW_TABS.length]!;
 }
 
-/** Resolve `1`/`2`/`3`/Tab (or their key names) to a preview tab. */
+/** Resolve `1`/`2`/`3`/`4`/Tab (or their key names) to a preview tab. */
 export function tabForKey(key: string, current: PreviewTab): PreviewTab | null {
   if (key === "1") return "logs";
   if (key === "2") return "diff";
   if (key === "3") return "review";
+  if (key === "4") return "walkthrough";
   if (key === "\t" || key === "tab") return nextTab(current);
   return null;
 }

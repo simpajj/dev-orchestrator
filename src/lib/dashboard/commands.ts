@@ -1,8 +1,19 @@
 import type { DashboardCommand } from "./input.ts";
 import type { PreviewTab } from "./view.ts";
 
-/** Arguments for the CLI command backing each preview tab. */
-export function previewArgs(tab: PreviewTab, slug: string): string[] {
+/**
+ * Arguments for the CLI command backing each preview tab. `width` lets the
+ * Walkthrough tab wrap its content to the preview pane instead of the
+ * terminal width. `diffs` controls collapsed vs expanded diff context.
+ */
+export function previewArgs(
+  tab: PreviewTab,
+  slug: string,
+  width?: number,
+  diffs: "full" | "summary" = "full",
+  expandedDiffs: readonly number[] = [],
+  collapsedDiffs: readonly number[] = [],
+): string[] {
   switch (tab) {
     case "logs":
       return ["logs", slug];
@@ -10,10 +21,34 @@ export function previewArgs(tab: PreviewTab, slug: string): string[] {
       return ["diff", slug, "--stat"];
     case "review":
       return ["review", slug];
+    case "walkthrough":
+      return [
+        "walkthrough",
+        slug,
+        "--cached",
+        // The preview captures a pipe, so the child cannot infer a TTY.
+        // --color still respects NO_COLOR; it only enables diff/title ANSI.
+        "--color",
+        "--diffs",
+        diffs,
+        ...(expandedDiffs.length > 0 ? ["--expand-diffs", expandedDiffs.join(",")] : []),
+        ...(collapsedDiffs.length > 0 ? ["--collapse-diffs", collapsedDiffs.join(",")] : []),
+        ...(width !== undefined && Number.isFinite(width) && width > 0
+          ? ["--width", String(Math.floor(width))]
+          : []),
+      ];
   }
 }
 
 /** Arguments for an action key: always an existing `dev` command + slug. */
 export function actionArgs(command: DashboardCommand, slug: string): string[] {
+  // `w` is the explicit generate/refresh action for the Walkthrough tab;
+  // preview fetches use `--cached` and never launch a model.
+  if (command === "walkthrough") return ["walkthrough", slug, "--refresh"];
   return [command, slug];
+}
+
+/** Arguments for the `?` reviewer-question key. */
+export function askArgs(slug: string, question: string): string[] {
+  return ["walkthrough", slug, "--ask", question];
 }

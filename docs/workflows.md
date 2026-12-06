@@ -298,6 +298,45 @@ Use `--review` with `dev spawn` or `dev start` to run implementation followed by
 
 Set `requireReview: true` in `~/.dev/policy.json` to prevent merges without a completed review workflow.
 
+## Semantic review walkthroughs
+
+A diff in path order is slow to review. `dev walkthrough` groups the same
+scope `dev diff` shows — the merge-base diff, uncommitted changes and
+untracked files — into a logical reading order: core design, policy and
+domain changes first, wiring and callers next, tests after the code they
+cover, and mechanical edits last.
+
+```sh
+dev walkthrough fix-login
+dev walkthrough fix-login --json
+dev walkthrough fix-login --refresh
+dev walkthrough fix-login --ask "Where is the redirect target validated?"
+```
+
+A read-only Pi pass does the grouping inside the read-only Seatbelt profile:
+the worktree is readable and never writable, and nothing is committed. Each
+cited file is followed by the relevant diff hunks, with git-style colors on
+an ANSI terminal. The result is cached at
+`~/.dev/projects/<repo-key>/walkthroughs/<task-id>.json`, keyed by the task's
+current HEAD commit. A new commit invalidates the cache automatically;
+`--refresh` regenerates it anyway, for example after uncommitted edits.
+`--ask` is never cached: it answers from the worktree and diff with exact
+`file:line` citations.
+
+If the model pass fails or its output does not satisfy the walkthrough
+schema, the command lists the changed files in path order and does not cache
+the fallback. Nothing about the task or worktree changes.
+
+In `dev ui`, tab `4 Walkthrough` previews the cached walkthrough with
+collapsed diff placeholders (`[1] ▸ diff: 100 lines`). Press `d` to toggle
+all diffs, or `d1`, `d12`, … (Enter commits immediately; a short pause
+auto-commits) to toggle one numbered diff. Clicking a numbered diff line
+toggles it too. Press `w` to generate it when the pane says none exists or
+that HEAD moved. Generation runs inside the dashboard: the pane shows a
+progress message and keeps model errors or fallback warnings on screen. Press `?` to ask a question: the
+dashboard suspends, prompts for the question, prints the cited answer with
+the terminal attached, and waits for Enter before restoring the dashboard.
+
 ## Pull request feedback
 
 Once a worker has opened a PR, reviewers and CI can find problems that need

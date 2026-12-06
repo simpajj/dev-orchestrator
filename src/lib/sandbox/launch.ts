@@ -30,6 +30,12 @@ export interface SandboxLaunchContext {
   /** Worker run dir (writable: monitor/handoff/ask_human IPC, gateway-port). */
   runDir: string;
   /**
+   * One-shot sandboxed pass with no task record (walkthrough, retro
+   * analyzer). The gateway must not use the task-lifetime watcher: there is
+   * no state entry for the synthetic task id, so it would exit after 10s.
+   */
+  ephemeral?: boolean;
+  /**
    * Named tool grants (gh / linear / 1Password signing). Omit for workers
    * that need none of them (e.g. reviewers). See grants.ts for the security
    * model: zero-secret workers — the gateway MITM injects gh auth and the
@@ -138,6 +144,7 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
       : undefined,
     // ssh pushes (gh grant): the gateway's CONNECT proxy must accept port 22.
     ctx.toolGrants?.gh,
+    ctx.ephemeral === true,
   );
   const gatewayPort = gw.gatewayPort;
 

@@ -6,7 +6,7 @@ import {
   keyToAction,
   parseSgrMouseEvents,
 } from "../src/lib/dashboard/input.ts";
-import { actionArgs, previewArgs } from "../src/lib/dashboard/commands.ts";
+import { actionArgs, askArgs, previewArgs } from "../src/lib/dashboard/commands.ts";
 
 test("dashboard keys: navigation and scrolling map to pure actions", () => {
   assert.deepEqual(keyToAction({ sequence: "j" }, "logs"), { type: "select", delta: 1 });
@@ -32,8 +32,10 @@ test("dashboard keys: tabs switch directly and with Tab", () => {
   assert.deepEqual(keyToAction({ sequence: "1" }, "review"), { type: "tab", tab: "logs" });
   assert.deepEqual(keyToAction({ sequence: "2" }, "logs"), { type: "tab", tab: "diff" });
   assert.deepEqual(keyToAction({ sequence: "3" }, "logs"), { type: "tab", tab: "review" });
+  assert.deepEqual(keyToAction({ sequence: "4" }, "logs"), { type: "tab", tab: "walkthrough" });
   assert.deepEqual(keyToAction({ sequence: "\t" }, "logs"), { type: "tab", tab: "diff" });
-  assert.deepEqual(keyToAction({ name: "tab" }, "review"), { type: "tab", tab: "logs" });
+  assert.deepEqual(keyToAction({ name: "tab" }, "review"), { type: "tab", tab: "walkthrough" });
+  assert.deepEqual(keyToAction({ name: "tab" }, "walkthrough"), { type: "tab", tab: "logs" });
 });
 
 test("dashboard keys: action keys dispatch existing dev commands", () => {
@@ -77,12 +79,76 @@ test("dashboard keys: action keys dispatch existing dev commands", () => {
   assert.deepEqual(keyToAction({ sequence: "\u0003" }, "logs"), { type: "quit" });
   assert.deepEqual(keyToAction({ name: "c", ctrl: true }, "logs"), { type: "quit" });
   assert.deepEqual(keyToAction({ sequence: "x" }, "logs"), { type: "none" });
+  assert.deepEqual(keyToAction({ sequence: "w" }, "logs"), {
+    type: "command",
+    command: "walkthrough",
+  });
+  assert.deepEqual(actionArgs("walkthrough", "task-1"), [
+    "walkthrough",
+    "task-1",
+    "--refresh",
+  ]);
+  assert.deepEqual(keyToAction({ sequence: "?" }, "logs"), { type: "ask" });
+  assert.deepEqual(keyToAction({ sequence: "d" }, "walkthrough"), { type: "diff-prefix" });
+  assert.deepEqual(keyToAction({ sequence: "D" }, "walkthrough"), { type: "none" });
+  assert.deepEqual(keyToAction({ sequence: "1" }, "walkthrough", { diffPrefix: true }), {
+    type: "diff-digit",
+    digit: 1,
+  });
+  assert.deepEqual(keyToAction({ sequence: "2" }, "walkthrough", { diffPrefix: true }), {
+    type: "diff-digit",
+    digit: 2,
+  });
+  assert.deepEqual(keyToAction({ sequence: "\r" }, "walkthrough", { diffPrefix: true }), {
+    type: "diff-commit",
+  });
+  assert.deepEqual(keyToAction({ sequence: "\x1b" }, "walkthrough", { diffPrefix: true }), {
+    type: "diff-cancel",
+  });
+  assert.deepEqual(askArgs("task-1", "why this order?"), [
+    "walkthrough",
+    "task-1",
+    "--ask",
+    "why this order?",
+  ]);
 });
 
 test("dashboard preview commands: each tab invokes the requested CLI command", () => {
   assert.deepEqual(previewArgs("logs", "t1"), ["logs", "t1"]);
   assert.deepEqual(previewArgs("diff", "t1"), ["diff", "t1", "--stat"]);
   assert.deepEqual(previewArgs("review", "t1"), ["review", "t1"]);
+  assert.deepEqual(previewArgs("walkthrough", "t1"), [
+    "walkthrough",
+    "t1",
+    "--cached",
+    "--color",
+    "--diffs",
+    "full",
+  ]);
+  assert.deepEqual(previewArgs("walkthrough", "t1", 44, "summary"), [
+    "walkthrough",
+    "t1",
+    "--cached",
+    "--color",
+    "--diffs",
+    "summary",
+    "--width",
+    "44",
+  ]);
+  assert.deepEqual(previewArgs("walkthrough", "t1", 44, "summary", [1, 3], [2]), [
+    "walkthrough",
+    "t1",
+    "--cached",
+    "--color",
+    "--diffs",
+    "summary",
+    "--expand-diffs",
+    "1,3",
+    "--collapse-diffs",
+    "2",
+    "--width",
+    "44",
+  ]);
 });
 
 test("dashboard mouse: SGR wheel up/down is parsed with coordinates", () => {

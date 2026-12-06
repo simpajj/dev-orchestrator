@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, realpathSync, writeFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import type { SandboxBackend, SandboxPolicy, SandboxPrepared } from "./types.ts";
@@ -98,6 +98,38 @@ export function realPath(p: string): string {
   return p;
 }
 
+/**
+ * Ancestor metadata allows for re-opened paths inside denied subtrees.
+ *
+ * Seatbelt's subpath allow re-opens the run dir itself but not its parent
+ * directories. Pi's auth-store locking and realpath() walk lstat() every
+ * component, so a run dir under ~/.dev fails even though the run dir is
+ * re-opened. Allow file-read-metadata (literal) on the exact ancestor
+ * directories only: stat/lstat works, while directory listing, opening
+ * files, and every sibling entry under the denied root stay denied.
+ */
+export function ancestorReadAllowPaths(
+  readPaths: readonly string[],
+  deniedPaths: readonly string[],
+): string[] {
+  const denied = [...new Set(deniedPaths.map(realPath))].sort((a, b) => b.length - a.length);
+  const out = new Set<string>();
+  for (const readPath of readPaths) {
+    const real = realPath(readPath);
+    const root = denied.find((candidate) => real.startsWith(candidate + "/"));
+    if (root === undefined) continue;
+    let current = dirname(real);
+    while (current === root || current.startsWith(root + "/")) {
+      out.add(current);
+      if (current === root) break;
+      const parent = dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+  }
+  return [...out].sort();
+}
+
 /** Generate the profile text (pure — unit-tested). */
 export function seatbeltProfile(policy: SandboxPolicy): string {
   const q = (p: string) => JSON.stringify(p);
@@ -122,6 +154,12 @@ export function seatbeltProfile(policy: SandboxPolicy): string {
     // Re-open the current worktree/run dir/context dirs. This must come
     // before the .env denies so a worktree allow cannot re-expose .env files.
     ...(policy.readPathSubpaths ?? []).map((p) => `(allow file-read* (subpath ${q(realPath(p))}))`),
+    // Re-opened paths under a denied parent also need their ancestor
+    // directories (literal) for lstat/realpath; contents stay denied.
+    ...ancestorReadAllowPaths(
+      policy.readPathSubpaths ?? [],
+      policy.deniedReadPaths ?? [],
+    ).map((p) => `(allow file-read-metadata (literal ${q(realPath(p))}))`),
     // policy-driven .env denies (after broad/worktree allows — last-match-wins):
     // root-level .env* files inside worktrees/snapshots. Copied for developers
     // to start services; agents are denied reads. The global pattern covers

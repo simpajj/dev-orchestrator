@@ -88,6 +88,46 @@ test("seatbeltProfile: readOnlyPaths emit explicit write denies after all write 
   }
 });
 
+test("seatbeltProfile: re-opened paths get metadata-only ancestor allows", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "dev-ro-ancestor-")));
+  try {
+    const denied = join(root, ".dev");
+    const runDir = join(denied, "projects", "p", "run");
+    mkdirSync(runDir, { recursive: true });
+    const policy: SandboxPolicy = {
+      writablePaths: [runDir],
+      readOnlyPaths: [],
+      sessionStorePath: join(runDir, "sessions"),
+      gatewayPort: 7777,
+      deniedReadPaths: [denied],
+      readPathSubpaths: [runDir],
+    };
+    const profile = seatbeltProfile(policy);
+    assert.ok(
+      profile.includes(`(allow file-read-metadata (literal ${JSON.stringify(realPath(denied))}))`),
+      profile,
+    );
+    assert.ok(
+      profile.includes(
+        `(allow file-read-metadata (literal ${JSON.stringify(realPath(join(denied, "projects")))}))`,
+      ),
+      profile,
+    );
+    // Data/listing reads stay denied: no broad literal allow and no subpath
+    // reopening of the denied root.
+    assert.ok(
+      !profile.includes(`(allow file-read* (literal ${JSON.stringify(realPath(denied))}))`),
+      profile,
+    );
+    assert.ok(
+      !profile.includes(`(allow file-read* (subpath ${JSON.stringify(realPath(denied))}))`),
+      profile,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // --- report conventions and prompt composition -------------------------------
 
 test("DEFAULT_REPORT_CONVENTIONS: low-density verdict-first report rules", () => {

@@ -39,6 +39,8 @@ export function gatewaySpawnArgs(
   linearPortFile?: string,
   secretsStdin?: boolean,
   sshPort?: boolean,
+  ephemeral?: boolean,
+  parentPid?: number,
 ): string[] {
   const cliPath = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "cli.ts");
   const args = [process.execPath, cliPath, "_gateway", "--task", taskId, "--log", logPath];
@@ -46,6 +48,15 @@ export function gatewaySpawnArgs(
   if (linearPortFile) args.push("--linear-port-file", linearPortFile);
   if (secretsStdin) args.push("--secrets-stdin");
   if (sshPort) args.push("--ssh-port");
+  // One-shot read-only passes (walkthrough, retro analyzer) have no task
+  // record. Without this the task-lifetime watcher exits the gateway after
+  // 10s and long model runs fail mid-stream.
+  if (ephemeral) {
+    args.push("--ephemeral");
+    // The caller kills the gateway when Pi exits normally. This covers the
+    // crash/quit case: an ephemeral gateway exits when its parent is gone.
+    if (parentPid !== undefined && parentPid > 1) args.push("--parent-pid", String(parentPid));
+  }
   return args;
 }
 
@@ -55,12 +66,22 @@ export async function spawnGatewayDetached(
   runDir: string,
   secrets?: GatewaySecrets,
   sshPort?: boolean,
+  ephemeral?: boolean,
 ): Promise<GatewayPorts> {
   const portFile = join(runDir, "gateway-port");
   const linearPortFile = join(runDir, "linear-broker-port");
   const logPath = join(runDir, "net-log.jsonl");
   const withSecrets = secrets !== undefined;
-  const [nodeBin, ...args] = gatewaySpawnArgs(taskId, logPath, portFile, withSecrets ? linearPortFile : undefined, withSecrets, sshPort);
+  const [nodeBin, ...args] = gatewaySpawnArgs(
+    taskId,
+    logPath,
+    portFile,
+    withSecrets ? linearPortFile : undefined,
+    withSecrets,
+    sshPort,
+    ephemeral,
+    process.pid,
+  );
   if (!nodeBin) throw new Error("gateway spawn args missing executable");
   const child: ChildProcess = spawn(nodeBin, args, {
     detached: true,

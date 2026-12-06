@@ -280,6 +280,45 @@ dev diff <slug> [--stat]
     merge-base, and uncommitted changes — everything dev merge would bring
     in. --stat shows a summary only. Includes captured token usage.
 
+dev walkthrough <slug> [--refresh] [--json] [--width <n>]
+          [--diffs=full|summary]
+dev walkthrough <slug> --ask "<question>"
+    Read the task's diff in a logical review order. A read-only Pi pass
+    groups changes into steps: core design, policy and domain changes first;
+    wiring and callers next; tests after the code they cover; mechanical
+    edits last. No files are changed and no commits are created. Each cited
+    file shows the relevant diff hunks, colored where supported.
+
+    The result is cached at
+    ~/.dev/projects/<repo-key>/walkthroughs/<task-id>.json, keyed by the
+    current HEAD commit SHA. A new commit invalidates it automatically.
+
+    --refresh
+        Regenerate even when the cached HEAD matches.
+    --json
+        Print raw JSON: summary, steps, and the diff patches used for
+        context.
+    --color
+        Use ANSI colors for titles and diff lines even when stdout is a
+        pipe (dev ui passes this). NO_COLOR still wins.
+    --diffs=full|summary
+        full (default) shows the selected diff hunks beside each file.
+        summary shows a "[N] ▸ diff: X lines" placeholder instead. dev ui
+        uses summary until you press d.
+    --expand-diffs=1,3 / --collapse-diffs=2
+        Per-diff overrides used by dev ui's d<N> toggle.
+    --ask "<question>"
+        Answer a reviewer question from the task worktree and diff. The
+        answer cites exact file:line locations. Never uses the cache.
+    --width <n>
+        Wrap terminal rendering at n columns (dev ui passes its pane width).
+    --cached
+        Print only the cached walkthrough, or the prompt to generate one.
+        Used by the dev ui preview.
+
+    If the model output is rejected by the schema validator, the command
+    lists changed files in path order and caches nothing.
+
 dev wait <slug> [--timeout <s>] [--impl-only]
     Wait for the worker, or for implementation and review. Blocks until
     the worker exits; for --review tasks it waits for the implementation
@@ -334,20 +373,24 @@ dev ui [--repo <path>]
     anywhere.
 
     The left pane lists task slug, status marker, review status and captured
-    cost/usage. The right pane previews the selected task on one of three
-    tabs: Logs (dev logs), Diff (dev diff --stat), or Review (dev review).
-    The task list and active preview refresh every 2 seconds; selection and
-    preview scroll are preserved where possible.
+    cost/usage. The right pane previews the selected task on one of four
+    tabs: Logs (dev logs), Diff (dev diff --stat), Review (dev review), or
+    Walkthrough (the cached dev walkthrough). The task list and active
+    preview refresh every 2 seconds; selection and preview scroll are
+    preserved where possible.
 
     Keys:
       j/k, Up/Down          move task selection
       J/K, PageUp/PageDown  scroll the preview pane
-      1/2/3, Tab            switch preview tab
+      1/2/3/4, Tab          switch preview tab
       a                     dev attach <slug>
       m                     dev merge <slug>
       s                     start the selected task; stop it when running
       r                     dev retry <slug>
       c                     dev clean <slug>
+      w                     generate/refresh the walkthrough preview
+      d, d<N>               toggle all / one numbered walkthrough diff
+      ?                     ask a cited question about the selected task
       A                     dev answer <slug> (only when the task needs input)
       R                     force refresh
       q, Ctrl-C             quit
@@ -356,8 +399,9 @@ dev ui [--repo <path>]
     selects it. Mouse clicks never dispatch actions. The dashboard is a
     pure view/dispatcher: it reads tasks.json and invokes existing dev
     commands, never mutating state directly. Interactive commands (attach,
-    merge, clean, answer) temporarily leave the alternate screen, run with
-    the terminal attached, and restore the dashboard when they exit.
+    merge, clean, answer, walkthrough generation and Q&A) temporarily leave
+    the alternate screen, run with the terminal attached, and restore the
+    dashboard when they exit.
 ```
 
 ### Review and merge
@@ -461,6 +505,7 @@ Configuration lives in `~/.dev/`:
 | `policy.json` | Merge approval requirements (`requireReview`, `forbidYes`). See [Security](security.md#merge-policy). |
 | `projects/<repo-key>/tasks.json` | Task state (source of truth). See [Architecture](architecture.md#task-state-and-persistence). |
 | `projects/<repo-key>/reports/<task-id>.md` | Read-only worker reports (`dev report`). |
+| `projects/<repo-key>/walkthroughs/<task-id>.json` | Cached semantic review walkthroughs (`dev walkthrough`). |
 | `reviews/<task-id>/` | Automated review findings. |
 | `audit/` | Merge audit log and signing key. |
 

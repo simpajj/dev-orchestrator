@@ -38,6 +38,7 @@ _dev() {
     'detach:End agent, keep the Rex session'
     'stop:End agent + destroy Rex session'
     'diff:Review commits + working-tree changes'
+    'walkthrough:Read the diff in review order; ask cited questions'
     'merge:Local merge; nothing is ever pushed'
     'review:Show review status + findings'
     'sync-pr:Pull PR review comments and failed CI into a worker'
@@ -164,6 +165,19 @@ _dev() {
           ;;
         detach|stop|diff)
           _arguments '1:task id:_dev_slugs'
+          ;;
+        walkthrough)
+          _arguments \
+            '--refresh[regenerate even when HEAD has not moved]' \
+            '--json[print raw JSON: summary, steps and diff patches]' \
+            '--color[ANSI colors for titles and diff lines]' \
+            '--diffs[diff context]:mode:(full summary)' \
+            '--expand-diffs[diff indices to expand]:indices:' \
+            '--collapse-diffs[diff indices to collapse]:indices:' \
+            '--ask[ask a cited reviewer question]:question:' \
+            '--width[wrap the terminal rendering at N columns]:columns:' \
+            '--cached[print only the cached walkthrough]' \
+            '1:task id:_dev_slugs'
           ;;
         merge)
           _arguments \

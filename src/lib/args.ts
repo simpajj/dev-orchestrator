@@ -63,6 +63,12 @@ export const VALUE_FLAGS = new Set([
   "issue",
   "add-context",
   "rm-context",
+  "ask",
+  "width",
+  "diffs",
+  "expand-diffs",
+  "collapse-diffs",
+  "parent-pid",
 ]);
 
 export function needsValue(name: string): boolean {

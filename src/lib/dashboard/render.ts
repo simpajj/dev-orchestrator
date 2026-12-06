@@ -37,7 +37,7 @@ export interface DashboardDimensions {
 }
 
 export const FOOTER_LEGEND =
-  "j/k select  J/K scroll  1/2/3 tab  a attach  m merge  s start/stop  r retry  c clean  R refresh  q quit";
+  "j/k select  J/K scroll  1/2/3/4 tab  a attach  m merge  s start/stop  r retry  c clean  w walk  d diffs  ? ask  R refresh  q quit";
 
 interface FooterBinding {
   key: string;
@@ -52,12 +52,15 @@ function fullFooter(action: string, showAnswer: boolean): FooterBinding[] {
   return [
     { key: "j/k", label: "select" },
     { key: "J/K", label: "scroll" },
-    { key: "1/2/3", label: "tab" },
+    { key: "1/2/3/4", label: "tab" },
     { key: "a", label: "attach" },
     { key: "m", label: "merge" },
     { key: "s", label: action },
     { key: "r", label: "retry" },
     { key: "c", label: "clean" },
+    { key: "w", label: "walk" },
+    { key: "d", label: "diffs" },
+    { key: "?", label: "ask" },
     ...answerBinding(showAnswer),
     { key: "R", label: "refresh" },
     { key: "q", label: "quit" },
@@ -68,9 +71,10 @@ function compactFooter(action: string, showAnswer: boolean): FooterBinding[] {
   return [
     { key: "j/k", label: "select" },
     { key: "J/K", label: "scroll" },
-    { key: "1/2/3", label: "tab" },
+    { key: "1/2/3/4", label: "tab" },
     { key: "a m s", label: action },
     { key: showAnswer ? "r c A" : "r c", label: "actions" },
+    { key: "w d ?", label: "walk/diffs/ask" },
     { key: "R", label: "refresh" },
     { key: "q", label: "quit" },
   ];
@@ -80,12 +84,15 @@ function minimalFooter(action: string, showAnswer: boolean): FooterBinding[] {
   return [
     { key: "j/k", label: "select" },
     { key: "J/K" },
-    { key: "1/2/3" },
+    { key: "1/2/3/4" },
     { key: "a" },
     { key: "m" },
     { key: "s", label: action },
     { key: "r" },
     { key: "c" },
+    { key: "w" },
+    { key: "d" },
+    { key: "?" },
     ...answerBinding(showAnswer),
     { key: "R", label: "refresh" },
     { key: "q", label: "quit" },
@@ -173,6 +180,8 @@ export function previewEmptyMessage(tab: PreviewTab, slug: string | null): strin
       return `No diff captured yet${target}.`;
     case "review":
       return `No review findings yet${target}.`;
+    case "walkthrough":
+      return `No walkthrough yet${target}.`;
   }
 }
 
@@ -240,19 +249,59 @@ function renderPreviewTabs(
   offset: number,
   height: number,
 ): string {
-  const labels = PREVIEW_TABS.map((candidate, index) => {
+  const parts = PREVIEW_TABS.map((candidate, index) => {
     const text = `${candidate === tab ? "▸" : " "}${index + 1} ${tabLabel(candidate)}`;
     return candidate === tab ? bold(underline(text)) : dim(text);
-  }).join("  ");
+  });
   const range =
     lineCount === 0
       ? ""
       : `${Math.min(lineCount, offset + 1)}-${Math.min(lineCount, offset + Math.max(1, height))}/${lineCount}`;
-  return joinSides(labels, range === "" ? "" : dim(range), width);
+  // Four full tab labels need most of a narrow preview pane. Tighten the
+  // separators before truncating a label, and drop the scroll range only
+  // when even the tightest full row plus range cannot fit.
+  const activeIndex = PREVIEW_TABS.indexOf(tab);
+  const tightParts = parts.map((part, index) => (index === activeIndex ? ` ${part}` : part));
+  const variants = [parts.join("  "), parts.join(" "), tightParts.join("")];
+  if (range !== "") {
+    const withRange = variants.find(
+      (labels) => visibleLength(labels) + 1 + visibleLength(range) <= width,
+    );
+    if (withRange !== undefined) return joinSides(withRange, dim(range), width);
+    // On narrow panes keep the full tab names and shorten the range marker
+    // (first visible line / total) rather than truncating a tab label.
+    const compactRange = `${Math.min(lineCount, offset + 1)}/${lineCount}`;
+    const withCompact = variants.find(
+      (labels) => visibleLength(labels) + 1 + compactRange.length <= width,
+    );
+    if (withCompact !== undefined) return joinSides(withCompact, dim(compactRange), width);
+    const labelsOnly = variants.find((labels) => visibleLength(labels) <= width);
+    return fitAnsi(labelsOnly ?? variants[variants.length - 1]!, width);
+  }
+  const labelsOnly = variants.find((labels) => visibleLength(labels) <= width);
+  return fitAnsi(labelsOnly ?? variants[variants.length - 1]!, width);
 }
 
 function renderPreviewDivider(width: number): string {
   return width <= 0 ? "" : dim("─".repeat(width));
+}
+
+/** The body lines actually drawn inside the preview pane. */
+export function previewBodyLines(
+  preview: DashboardPreview,
+  slug: string | null,
+): string[] {
+  const normalized = normalizePreview(preview, slug);
+  if (normalized.empty !== null) return [dim(normalized.empty)];
+  if (normalized.loading) return [dim("Loading…")];
+  if (normalized.error !== null) {
+    const errorLines = normalized.error
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+    return [...errorLines.map((line) => `! ${line}`), ...(normalized.lines.length > 0 ? ["", ...normalized.lines] : [])];
+  }
+  return normalized.lines;
 }
 
 function renderPreviewPane(
@@ -269,18 +318,7 @@ function renderPreviewPane(
   ];
   if (height >= 2) lines.push(renderPreviewDivider(width));
 
-  const normalized = normalizePreview(preview, slug);
-  let body = normalized.lines;
-  if (normalized.empty !== null) body = [dim(normalized.empty)];
-  else if (normalized.loading) body = [dim("Loading…")];
-  else if (normalized.error !== null) {
-    const errorLines = normalized.error
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line !== "");
-    body = [...errorLines.map((line) => `! ${line}`), ...(body.length > 0 ? ["", ...body] : [])];
-  }
-
+  const body = previewBodyLines(preview, slug);
   const offset = clampViewport(view.previewOffset, body.length, bodyHeight);
   for (const line of viewportSlice(body, offset, bodyHeight)) lines.push(line);
   return lines;

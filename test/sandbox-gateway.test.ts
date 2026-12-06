@@ -124,6 +124,26 @@ test("gatewaySpawnArgs: --ssh-port flag threaded from the launcher", () => {
   assert.ok(withSsh.includes("--ssh-port"), "ssh-port flag when the gh grant is on");
 });
 
+test("gatewaySpawnArgs: ephemeral one-shot gateways skip the task lifetime", () => {
+  const normal = gatewaySpawnArgs("t", "/l", undefined, undefined, false, false, false);
+  assert.ok(!normal.includes("--ephemeral"));
+  const ephemeral = gatewaySpawnArgs(
+    "synthetic-walkthrough",
+    "/l",
+    undefined,
+    undefined,
+    false,
+    false,
+    true,
+    4242,
+  );
+  assert.ok(ephemeral.includes("--ephemeral"), "one-shot passes must not exit after 10s");
+  assert.deepEqual(
+    ephemeral.slice(ephemeral.indexOf("--parent-pid"), ephemeral.indexOf("--parent-pid") + 2),
+    ["--parent-pid", "4242"],
+  );
+});
+
 test("decideDestination: grants, once, always, deny, timeout", async () => {
   const grants = new Set<string>(["granted.example"]);
   assert.equal((await decideDestination("granted.example", 443, opts(), grants)).decision, "allow");

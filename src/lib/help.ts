@@ -59,6 +59,11 @@ const SECTIONS: HelpSection[] = [
       { name: "logs", args: "<slug>", summary: "show captured agent output" },
       { name: "report", args: "<slug>", summary: "print a read-only worker's saved Markdown report" },
       { name: "diff", args: "<slug>", summary: "show commits and uncommitted changes" },
+      {
+        name: "walkthrough",
+        args: "<slug>",
+        summary: "read the diff in review order; --ask cited questions",
+      },
       { name: "wait", args: "<slug>", summary: "wait for the agent to finish" },
       { name: "watch", args: "[slug]", summary: "live monitor with completion notifications" },
       { name: "cost", summary: "token and cost totals across all projects" },
@@ -449,6 +454,52 @@ Per repo: the task branch's commits, the committed diff against the
 merge-base, and uncommitted changes — everything dev merge would bring
 in. --stat shows a summary only. Includes captured token usage.`,
 
+  walkthrough: `dev walkthrough — read the diff in a logical review order
+
+Usage:
+  dev walkthrough <slug> [--refresh] [--json] [--width <n>]
+            [--diffs=full|summary]
+  dev walkthrough <slug> --ask "<question>"
+
+Reads the task's diff against its merge-base — the same scope as dev diff —
+and groups it into review steps: core design, policy and domain changes
+first; wiring and callers next; tests after that; mechanical edits last.
+A read-only Pi pass does the grouping inside the read-only Seatbelt
+profile. No files are changed and no commits are created. Each cited file
+shows the relevant diff hunks, with git-style colors on a TTY.
+
+The result is cached at
+~/.dev/projects/<repo-key>/walkthroughs/<task-id>.json, keyed by the
+current HEAD commit SHA. A new commit invalidates it automatically; use
+--refresh to regenerate anyway, for example after uncommitted edits.
+
+Options:
+  --refresh
+      Ignore the cached walkthrough and regenerate it.
+  --json
+      Print raw JSON: summary, steps, and the diff patches used for context.
+  --color
+      Use ANSI colors for titles and diff lines even when stdout is a pipe
+      (dev ui passes this). NO_COLOR still wins.
+  --diffs=full|summary
+      full (default) shows the selected diff hunks beside each file.
+      summary shows a "[N] ▸ diff: X lines" placeholder instead. dev ui
+      uses summary until you press d.
+  --expand-diffs=1,3 / --collapse-diffs=2
+      Per-diff overrides used by dev ui's d<N> toggle.
+  --ask "<question>"
+      Answer a reviewer question from the task worktree and diff. The
+      answer cites exact file:line locations. This never uses the cache.
+  --width <n>
+      Wrap the terminal rendering at n columns (dev ui passes its pane
+      width).
+  --cached
+      Print only the cached walkthrough. When none exists or HEAD moved,
+      print the prompt to generate one. Used by the dev ui preview.
+
+The walkthrough is review material. Revise the code with your editor or
+the task's agent, then regenerate it.`,
+
   wait: `dev wait — wait for the agent to finish
 
 Usage:
@@ -527,12 +578,16 @@ dev commands and never write tasks.json directly.
 Keys:
   j/k, Up/Down          move task selection
   J/K, PageUp/PageDown  scroll the preview pane
-  1/2/3, Tab            switch preview tab (Logs, Diff, Review)
+  1/2/3/4, Tab          switch preview tab
+                        (Logs, Diff, Review, Walkthrough)
   a                     dev attach <slug>
   m                     dev merge <slug>
   s                     start the selected task; stop it when running
   r                     dev retry <slug>
   c                     dev clean <slug>
+  w                     generate/refresh the walkthrough in the preview
+  d, d<N>               toggle all / one numbered walkthrough diff
+  ?                     ask a cited question about the selected task
   A                     dev answer <slug> (only when the task needs input)
   R                     force refresh
   q, Ctrl-C             quit
@@ -717,6 +772,7 @@ Quick start
                                         # alternatives, not sequential steps
   dev watch                             # monitor progress
   dev diff my-feature                   # inspect the changes
+  dev walkthrough my-feature            # read the diff in review order
   dev review my-feature                 # optional second-agent review
   dev merge my-feature                  # integrate locally — merge never pushes
 ${index.join("\n")}
@@ -731,6 +787,8 @@ State and configuration
                                            grants, workflow profiles
   ~/.dev/telemetry/runs.jsonl              cleaned-run telemetry ledger
                                            (dev retro)
+  ~/.dev/projects/<repo-key>/walkthroughs/ semantic review walkthroughs
+                                           (dev walkthrough)
 
 Details per command:  dev help <command>    (dev help lists all commands)
 Further reading:      README.md and docs/ in the dev-orchestrator

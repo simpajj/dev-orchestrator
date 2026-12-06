@@ -43,6 +43,10 @@ export async function cmdGateway(opts: {
   secretsStdin?: boolean;
   /** gh grant: allow CONNECT tunnels to allowlisted hosts on port 22 (ssh pushes). */
   sshPort?: boolean;
+  /** One-shot pass: no task record to watch for cleanup. */
+  ephemeral?: boolean;
+  /** Ephemeral gateway exits when this parent process is gone. */
+  parentPid?: number;
 }): Promise<void> {
   const secrets = opts.secretsStdin ? readSecretsFromStdin() : undefined;
   const task = findTaskAnywhere(opts.taskId);
@@ -125,10 +129,28 @@ export async function cmdGateway(opts: {
     }
   }
   process.on("SIGTERM", () => void shutdown());
-  const watch = setInterval(() => {
-    if (!findTaskAnywhere(opts.taskId)) void shutdown();
-  }, 10_000);
-  watch.unref();
+  if (opts.ephemeral) {
+    // One-shot passes have a synthetic task id with no state record. The
+    // caller kills this gateway when Pi exits normally; the parent check
+    // covers a crash or a cancelled dev ui generation.
+    if (opts.parentPid !== undefined && opts.parentPid > 1) {
+      const parentPid = opts.parentPid;
+      const watchParent = setInterval(() => {
+        try {
+          process.kill(parentPid, 0);
+        } catch {
+          void shutdown();
+        }
+      }, 2_000);
+      watchParent.unref();
+    }
+  } else {
+    // Task-scoped lifetime: exit when the task disappears (clean).
+    const watch = setInterval(() => {
+      if (!findTaskAnywhere(opts.taskId)) void shutdown();
+    }, 10_000);
+    watch.unref();
+  }
 }
 
 // --- approval dialog ---------------------------------------------------------

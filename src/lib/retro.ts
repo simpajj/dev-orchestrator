@@ -590,6 +590,8 @@ export async function analyzeTelemetry(options: AnalyzeRetroOptions): Promise<An
   const model = options.model ?? config.execution?.subagent?.model ?? config.defaultModel;
   const timeoutMs = options.timeoutMs ?? 120_000;
   const parentEnv = options.parentEnv ?? process.env;
+  // Under the project state tree (auth.json stays unreadable to other tasks).
+  // The Seatbelt profile re-opens ancestor metadata for realpath/lock lstat.
   const runDir =
     options.runDir ??
     join(stateRoot(), "telemetry", "analyze", new Date().toISOString().replace(/[:.]/g, "-"));
@@ -611,6 +613,7 @@ export async function analyzeTelemetry(options: AnalyzeRetroOptions): Promise<An
       taskId: `retro-analyze-${process.pid}`,
       worktrees: [],
       runDir,
+      ephemeral: true,
     });
   } catch (err) {
     return {

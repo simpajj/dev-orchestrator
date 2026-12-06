@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { repoRootFrom } from "../lib/git.ts";
 import { fail } from "../lib/ui.ts";
-import { actionArgs, previewArgs } from "../lib/dashboard/commands.ts";
+import { actionArgs, askArgs, previewArgs } from "../lib/dashboard/commands.ts";
 import { loadDashboardEntries } from "../lib/dashboard/data.ts";
 import {
   keyToAction,
@@ -21,7 +21,12 @@ import {
   isTaskAwaitingInput,
   type DashboardEntry,
 } from "../lib/dashboard/model.ts";
-import { dashboardLayout, renderDashboard } from "../lib/dashboard/render.ts";
+import { dashboardLayout, previewBodyLines, renderDashboard } from "../lib/dashboard/render.ts";
+import {
+  walkthroughProgressLines,
+  walkthroughRunPresentation,
+} from "../lib/dashboard/walkthrough.ts";
+import { diffIndexForLine } from "../lib/walkthrough/render.ts";
 import {
   clampViewport,
   ensureSelectionVisible,
@@ -41,6 +46,8 @@ const MOUSE_ON = "\x1b[?1000h\x1b[?1006h";
 const MOUSE_OFF = "\x1b[?1000l\x1b[?1006l";
 
 const PREVIEW_TIMEOUT_MS = 10_000;
+/** A walkthrough model pass can take a minute or more. */
+const WALKTHROUGH_TIMEOUT_MS = 5 * 60_000;
 const REFRESH_MS = 2_000;
 const MAX_CAPTURE_CHARS = 500_000;
 
@@ -85,6 +92,20 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   let previewLoading = false;
   let previewKey: string | null = null;
   let previewToken = 0;
+  // `w` generation runs inside the dashboard; this flag drives its progress
+  // state. `previewHold` keeps a result or error visible while the 2s task
+  // refresh continues in the background.
+  let generatingWalkthrough = false;
+  let generationChild: ChildProcess | null = null;
+  let previewHold = false;
+  // Walkthrough diff context: collapsed summaries by default. Global `d`
+  // toggles everything; `d<N>` toggles one numbered diff. expanded/collapsed
+  // are overrides on top of the global mode.
+  let diffMode: "summary" | "full" = "summary";
+  const expandedDiffs = new Set<number>();
+  const collapsedDiffs = new Set<number>();
+  let diffPrefix: string | null = null;
+  let diffPrefixTimer: ReturnType<typeof setTimeout> | undefined;
   let mouseBuffer = "";
   // Suppresses the individual keypresses readline produces from a mouse
   // report (its release byte is literally "m" — the merge binding).
@@ -174,6 +195,15 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     cleaned = true;
     closed = true;
     suspended = true;
+    clearDiffPrefixTimer();
+    if (generationChild !== null) {
+      try {
+        generationChild.kill("SIGTERM");
+      } catch {
+        // Already exited.
+      }
+      generationChild = null;
+    }
     if (refreshTimer !== undefined) {
       clearInterval(refreshTimer);
       refreshTimer = undefined;
@@ -226,8 +256,23 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     process.stdin.off("data", onMouseData);
   }
 
-  async function capturePreview(entry: DashboardEntry, tab: PreviewTab): Promise<CaptureResult> {
-    const args = previewArgs(tab, entry.task.id);
+  interface CapturedRun {
+    stdout: string;
+    stderr: string;
+    error: string | null;
+  }
+
+  /**
+   * Spawn a `dev` subcommand with piped output. `trackGeneration` exposes the
+   * child to cleanup so quitting the dashboard does not leave a model pass
+   * running in the background.
+   */
+  function runCaptured(
+    entry: DashboardEntry,
+    args: string[],
+    timeoutMs: number,
+    trackGeneration = false,
+  ): Promise<CapturedRun> {
     return new Promise((resolve) => {
       let settled = false;
       let stdout = "";
@@ -240,28 +285,23 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
           stdio: ["ignore", "pipe", "pipe"],
         });
       } catch (err) {
-        resolve({ lines: [], error: errorMessage(err) });
+        resolve({ stdout: "", stderr: "", error: errorMessage(err) });
         return;
       }
+      if (trackGeneration) generationChild = child;
 
       const finish = (error: string | null): void => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        // When the command failed, stderr is the error (rendered once by the
-        // preview); do not also inject the same text as body lines.
-        const text = (error === null ? [stdout, stderr] : [stdout])
-          .filter((part) => part.trim() !== "")
-          .join("\n")
-          .replace(/\s+$/, "");
-        const lines = text === "" ? [] : text.split("\n").map((line) => line.replace(/\r$/, ""));
-        resolve({ lines, error });
+        if (trackGeneration && generationChild === child) generationChild = null;
+        resolve({ stdout, stderr, error });
       };
 
       const timer = setTimeout(() => {
         child.kill("SIGTERM");
-        finish(`timed out after ${Math.round(PREVIEW_TIMEOUT_MS / 1000)}s`);
-      }, PREVIEW_TIMEOUT_MS);
+        finish(`timed out after ${Math.round(timeoutMs / 1000)}s`);
+      }, timeoutMs);
 
       child.stdout?.on("data", (chunk: Buffer) => {
         stdout = captureLimit(stdout + chunk.toString("utf8"));
@@ -275,6 +315,26 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
         else finish(null);
       });
     });
+  }
+
+  async function capturePreview(entry: DashboardEntry, tab: PreviewTab): Promise<CaptureResult> {
+    const args = previewArgs(
+      tab,
+      entry.task.id,
+      dashboardLayout(dimensions()).right,
+      diffMode,
+      sortedDiffSet(expandedDiffs),
+      sortedDiffSet(collapsedDiffs),
+    );
+    const run = await runCaptured(entry, args, PREVIEW_TIMEOUT_MS);
+    // When the command failed, stderr is the error (rendered once by the
+    // preview); do not also inject the same text as body lines.
+    const text = (run.error === null ? [run.stdout, run.stderr] : [run.stdout])
+      .filter((part) => part.trim() !== "")
+      .join("\n")
+      .replace(/\s+$/, "");
+    const lines = text === "" ? [] : text.split("\n").map((line) => line.replace(/\r$/, ""));
+    return { lines, error: run.error };
   }
 
   async function fetchPreview(entry: DashboardEntry, tab: PreviewTab, reset: boolean): Promise<void> {
@@ -342,6 +402,8 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
       }
 
       const key = entryKey(entry);
+      if (previewHold && key === previewKey) return;
+      previewHold = false;
       await fetchPreview(entry, view.tab, key !== previewKey);
     } finally {
       refreshing = false;
@@ -356,6 +418,10 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     if (entries.length === 0) return;
     const index = Math.min(entries.length - 1, Math.max(0, Math.floor(next)));
     if (index === view.selectedIndex) return;
+    previewHold = false;
+    if (diffPrefix !== null) cancelDiffPrefix();
+    expandedDiffs.clear();
+    collapsedDiffs.clear();
     view.selectedIndex = index;
     view.listOffset = ensureSelectionVisible(view.listOffset, index, listCardHeight(), entries.length);
     previewKey = null;
@@ -410,6 +476,8 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
 
   function setTab(tab: PreviewTab): void {
     if (tab === view.tab) return;
+    if (diffPrefix !== null) cancelDiffPrefix();
+    previewHold = false;
     view.tab = tab;
     view.previewOffset = 0;
     previewKey = null;
@@ -457,6 +525,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     const entry = entries[view.selectedIndex];
     if (!entry) return;
 
+    previewHold = false;
     runningChild = true;
     stopTimer();
     detachInput();
@@ -478,8 +547,239 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     await refresh();
     if (result.error) {
       previewError = `dev ${command}: ${result.error}`;
+      previewHold = true;
       draw();
     }
+  }
+
+  /**
+   * `w`: generate the walkthrough inside the dashboard. The preview shows an
+   * immediate progress state, stays scrollable, and keeps model errors or
+   * fallback warnings on screen instead of flashing them for one refresh.
+   */
+  async function runWalkthrough(): Promise<void> {
+    if (suspended || closed || generatingWalkthrough) return;
+    const entry = entries[view.selectedIndex];
+    if (!entry) return;
+
+    generatingWalkthrough = true;
+    expandedDiffs.clear();
+    collapsedDiffs.clear();
+    previewHold = true;
+    previewToken++;
+    view.tab = "walkthrough";
+    view.previewOffset = 0;
+    previewKey = entryKey(entry);
+    previewLoading = true;
+    previewError = null;
+    previewLines = walkthroughProgressLines(entry.task.id);
+    draw();
+
+    let run: CapturedRun;
+    try {
+      run = await runCaptured(
+        entry,
+        [...actionArgs("walkthrough", entry.task.id), "--json"],
+        WALKTHROUGH_TIMEOUT_MS,
+        true,
+      );
+    } finally {
+      generatingWalkthrough = false;
+    }
+    if (closed) return;
+
+    const selected = entries[view.selectedIndex];
+    const stillVisible =
+      selected !== undefined &&
+      entryKey(selected) === entryKey(entry) &&
+      view.tab === "walkthrough";
+    if (!stillVisible) {
+      draw();
+      return;
+    }
+
+    const presentation = walkthroughRunPresentation(
+      run,
+      dashboardLayout(dimensions()).right,
+      diffMode,
+      sortedDiffSet(expandedDiffs),
+      sortedDiffSet(collapsedDiffs),
+    );
+    previewLoading = false;
+    view.previewOffset = 0;
+    previewLines = presentation.lines;
+    previewError = presentation.error;
+    previewHold = presentation.hold;
+    view.lastRefreshed = new Date();
+    draw();
+  }
+
+  async function promptLine(label: string): Promise<string | null> {
+    process.stdin.resume();
+    const { createInterface } = await import("node:readline/promises");
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      return await rl.question(label);
+    } catch {
+      return null;
+    } finally {
+      rl.close();
+    }
+  }
+
+  /**
+   * `?`: suspend the dashboard, collect a reviewer question in a plain
+   * terminal prompt, run the cited Q&A pass with the terminal attached, and
+   * pause on the answer before restoring the dashboard.
+   */
+  async function runAsk(): Promise<void> {
+    if (suspended || closed) return;
+    const entry = entries[view.selectedIndex];
+    if (!entry) return;
+
+    stopTimer();
+    detachInput();
+    suspended = true;
+    leaveTui();
+
+    let error: string | undefined;
+    try {
+      const question = (await promptLine(`Ask about ${entry.task.id}: `))?.trim() ?? "";
+      if (question !== "") {
+        runningChild = true;
+        try {
+          const result = await runInherited(entry, askArgs(entry.task.id, question));
+          error = result.error;
+        } finally {
+          runningChild = false;
+        }
+        await promptLine("Press Enter to return to dev ui…");
+      }
+    } catch (err) {
+      error = errorMessage(err);
+    } finally {
+      suspended = false;
+      enterTui();
+      attachInput();
+      startTimer();
+      draw();
+    }
+
+    await refresh();
+    if (error) {
+      previewError = `walkthrough Q&A: ${error}`;
+      draw();
+    }
+  }
+
+  function sortedDiffSet(values: Set<number>): number[] {
+    return [...values].sort((a, b) => a - b);
+  }
+
+  function refreshWalkthroughPreview(): void {
+    // Keep the in-dashboard progress state while generation is running; the
+    // completed result is rendered with the current diff state.
+    if (generatingWalkthrough) return;
+    previewHold = false;
+    if (view.tab !== "walkthrough") {
+      setTab("walkthrough");
+      return;
+    }
+    view.previewOffset = 0;
+    previewKey = null;
+    previewLines = [];
+    previewError = null;
+    const entry = entries[view.selectedIndex];
+    if (entry) void fetchPreview(entry, "walkthrough", true);
+    else draw();
+  }
+
+  /** Global `d`: expand every diff or collapse every diff. */
+  function toggleAllDiffs(): void {
+    if (suspended || closed) return;
+    diffMode = diffMode === "summary" ? "full" : "summary";
+    expandedDiffs.clear();
+    collapsedDiffs.clear();
+    refreshWalkthroughPreview();
+  }
+
+  /** `d<N>`: flip one numbered diff against the global mode. */
+  function toggleDiff(index: number): void {
+    if (suspended || closed) return;
+    if (!Number.isFinite(index) || index < 1) return;
+    if (diffMode === "summary") {
+      if (expandedDiffs.has(index)) expandedDiffs.delete(index);
+      else expandedDiffs.add(index);
+      collapsedDiffs.delete(index);
+    } else {
+      if (collapsedDiffs.has(index)) collapsedDiffs.delete(index);
+      else collapsedDiffs.add(index);
+      expandedDiffs.delete(index);
+    }
+    refreshWalkthroughPreview();
+  }
+
+  function clearDiffPrefixTimer(): void {
+    if (diffPrefixTimer !== undefined) {
+      clearTimeout(diffPrefixTimer);
+      diffPrefixTimer = undefined;
+    }
+  }
+
+  function cancelDiffPrefix(): void {
+    clearDiffPrefixTimer();
+    diffPrefix = null;
+  }
+
+  function scheduleDiffPrefixCommit(): void {
+    clearDiffPrefixTimer();
+    diffPrefixTimer = setTimeout(() => {
+      diffPrefixTimer = undefined;
+      commitDiffPrefix();
+    }, 700);
+    diffPrefixTimer.unref?.();
+  }
+
+  function beginDiffPrefix(): void {
+    diffPrefix = "";
+    scheduleDiffPrefixCommit();
+  }
+
+  function addDiffDigit(digit: number): void {
+    diffPrefix = `${diffPrefix ?? ""}${digit}`;
+    scheduleDiffPrefixCommit();
+  }
+
+  function commitDiffPrefix(): void {
+    const raw = diffPrefix ?? "";
+    cancelDiffPrefix();
+    if (raw === "") toggleAllDiffs();
+    else toggleDiff(Number.parseInt(raw, 10));
+  }
+
+  function clickPreview(x: number, y: number): boolean {
+    const layout = dashboardLayout(dimensions());
+    // Right pane content starts after the left border + task pane + divider.
+    if (x < layout.left + 3 || x > layout.columns - 1) return false;
+    if (y < 4 || y > layout.contentRows + 1) return false;
+    const bodyHeight = Math.max(0, layout.contentRows - 2);
+    const selected = entries[view.selectedIndex];
+    const body = previewBodyLines(
+      {
+        tab: view.tab,
+        lines: previewLines,
+        error: previewError,
+        loading: previewLoading,
+      },
+      selected?.task.id ?? null,
+    );
+    const offset = clampViewport(view.previewOffset, body.length, bodyHeight);
+    const line = body[offset + (y - 4)];
+    if (line === undefined) return false;
+    const index = diffIndexForLine(line);
+    if (index === null) return false;
+    toggleDiff(index);
+    return true;
   }
 
   function applyAction(action: DashboardAction): void {
@@ -488,6 +788,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
         quit();
         break;
       case "refresh":
+        previewHold = false;
         void refresh();
         break;
       case "select":
@@ -500,7 +801,23 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
         setTab(action.tab);
         break;
       case "command":
-        void runCommand(action.command);
+        if (action.command === "walkthrough") void runWalkthrough();
+        else void runCommand(action.command);
+        break;
+      case "ask":
+        void runAsk();
+        break;
+      case "diff-prefix":
+        beginDiffPrefix();
+        break;
+      case "diff-digit":
+        addDiffDigit(action.digit);
+        break;
+      case "diff-commit":
+        commitDiffPrefix();
+        break;
+      case "diff-cancel":
+        cancelDiffPrefix();
         break;
       case "none":
         break;
@@ -517,6 +834,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
       keyToAction(key, view.tab, {
         taskActive: selected ? isTaskActive(selected.task) : false,
         taskNeedsInput: selected ? isTaskAwaitingInput(selected.task) : false,
+        diffPrefix: diffPrefix !== null,
       }),
     );
   }
@@ -531,7 +849,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     let changed = false;
     for (const event of parsed.events) {
       if (event.type === "click") {
-        clickTask(event.x, event.y);
+        if (!clickTask(event.x, event.y)) clickPreview(event.x, event.y);
         continue;
       }
       view.previewOffset = scrollViewport(

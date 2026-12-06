@@ -15,6 +15,7 @@ import { cmdReport } from "./commands/report.ts";
 import { cmdStop, type StopOptions } from "./commands/stop.ts";
 import { cmdDetach, type DetachOptions } from "./commands/detach.ts";
 import { cmdDiff, type DiffOptions } from "./commands/diff.ts";
+import { cmdWalkthrough, type WalkthroughOptions } from "./commands/walkthrough.ts";
 import { cmdMerge, type MergeOptions } from "./commands/merge.ts";
 import { cmdSpawn, type SpawnOptions } from "./commands/spawn.ts";
 import { cmdPlan, type PlanOptions } from "./commands/plan.ts";
@@ -329,8 +330,21 @@ async function main(): Promise<void> {
       const linearPortFile = str(flags, "linear-port-file");
       const secretsStdin = bool(flags, "secrets-stdin");
       const sshPort = bool(flags, "ssh-port");
+      const ephemeral = bool(flags, "ephemeral");
+      const parentPidRaw = str(flags, "parent-pid");
+      const parentPid =
+        parentPidRaw !== undefined ? Number.parseInt(parentPidRaw, 10) : undefined;
       if (!taskId || !logPath) process.exit(1);
-      await cmdGateway({ taskId, logPath, portFile, linearPortFile, secretsStdin, sshPort });
+      await cmdGateway({
+        taskId,
+        logPath,
+        portFile,
+        linearPortFile,
+        secretsStdin,
+        sshPort,
+        ephemeral,
+        ...(parentPid !== undefined && Number.isFinite(parentPid) ? { parentPid } : {}),
+      });
       return;
     }
     case "_workflow-supervisor": {
@@ -370,6 +384,41 @@ async function main(): Promise<void> {
       if (!slug) usageExit("diff");
       const opts: DiffOptions = { slug, statOnly: bool(flags, "stat") };
       await cmdDiff(opts);
+      return;
+    }
+    case "walkthrough": {
+      const slug = positional[0];
+      if (!slug) usageExit("walkthrough");
+      const widthRaw = str(flags, "width");
+      const width = widthRaw !== undefined ? Number.parseInt(widthRaw, 10) : undefined;
+      const diffsRaw = str(flags, "diffs");
+      if (diffsRaw !== undefined && diffsRaw !== "full" && diffsRaw !== "summary") {
+        console.error('dev walkthrough: --diffs must be "full" or "summary"');
+        process.exit(1);
+      }
+      const diffIndices = (raw: string | undefined): number[] | undefined => {
+        if (raw === undefined) return undefined;
+        const list = raw
+          .split(",")
+          .map((part) => Number.parseInt(part.trim(), 10))
+          .filter((n) => Number.isFinite(n) && n > 0);
+        return list.length > 0 ? list : undefined;
+      };
+      const expandedDiffs = diffIndices(str(flags, "expand-diffs"));
+      const collapsedDiffs = diffIndices(str(flags, "collapse-diffs"));
+      const opts: WalkthroughOptions = {
+        slug,
+        refresh: bool(flags, "refresh"),
+        json: bool(flags, "json"),
+        cached: bool(flags, "cached"),
+        color: bool(flags, "color"),
+        ...(diffsRaw !== undefined ? { diffs: diffsRaw } : {}),
+        ...(expandedDiffs !== undefined ? { expandedDiffs } : {}),
+        ...(collapsedDiffs !== undefined ? { collapsedDiffs } : {}),
+        ...(flags.has("ask") ? { ask: str(flags, "ask") ?? "" } : {}),
+        ...(width !== undefined && Number.isFinite(width) && width > 0 ? { width } : {}),
+      };
+      await cmdWalkthrough(opts);
       return;
     }
     case "merge": {

@@ -130,6 +130,16 @@ dev review fix-login
 dev review fix-login --retry
 ```
 
+For a faster read, `dev walkthrough fix-login` groups the same diff into a
+logical reading order and caches it per HEAD. Ask a review question with:
+
+```sh
+dev walkthrough fix-login --ask "Where is the redirect target validated?"
+```
+
+The answer cites exact `file:line` locations. In `dev ui`, tab `4 Walkthrough`
+previews the cached tour and `?` asks a question.
+
 You can enforce completed reviews before merging through `~/.dev/policy.json`.
 
 ## Core commands
@@ -144,6 +154,7 @@ Run `dev --help` for all commands, `dev help <command>` for options, or see the 
 | `dev status [slug]` | Show task status (`--deep` checks live state).        |
 | `dev answer <slug>` | Answer a worker's `ask_human` question and resume it. |
 | `dev diff <slug>`   | Show commits, changes, and captured token usage.      |
+| `dev walkthrough <slug>` | Read the diff in review order; ask cited questions. |
 | `dev report <slug>` | Print a read-only worker's saved Markdown report.     |
 | `dev review <slug>` | Inspect automated review status and findings.         |
 | `dev sync-pr <slug>` | Pull PR comments and failed CI into a worker.        |

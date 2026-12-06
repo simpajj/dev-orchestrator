@@ -57,16 +57,19 @@ test("dashboard list: selection moves clamp and stay visible while scrolling", (
   assert.equal(ensureSelectionVisible(0, 0, 0, 10), 0);
 });
 
-test("dashboard tabs: 1/2/3 select directly and Tab cycles", () => {
+test("dashboard tabs: 1/2/3/4 select directly and Tab cycles", () => {
   assert.equal(tabForKey("1", "review"), "logs");
   assert.equal(tabForKey("2", "logs"), "diff");
   assert.equal(tabForKey("3", "diff"), "review");
+  assert.equal(tabForKey("4", "logs"), "walkthrough");
   assert.equal(tabForKey("tab", "logs"), "diff");
   assert.equal(tabForKey("\t", "diff"), "review");
-  assert.equal(tabForKey("\t", "review"), "logs");
+  assert.equal(tabForKey("\t", "review"), "walkthrough");
+  assert.equal(tabForKey("\t", "walkthrough"), "logs");
   assert.equal(tabForKey("x", "logs"), null);
 
   assert.equal(nextTab("logs"), "diff");
   assert.equal(nextTab("diff"), "review");
-  assert.equal(nextTab("review"), "logs");
+  assert.equal(nextTab("review"), "walkthrough");
+  assert.equal(nextTab("walkthrough"), "logs");
 });
