@@ -94,6 +94,8 @@ export interface SpawnOptions {
   plan?: boolean;
   /** Read-only investigation/audit run (profile readOnly or --read-only). */
   readOnly?: boolean;
+  /** Run dev challenge automatically when implementation completes. */
+  adversarial?: boolean;
   /** Model for escalated recoveries (overrides config execution.recovery). */
   fallbackModel?: string;
   /** Thinking level for escalated recoveries. */
@@ -233,8 +235,13 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   // Validate the combination before creating or mutating any task.
   const planMode = opts.plan === true || (opts.plan === undefined && (profile?.plan ?? false));
   const readOnly = opts.readOnly === true || (opts.readOnly === undefined && (profile?.readOnly ?? false));
+  const adversarial =
+    opts.adversarial === true || (opts.adversarial === undefined && (profile?.adversarial ?? false));
   if (planMode && readOnly) {
     fail("--plan and --read-only are mutually exclusive — a plan run is already read-only");
+  }
+  if (adversarial && (planMode || readOnly)) {
+    fail("--adversarial needs an implementation run; it cannot be combined with --plan or --read-only");
   }
 
   // Prompt resolution: explicit CLI --prompt/--prompt-file, else the
@@ -384,6 +391,17 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   // carries it for plan-first runs; this covers ordinary spawns too).
   if (opts.profile && task.profile !== opts.profile) {
     task.profile = opts.profile;
+    upsertTask(taskRepos[0]!.repoRoot, task);
+  }
+  // --adversarial (or a profile's adversarial: true) is persisted so the
+  // detached supervisor runs dev challenge after implementation completes.
+  // An explicit absence leaves an existing setting intact (dev retry
+  // --from-challenge must not silently disable the next challenge).
+  if (adversarial && task.adversarial !== true) {
+    task.adversarial = true;
+    upsertTask(taskRepos[0]!.repoRoot, task);
+  } else if (opts.adversarial === false && task.adversarial) {
+    delete task.adversarial;
     upsertTask(taskRepos[0]!.repoRoot, task);
   }
   const review = opts.review === true || (profile?.review ?? false);
@@ -698,6 +716,8 @@ async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
   const review = opts.review === true || (profile?.review ?? false);
   const planMode = opts.plan === true || (opts.plan === undefined && (profile?.plan ?? false));
   const readOnly = opts.readOnly === true || (opts.readOnly === undefined && (profile?.readOnly ?? false));
+  const adversarial =
+    opts.adversarial === true || (opts.adversarial === undefined && (profile?.adversarial ?? false));
   const closing = readOnly ? "none" : opts.closing ?? profile?.closing ?? "commit";
   const sandboxOn = opts.sandbox !== "off";
   const monitorOn = opts.monitor !== "off" && exec.monitoring.enabled;
@@ -774,6 +794,12 @@ async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
     "read-only:",
     readOnly
       ? "on (worktree writes denied; final response saved as a report; no commits or PRs)"
+      : "off",
+  );
+  field(
+    "adversarial:",
+    adversarial
+      ? "on (dev challenge runs automatically after implementation completes)"
       : "off",
   );
   const reportFile = reportPath(repoPlans[0]!.repoRoot, slug);

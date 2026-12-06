@@ -23,6 +23,8 @@ export interface ResolvedProfile {
   plan: boolean;
   /** Read-only investigation/audit run: worktree writes denied, Markdown report saved. */
   readOnly: boolean;
+  /** Run dev challenge automatically when implementation completes. */
+  adversarial: boolean;
   model?: string;
   thinking?: string;
   /** Directories APFS-cloned into new worktrees (overrides worktree.cloneDirs). */
@@ -56,6 +58,7 @@ export function resolveProfile(config: Config, name: string): ResolvedProfile {
     review: cfg.review ?? false,
     plan: cfg.plan ?? false,
     readOnly: cfg.readOnly ?? false,
+    adversarial: cfg.adversarial ?? false,
     model: cfg.model,
     thinking: cfg.thinking,
     cloneDirs: cfg.cloneDirs,

@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { repoRootFrom } from "../lib/git.ts";
 import { loadConfig, resolveExecution } from "../lib/config.ts";
 import { latestWorkerRun, mutateTaskIf, resolveTask, resolutionError, type Task } from "../lib/state.ts";
@@ -5,6 +6,9 @@ import { readWorkerOutcome } from "../lib/workers/store.ts";
 import type { WorkerStatus } from "../lib/workers/classify.ts";
 import { planReviewFix } from "../lib/review/findings.ts";
 import { owningRootOf } from "../lib/review/workflow.ts";
+import { planChallengeFix } from "../lib/challenge/fix.ts";
+import { parseAttackReport } from "../lib/challenge/attack.ts";
+import type { MutantResult } from "../lib/challenge/mutate.ts";
 import { cmdSpawn, type SpawnOptions } from "./spawn.ts";
 import { fail, info } from "../lib/ui.ts";
 import { safeReadFile } from "../lib/trusted.ts";
@@ -18,6 +22,8 @@ export interface RetryOptions {
   thinking?: string;
   /** Feed the latest review's blocking findings back into the worker. */
   fromReview?: boolean;
+  /** Feed the latest challenge's failing tests and surviving mutants back. */
+  fromChallenge?: boolean;
 }
 
 export type RetryPlan =
@@ -104,6 +110,13 @@ export async function cmdRetry(opts: RetryOptions): Promise<void> {
   if (resolution.kind !== "found") fail(resolutionError(opts.slug, resolution)!);
   const { task } = resolution;
 
+  if (opts.fromReview && opts.fromChallenge) {
+    fail("--from-review and --from-challenge are mutually exclusive");
+  }
+  if (opts.fromChallenge) {
+    await retryFromChallenge(task, opts);
+    return;
+  }
   if (opts.fromReview) {
     await retryFromReview(task, opts);
     return;
@@ -134,6 +147,62 @@ export async function cmdRetry(opts: RetryOptions): Promise<void> {
     fresh: opts.fresh,
     plan: plan.planOnly ? true : undefined,
     readOnly: plan.readOnly ? true : undefined,
+  };
+  await cmdSpawn(spawnOpts);
+}
+
+/** Parse surviving-mutants.json defensively (model/artifact corruption is
+ *  not a reason to crash the fix path). */
+function readSurvivingMutants(path: string): MutantResult[] {
+  const text = safeReadFile(path);
+  if (!text) return [];
+  try {
+    const raw = JSON.parse(text) as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(
+      (entry): entry is MutantResult =>
+        typeof entry === "object" &&
+        entry !== null &&
+        typeof (entry as { file?: unknown }).file === "string" &&
+        typeof (entry as { line?: unknown }).line === "number" &&
+        typeof (entry as { description?: unknown }).description === "string" &&
+        (entry as { status?: unknown }).status === "survived",
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * --from-challenge path: read the latest challenge artifacts, compose a
+ * follow-up that contains every verified failing test, matrix
+ * counterexample, surviving-mutant location and the reproduction patch,
+ * then launch the implementation worker through the normal spawn machinery.
+ */
+async function retryFromChallenge(task: Task, opts: RetryOptions): Promise<void> {
+  const challenge = task.challenge;
+  const dir = challenge ? dirname(challenge.report) : "";
+  const reportText = challenge ? safeReadFile(challenge.report) : null;
+  const surviving = dir ? readSurvivingMutants(join(dir, "surviving-mutants.json")) : [];
+  const attackText = dir ? safeReadFile(join(dir, "attack-report.json")) : null;
+  const attack = attackText ? parseAttackReport(attackText) : null;
+  const patch = dir ? safeReadFile(join(dir, "reproduction.patch")) : null;
+  const plan = planChallengeFix({ task, reportText, survivingMutants: surviving, attack, reproductionPatch: patch });
+  if (!plan.ok) fail(plan.reason);
+
+  info(
+    `Retrying ${task.id} from challenge findings (${task.challenge!.verdict}) — ` +
+      (opts.fresh === true ? "fresh conversation." : "resuming the previous pi conversation when possible."),
+  );
+  const spawnOpts: SpawnOptions = {
+    slug: opts.slug,
+    prompt: plan.prompt,
+    review: task.workflow?.review === true,
+    sandbox: opts.sandbox,
+    model: opts.model,
+    thinking: opts.thinking,
+    fresh: opts.fresh,
+    ...(task.adversarial === true ? { adversarial: true } : {}),
   };
   await cmdSpawn(spawnOpts);
 }

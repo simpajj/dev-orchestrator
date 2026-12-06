@@ -64,6 +64,15 @@ confused deputy. It does not make the worker's own worktree or task outcome
 trustworthy in an adversarial sense — it prevents the worker from redirecting
 supervisor reads/writes to host files outside the sandbox.
 
+Adversarial challenges follow the same rule. The attack worker gets only a
+transient, worker-writable run dir; the host reads its report with
+`O_NOFOLLOW`, never writes back into that dir, and keeps the normalized,
+host-verified `attack-report.json` in the host-owned challenge artifact tree.
+Challenge scratch dirs (including copied `pi-agent/auth.json`) are deleted
+after the run. Mutation test commands and host re-verification run under the
+Seatbelt prefix — a repo test script or adversarial command cannot become an
+unsandboxed host execution. Artifact files are mode `0600` and redacted.
+
 ## Cross-task read isolation
 
 Workers do not share a read boundary with other tasks:

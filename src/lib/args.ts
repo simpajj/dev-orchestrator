@@ -63,6 +63,8 @@ export const VALUE_FLAGS = new Set([
   "issue",
   "add-context",
   "rm-context",
+  "focus",
+  "mode",
   "ask",
   "width",
   "diffs",

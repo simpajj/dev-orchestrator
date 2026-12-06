@@ -11,7 +11,7 @@ test("overview: commands are complete and internal commands stay hidden", () => 
     "status", "logs", "report", "diff", "walkthrough", "wait", "watch", "cost", "retro",
     "list", "ui",
     "answer",
-    "review", "sync-pr", "merge", "audit",
+    "review", "challenge", "sync-pr", "merge", "audit",
     "sandbox",
     "edit", "clean", "doctor",
   ]);
@@ -106,7 +106,7 @@ test("spawn help: common options separate from advanced options — nothing lost
 test("command help: lifecycle distinctions are explicit", () => {
   // stop keeps the worktree and task — clean removes them
   assert.match(commandHelp("stop")!, /worktree, branch and\s*\n?task record are kept/s);
-  assert.match(commandHelp("clean")!, /Removes the task's worktrees and branches and its record/);
+  assert.match(commandHelp("clean")!, /Removes the task's worktrees[\s\S]*challenge artifacts[\s\S]*record/);
   // detach keeps the session; restart resumes inside it
   assert.match(commandHelp("detach")!, /session \(Rex\/tmux\) and its shell pane stay/);
   assert.match(commandHelp("restart")!, /resumes, so\s*\n?the agent keeps its memory/s);
@@ -115,6 +115,20 @@ test("command help: lifecycle distinctions are explicit", () => {
   assert.match(commandHelp("retry")!, /Completed runs\s*\n?belong to the task/);
   // start resumes the previous conversation unless --fresh
   assert.match(commandHelp("start")!, /Resumes the previous pi conversation unless --fresh/);
+});
+
+test("challenge help: both phases, verdicts, artifacts and the retry loop", () => {
+  const t = commandHelp("challenge")!;
+  assert.match(t, /--focus <area>/);
+  assert.match(t, /--mode all\|attack\|mutate/);
+  assert.match(t, /killed/);
+  assert.match(t, /survived/);
+  assert.match(t, /broken/);
+  assert.match(t, /weak_tests/);
+  assert.match(t, /reproduction\.patch/);
+  assert.match(t, /dev retry <slug> --from-challenge/);
+  assert.match(commandHelp("spawn")!, /--adversarial/);
+  assert.match(commandHelp("retry")!, /--from-challenge/);
 });
 
 test("retro help: deterministic summary, JSON, and the immutable security boundaries", () => {

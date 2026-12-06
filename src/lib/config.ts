@@ -49,6 +49,29 @@ export interface ExecutionLimits {
   maxEstimatedCostUsd: number | null;
 }
 
+/** Adversarial challenge settings (dev challenge / dev spawn --adversarial). */
+export interface ChallengeConfig {
+  /** Maximum diff-scoped mutants to try per challenge (default 25). */
+  maxMutants?: number;
+  /** Per-mutant test-run deadline in seconds (default 120). */
+  mutantTimeoutSeconds?: number;
+  /** Whole adversarial-agent pass deadline in seconds (default 900). */
+  attackTimeoutSeconds?: number;
+  /**
+   * Explicit verification command. A string runs through the shell; an
+   * array is executed directly. When absent, the repo's own test script is
+   * discovered (package.json test:unit/test, then Makefile test).
+   */
+  testCommand?: string | string[];
+}
+
+export interface ResolvedChallengeConfig {
+  maxMutants: number;
+  mutantTimeoutSeconds: number;
+  attackTimeoutSeconds: number;
+  testCommand?: string | string[];
+}
+
 /** The `execution` config block: monitoring, recovery, language, process
  *  supervision and budget limits. Every field optional; defaults below. */
 export interface ExecutionConfig {
@@ -62,6 +85,8 @@ export interface ExecutionConfig {
   limits?: Partial<ExecutionLimits>;
   /** Read-only research sub-agents (subagent_research tool). */
   subagent?: SubagentConfig;
+  /** Adversarial verification (dev challenge). */
+  challenge?: ChallengeConfig;
 }
 
 export interface Config {
@@ -162,6 +187,8 @@ export interface ProfileConfig {
    * the closing instruction is forced to "none".
    */
   readOnly?: boolean;
+  /** Run dev challenge automatically when implementation completes. */
+  adversarial?: boolean;
   /** Default model override for tasks spawned with this profile. */
   model?: string;
   /** Default thinking-level override for tasks spawned with this profile. */
@@ -192,6 +219,12 @@ export const DEFAULT_EXECUTION_LIMITS: ExecutionLimits = {
   maxEstimatedCostUsd: null,
 };
 
+export const DEFAULT_CHALLENGE_CONFIG: ResolvedChallengeConfig = {
+  maxMutants: 25,
+  mutantTimeoutSeconds: 120,
+  attackTimeoutSeconds: 900,
+};
+
 /**
  * Fully-resolved execution config (defaults + file overrides).
  */
@@ -202,6 +235,30 @@ export interface ResolvedExecution {
   process: ProcessTimeouts;
   limits: ExecutionLimits;
   subagent: ResolvedSubagentConfig;
+  challenge: ResolvedChallengeConfig;
+}
+
+function positiveInt(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+}
+
+function nonNegativeInt(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
+}
+
+function resolveChallengeConfig(config: ChallengeConfig | undefined): ResolvedChallengeConfig {
+  return {
+    maxMutants: nonNegativeInt(config?.maxMutants, DEFAULT_CHALLENGE_CONFIG.maxMutants),
+    mutantTimeoutSeconds: positiveInt(
+      config?.mutantTimeoutSeconds,
+      DEFAULT_CHALLENGE_CONFIG.mutantTimeoutSeconds,
+    ),
+    attackTimeoutSeconds: positiveInt(
+      config?.attackTimeoutSeconds,
+      DEFAULT_CHALLENGE_CONFIG.attackTimeoutSeconds,
+    ),
+    ...(config?.testCommand !== undefined ? { testCommand: config.testCommand } : {}),
+  };
 }
 
 export function resolveExecution(exec: ExecutionConfig | undefined): ResolvedExecution {
@@ -215,6 +272,7 @@ export function resolveExecution(exec: ExecutionConfig | undefined): ResolvedExe
     process: { ...DEFAULT_PROCESS_TIMEOUTS, ...exec?.process },
     limits: { ...DEFAULT_EXECUTION_LIMITS, ...exec?.limits },
     subagent: resolveSubagentConfig(exec?.subagent),
+    challenge: resolveChallengeConfig(exec?.challenge),
   };
 }
 

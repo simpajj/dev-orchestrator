@@ -86,6 +86,11 @@ const SECTIONS: HelpSection[] = [
     title: "Review & merge",
     commands: [
       { name: "review", args: "<slug>", summary: "show review status and findings" },
+      {
+        name: "challenge",
+        args: "<slug>",
+        summary: "adversarial: attack tests + mutation testing",
+      },
       { name: "sync-pr", args: "<slug>", summary: "pull PR comments and failed CI into a worker" },
       { name: "merge", args: "<slug>", summary: "merge the task locally; nothing is ever pushed" },
       { name: "audit", summary: "verify the integrity of the merge audit log" },
@@ -226,6 +231,12 @@ Common options:
   --review
       Opt into the implementation → review workflow: when the worker
       completes, an agent review launches and dev wait covers both.
+  --adversarial
+      Run dev challenge automatically after a successful implementation:
+      diff-scoped mutation testing plus an adversarial attack/matrix pass
+      in disposable detached worktrees. The verdict is recorded on the
+      task (broken / weak_tests / survived) for dev status, dev ui and
+      dev retry --from-challenge. Profiles may set adversarial: true.
   --plan
       Plan-first execution for high-risk tasks: the worker runs READ-ONLY
       (the sandbox denies writes to the worktree) and produces a concise
@@ -352,7 +363,7 @@ dev restart <slug> to apply them now.`,
 
 Usage:
   dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
-            [--from-review]
+            [--from-review | --from-challenge]
 
 Re-runs the task's last headless run with the SAME prompt, recomposed with
 the current conventions, context and model — intended for failed or
@@ -372,6 +383,14 @@ Options:
       execution.recovery.maxReviewFixAttempts in ~/.dev/config.json
       (default 2) — so the review → fix → re-review loop cannot spin
       forever.
+
+  --from-challenge
+      Re-enter the worker with the LATEST challenge artifacts instead of
+      the original prompt: verified failing attack/matrix tests, matrix
+      counterexamples, surviving-mutant file:line locations, and the
+      reproduction test patch. The worker must fix the implementation and
+      harden the weak tests. Refuses when there is no challenge, when the
+      verdict is survived (nothing to fix), or when the worker is active.
 
   --from-review refuses (with the reason) when:
     - the task has no review run,
@@ -620,6 +639,65 @@ Examples:
   dev answer fix-login           # interactive prompt, options included
   dev answer fix-login 2         # choose option 2`,
 
+  challenge: `dev challenge — try to break the implementation and its tests
+
+Usage:
+  dev challenge <slug> [--focus <area>] [--mode all|attack|mutate]
+            [--model <id>] [--thinking <level>]
+
+Runs adversarial verification against the task's current HEAD in a
+DISPOSABLE DETACHED worktree. The task's real worktree and branch are never
+modified; the ephemeral checkout is always removed, including on error.
+
+Modes:
+  all       mutation testing, then the attack/matrix pass (default)
+  mutate    deterministic diff-scoped mutation testing only
+  attack    adversarial agent only, using existing evidence
+
+Phase 1 — mutation testing (zero-dependency, deterministic):
+  Parses the task's diff against its merge-base, picks added/modified
+  executable lines in non-test source files, and applies one small
+  single-line mutation at a time: ===/!==, >/<=, &&/||, negated if
+  conditions, removed early return/throw guards, boolean flips. It runs the
+  repo's own test command against each mutant and records killed (tests
+  failed), survived (tests still passed — weak assertion or missing test),
+  timeout, or error. Mutants are capped by execution.challenge.maxMutants
+  (default 25), prioritising security/branching logic.
+
+Phase 2 — attack & matrix (agentic):
+  A sandboxed Pi worker reads the same diff (plus surviving mutants) and:
+    1. writes targeted failing reproduction tests for authz bypasses,
+       cross-tenant leaks, boundary conditions, state corruption and
+       unhandled error paths (narrowed by --focus);
+    2. writes fast cartesian-product / property tests for pure policies,
+       permission checks, validators, parsers and calculations;
+    3. runs them with the repo's verification commands.
+  The host re-runs every reported failing command. Only commands that
+  actually exit non-zero count as verified breaks; other concerns are
+  reported separately as unverified.
+
+Options:
+  --focus <area>       Prioritise one risk area (e.g. "tenant isolation").
+  --mode <mode>        all (default) | attack | mutate.
+  --model <id>         Model for the adversarial worker.
+  --thinking <level>   Thinking level for the adversarial worker.
+
+Verdict:
+  broken       at least one verified failing attack/matrix test
+  weak_tests   no verified break, but at least one surviving mutant
+  survived     every attack repelled and every mutant killed
+
+Artifacts live under
+~/.dev/projects/<repo-key>/challenges/<task-id>/:
+  report.md, mutants.json, surviving-mutants.json,
+  attack-report.json, reproduction.patch
+These are host-owned, redacted, no-follow, 0600; worker scratch dirs are
+removed after the run. dev clean removes the challenge tree.
+
+Next after broken/weak_tests: dev retry <slug> --from-challenge
+
+`,
+
   review: `dev review — show review status and findings
 
 Usage:
@@ -689,8 +767,9 @@ fails verification (for scripting).`,
 Usage:
   dev clean <slug> [--yes] [--force]
 
-Removes the task's worktrees and branches and its record. Refuses dirty
-worktrees unless --force. Stops the task's session if one is running.`,
+Removes the task's worktrees, branches, challenge artifacts and its record.
+Refuses dirty worktrees unless --force. Stops the task's session if one is
+running.`,
 
   doctor: `dev doctor — diagnose lifecycle problems across all projects
 

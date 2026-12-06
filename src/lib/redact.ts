@@ -110,7 +110,7 @@ export function redactJsonlLine(line: string): string {
   }
 }
 
-function redactJsonValue(value: unknown): unknown {
+export function redactJsonValue(value: unknown): unknown {
   if (typeof value === "string") return redactSecrets(value);
   if (Array.isArray(value)) return value.map(redactJsonValue);
   if (value !== null && typeof value === "object") {

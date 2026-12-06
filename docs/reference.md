@@ -40,7 +40,7 @@ dev new <slug> [--base <ref>[,<repo>:<ref>…]] [--repos <path>[:<path>…]]
 dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
           [--profile <name>] [--base <ref>] [--model <id>] [--thinking <level>]
           [--raw] [--context <path>] [--repos <path>[:<path>…]]
-          [--sandbox=off] [--review] [--plan] [--read-only]
+          [--sandbox=off] [--review] [--adversarial] [--plan] [--read-only]
           [--backend auto|rex|tmux]
           [--fallback-model <id>] [--fallback-thinking <level>] [--monitor=off]
           [--dry-run]
@@ -70,6 +70,11 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
     --review
         Opt into the implementation → review workflow: when the worker
         completes, an agent review launches and dev wait covers both.
+    --adversarial
+        Run dev challenge automatically after a successful implementation:
+        diff-scoped mutation testing plus an adversarial attack/matrix pass
+        in disposable detached worktrees. The verdict is stored on the task
+        for dev status / dev ui. Profiles may set adversarial: true.
     --plan
         Plan-first execution for high-risk tasks: the worker runs READ-ONLY
         (the sandbox denies writes to the worktree) and produces a concise
@@ -165,7 +170,7 @@ dev approve <slug>
     created, the task stays awaiting approval and dev approve can be re-run.
 
 dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
-          [--from-review]
+          [--from-review | --from-challenge]
     Re-run the last headless worker with its ORIGINAL prompt, recomposed
     with current conventions/context/model. Resumes the previous pi
     conversation when the last run did not complete; --fresh starts clean.
@@ -244,7 +249,8 @@ dev restart <slug> [--sandbox=off]
 ```text
 dev status [slug] [--deep]
     Show tasks; --deep also checks live state and flags stalled or
-    runaway workers; single-task view includes captured usage. Tasks
+    runaway workers; single-task view includes captured usage and the
+    latest challenge verdict (broken / weak_tests / survived). Tasks
     waiting on ask_human appear in a banner as status needs_input, with
     the pending question, options and the exact dev answer command.
 
@@ -372,8 +378,8 @@ dev ui [--repo <path>]
     every project like dev list. --repo scopes it to one project from
     anywhere.
 
-    The left pane lists task slug, status marker, review status and captured
-    cost/usage. The right pane previews the selected task on one of four
+    The left pane lists task slug, status marker, review status, challenge
+    verdict (when present) and captured cost/usage. The right pane previews the selected task on one of four
     tabs: Logs (dev logs), Diff (dev diff --stat), Review (dev review), or
     Walkthrough (the cached dev walkthrough). The task list and active
     preview refresh every 2 seconds; selection and preview scroll are
@@ -407,6 +413,51 @@ dev ui [--repo <path>]
 ### Review and merge
 
 ```text
+dev challenge <slug> [--focus <area>] [--mode all|attack|mutate]
+              [--model <id>] [--thinking <level>]
+    Try to break the task's implementation and prove whether its tests are
+    real. Runs against the task's current HEAD in a DISPOSABLE DETACHED
+    worktree; the task's real worktree and branch are never modified, and
+    the ephemeral checkout is always removed, including on error.
+
+    --mode all       mutation testing then the attack/matrix pass (default)
+    --mode mutate    deterministic diff-scoped mutation testing only
+    --mode attack    adversarial agent only
+    --focus <area>   prioritize one risk area (e.g. "tenant isolation")
+    --model <id>     model for the adversarial worker
+    --thinking <level>
+                     thinking level for the adversarial worker
+
+    Phase 1 parses the diff against its merge-base, selects added/modified
+    executable lines in non-test source files, and applies small deterministic
+    single-line mutations one at a time: ===/!==, >/<=, &&/||, negated if
+    conditions, removed early return/throw guards, boolean flips. Each mutant
+    runs the repo's verification command and is recorded as killed (tests
+    failed), survived (tests still passed — weak/missing test), timeout, or
+    error. Budget: execution.challenge.maxMutants (default 25), prioritized
+    toward security/branching logic.
+
+    Phase 2 runs a sandboxed Pi worker in the same ephemeral worktree. It
+    writes targeted failing reproduction tests for authz bypasses,
+    cross-tenant leaks, boundaries, state corruption and unhandled error
+    paths, plus fast cartesian-product/property tests for pure policies,
+    permission checks, validators, parsers and calculations. It runs them
+    with the repo's own commands; the host re-runs every reported failing
+    command and counts only actual non-zero exits as verified breaks.
+    Unverified concerns are reported separately.
+
+    Verdict: broken (≥1 verified failing attack/matrix test) > weak_tests
+    (≥1 surviving mutant, no verified break) > survived (all mutants killed
+    and all attacks repelled).
+
+    Artifacts: ~/.dev/projects/<repo-key>/challenges/<task-id>/ —
+    report.md, mutants.json, surviving-mutants.json, attack-report.json,
+    reproduction.patch. Files are host-owned (atomic, no-follow, mode
+    0600, redacted); worker scratch dirs and credential copies are removed
+    after each run, and dev clean removes the challenge tree.
+
+    Next when broken/weak_tests: dev retry <slug> --from-challenge
+
 dev review <slug> [--retry] [--force]
     Show review status and findings (blocking/minor) from the last review
     run. --retry relaunches a failed review; --force launches a review now,
@@ -463,9 +514,9 @@ dev edit <slug> [--add-context <dir>[:<dir>…]] [--rm-context <dir>…]
     for a live session, run dev restart <slug> to apply them now.
 
 dev clean <slug> [--yes] [--force]
-    Remove the worktree, branch, and task. Refuses dirty worktrees unless
-    --force. Stops the task's session if one is running. Before removing the
-    task record, appends one redacted record to the telemetry ledger
+    Remove the worktree, branch, challenge artifacts, and task. Refuses dirty
+    worktrees unless --force. Stops the task's session if one is running.
+    Before removing the task record, appends one redacted record to the telemetry ledger
     (~/.dev/telemetry/runs.jsonl) for dev retro. Telemetry failure is a
     warning, never a cleanup blocker.
 
@@ -506,6 +557,7 @@ Configuration lives in `~/.dev/`:
 | `projects/<repo-key>/tasks.json` | Task state (source of truth). See [Architecture](architecture.md#task-state-and-persistence). |
 | `projects/<repo-key>/reports/<task-id>.md` | Read-only worker reports (`dev report`). |
 | `projects/<repo-key>/walkthroughs/<task-id>.json` | Cached semantic review walkthroughs (`dev walkthrough`). |
+| `projects/<repo-key>/challenges/<task-id>/` | Adversarial challenge artifacts (`dev challenge`). |
 | `reviews/<task-id>/` | Automated review findings. |
 | `audit/` | Merge audit log and signing key. |
 
@@ -529,6 +581,7 @@ Configuration lives in `~/.dev/`:
       "promptFile": "~/.dev/profiles/bug-fix.md",
       "closing": "pr",
       "review": false,
+      "adversarial": false,
       "model": "z-ai/glm-5.3-flash",
       "thinking": "max",
       "cloneDirs": ["node_modules"]
@@ -556,7 +609,13 @@ Configuration lives in `~/.dev/`:
     "language": { "enabled": true, "expectedLanguage": "en" },
     "process": { "commandTimeoutSeconds": 600, "terminationGraceSeconds": 5, "cleanupTimeoutSeconds": 10 },
     "limits": { "maxDurationMinutes": null, "maxEstimatedCostUsd": null },
-    "subagent": { "model": null, "maxDurationSeconds": 120, "maxCallsPerRun": 5 }
+    "subagent": { "model": null, "maxDurationSeconds": 120, "maxCallsPerRun": 5 },
+    "challenge": {
+      "maxMutants": 25,
+      "mutantTimeoutSeconds": 120,
+      "attackTimeoutSeconds": 900
+      // "testCommand": "npm run test:unit"
+    }
   }
 }
 ```
@@ -571,6 +630,7 @@ Configuration lives in `~/.dev/`:
 - `sandbox.toolGrants` — brokered capabilities for workers. See [Security](security.md#tool-grants).
 - `execution` — monitoring, recovery, language, process, limit and research-sub-agent settings. See [Execution](execution.md#execution-monitoring-and-recovery).
 - `execution.subagent.model` — fast/cheap model for `subagent_research`; `null`/absent uses the task's model. `execution.subagent.maxDurationSeconds` (default 120) is the hard deadline per sub-agent call; `execution.subagent.maxCallsPerRun` (default 5) caps delegated research per parent run. Sub-agent token usage and cost are attributed to the parent run. See [Read-only research sub-agents](execution.md#read-only-research-sub-agents-subagent_research).
+- `execution.challenge` — adversarial verification settings. `maxMutants` caps diff-scoped mutants per challenge (default 25); `mutantTimeoutSeconds` is the per-mutant test deadline (default 120); `attackTimeoutSeconds` bounds the adversarial worker (default 900). `testCommand` overrides verification-command discovery: a string runs through the shell, an array runs directly. When absent, dev uses package.json `test:unit`/`test`, then a Makefile `test` target. See [Workflows](workflows.md#adversarial-verification).
 
 ### Commit, PR and report conventions
 

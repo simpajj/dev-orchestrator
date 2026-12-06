@@ -186,6 +186,21 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
       );
       info(`  Workflow        ${wf.stage === "done" ? "implement → review → done" : `implement → ${wf.stage}`}`);
     }
+    // Adversarial challenge verdict (dev challenge / --adversarial).
+    if (task.challenge) {
+      const c = task.challenge;
+      const m = c.mutants;
+      const a = c.attack;
+      info(
+        `  Challenge       ${c.verdict}` +
+          (a ? ` · ${a.verified} verified break(s), ${a.unverified} unverified` : "") +
+          (m ? ` · ${m.survived} surviving mutant(s)` : ""),
+      );
+      info(`  Challenge file  ${c.report}`);
+      if (c.verdict !== "survived") {
+        info(`  Challenge fix   dev retry ${task.id} --from-challenge`);
+      }
+    }
     // Plan-first: the decision point (and only it) gets an actionable hint.
     if (task.plan && task.status === "awaiting_approval") {
       info(`  Plan            ${task.plan.file}`);

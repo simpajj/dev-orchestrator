@@ -172,6 +172,7 @@ dev spawn --issue acme-123 --profile bug-fix
       "promptFile": "~/.dev/profiles/bug-fix.md",
       "closing": "pr",
       "review": false,
+      "adversarial": false,
       "model": "z-ai/glm-5.3-flash",
       "thinking": "max"
     }
@@ -187,6 +188,7 @@ dev spawn --issue acme-123 --profile bug-fix
 | `review` | Opt into the implementation → review workflow (like `--review`). |
 | `plan` | Plan-first execution (like `--plan`): the spawn produces a reviewable plan and stops at `awaiting_approval`; `dev approve` implements it. |
 | `readOnly` | Read-only investigation/audit run (like `--read-only`): worktree writes denied, report conventions instead of commit/PR conventions, final response saved under `reports/`. Implies `closing: "none"`. |
+| `adversarial` | Run `dev challenge` automatically after a successful implementation (like `--adversarial`). |
 | `model` / `thinking` | Defaults for tasks spawned with this profile. |
 | `cloneDirs` | Untracked directories APFS-cloned into new worktrees (overrides `worktree.cloneDirs`). See [Reference](reference.md#configjson). |
 
@@ -297,6 +299,104 @@ Use `--review` with `dev spawn` or `dev start` to run implementation followed by
 - `dev wait` waits for both implementation and review unless `--impl-only` is supplied.
 
 Set `requireReview: true` in `~/.dev/policy.json` to prevent merges without a completed review workflow.
+
+## Adversarial verification
+
+A passing test suite is not proof that the implementation is correct or that
+the tests are meaningful. `dev challenge` attacks a completed task from three
+angles, all local-first and all inside a **disposable detached worktree** at
+the task's current HEAD. The task's real worktree and branch are never
+modified, and the ephemeral checkout is removed on exit or error.
+
+```sh
+dev challenge fix-login
+dev challenge fix-login --focus "tenant isolation"
+dev challenge fix-login --mode mutate     # deterministic mutation testing only
+dev challenge fix-login --mode attack     # agentic attacks only
+
+# Or run the whole challenge automatically after implementation:
+dev spawn fix-login --prompt "..." --adversarial
+# a profile may set adversarial: true
+```
+
+### Phase 1 — diff-scoped mutation testing
+
+The challenge parses the task's diff against its merge-base and selects
+added/modified executable lines in non-test source files. It skips comments,
+imports and test files, then applies small deterministic single-line mutations
+one at a time: `===`/`!==`, `>`/`<=`, `&&`/`||`, negated `if` conditions,
+removed early `return`/`throw` guards, and boolean flips.
+
+For each mutant it runs the repository's own verification command and records:
+
+| Result | Meaning |
+|---|---|
+| `killed` | Tests failed — the suite noticed the change. |
+| `survived` | Tests still passed — a weak assertion or a missing test. |
+| `timeout` | The test command exceeded the per-mutant deadline. |
+| `error` | The mutant could not be evaluated (no command, stale line, baseline failure). |
+
+Mutants are capped by `execution.challenge.maxMutants` (default 25) and
+prioritised toward security and branching logic. If the unmutated baseline
+already fails, mutants are reported as `error`, never as false survivors.
+
+### Phase 2 — attack tests and matrix/property probing
+
+A sandboxed Pi worker runs in the same disposable worktree under the existing
+Seatbelt profile. It reads the diff and any surviving mutants and:
+
+1. writes targeted reproduction tests for concrete high-risk failure modes —
+   authorization bypasses, cross-tenant leaks, boundary/off-by-one errors,
+   state corruption, and unhandled error paths (`--focus` narrows this);
+2. writes fast cartesian-product or property tests whenever the diff changes
+   a pure policy, permission check, validator, parser, or calculation — for
+   example sweeping `actorRole × tenantMatch × targetState × edgeValues` and
+   asserting the core invariants across the full matrix;
+3. runs everything with the repository's verification commands.
+
+The host re-runs every reported failing command. Only commands that actually
+exit non-zero are reported as **verified breaks**. Everything else is kept
+separately as an unverified concern.
+
+### Verdict, artifacts and the retry loop
+
+The overall verdict is:
+
+- `broken` — at least one verified failing attack/matrix test;
+- `weak_tests` — no verified break, but at least one surviving mutant;
+- `survived` — every attack repelled and every mutant killed.
+
+`dev status <slug>` and `dev ui` surface the verdict. Artifacts live under
+`~/.dev/projects/<repo-key>/challenges/<task-id>/`:
+
+```text
+report.md             verdict, verified breaks, surviving mutants, concerns
+mutants.json          every mutant and its classification
+surviving-mutants.json file:line + diff snippet for weak-test locations
+attack-report.json    host-verified breaks + unverified concerns
+reproduction.patch    generated tests that fail against the implementation
+```
+
+The artifact files are host-owned, written atomically with no-follow semantics,
+mode `0600`, and passed through the standard secret-redaction rules. The
+worker-writable attack/verification scratch dirs (including their seeded
+`pi-agent/auth.json` credential copies) are removed after the run; only the
+five artifact files remain. `dev clean <slug>` removes the challenge tree with
+the rest of the task state. Both mutation tests and host re-verification run
+inside Seatbelt, never as raw host commands.
+
+When the verdict is `broken` or `weak_tests`, feed everything back into the
+implementation worker:
+
+```sh
+dev retry fix-login --from-challenge
+```
+
+The follow-up contains the verified failing tests, matrix counterexamples,
+surviving-mutant locations, and the reproduction test patch. The worker must
+fix the implementation and harden the weak tests, then commit. It refuses a
+`survived` challenge (nothing to fix), an active worker, or a task without
+artifacts.
 
 ## Semantic review walkthroughs
 

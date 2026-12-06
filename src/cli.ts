@@ -25,6 +25,7 @@ import { cmdWait, type WaitOptions } from "./commands/wait.ts";
 import { cmdDoctor, type DoctorOptions } from "./commands/doctor.ts";
 import { cmdWatch, type WatchOptions as WatchCmdOptions } from "./commands/watch.ts";
 import { cmdRetry, type RetryOptions } from "./commands/retry.ts";
+import { cmdChallenge, type ChallengeOptions } from "./commands/challenge.ts";
 import { cmdCost } from "./commands/cost.ts";
 import { cmdRetro, type RetroOptions } from "./commands/retro.ts";
 import { cmdReview, type ReviewOptions } from "./commands/review.ts";
@@ -159,8 +160,27 @@ async function main(): Promise<void> {
         model: str(flags, "model"),
         thinking: str(flags, "thinking"),
         fromReview: bool(flags, "from-review"),
+        fromChallenge: bool(flags, "from-challenge"),
       };
       await cmdRetry(opts);
+      return;
+    }
+    case "challenge": {
+      const slug = positional[0];
+      if (!slug) usageExit("challenge");
+      const modeRaw = str(flags, "mode") ?? "all";
+      if (modeRaw !== "all" && modeRaw !== "attack" && modeRaw !== "mutate") {
+        console.error('dev challenge: --mode must be "all", "attack", or "mutate"');
+        process.exit(1);
+      }
+      const opts: ChallengeOptions = {
+        slug,
+        focus: str(flags, "focus"),
+        mode: modeRaw,
+        model: str(flags, "model"),
+        thinking: str(flags, "thinking"),
+      };
+      await cmdChallenge(opts);
       return;
     }
     case "cost": {
@@ -262,6 +282,7 @@ async function main(): Promise<void> {
         monitor: str(flags, "monitor"),
         plan: bool(flags, "plan") ? true : undefined,
         readOnly: bool(flags, "read-only") ? true : undefined,
+        adversarial: bool(flags, "adversarial") ? true : undefined,
         dryRun: bool(flags, "dry-run"),
       };
       await cmdSpawn(opts);

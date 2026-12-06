@@ -24,6 +24,7 @@ import {
 import { descendantsOf, killPids, listProcessTable, pidsMatching } from "../lib/proctree.ts";
 import type { GitEvidence } from "../lib/monitor/handoff.ts";
 import { eventsPathForRun, runShPathForRun } from "../lib/trusted.ts";
+import { runAutoChallenge } from "../lib/challenge/run.ts";
 
 const run = promisify(execFile);
 
@@ -56,6 +57,9 @@ export async function cmdSupervisor(taskId: string): Promise<void> {
     // only applies while the task is still running).
     await finalizePlanIfRequested(taskId, deps, outcome.status);
     recordOutcome(taskId, outcome, deps);
+    if (outcome.status === "completed") {
+      await runAutoChallenge(taskId, deps.log);
+    }
     result = { stage: "implementation", implOutcome: outcome.status, reviewOutcome: null, stopped: true };
   } else {
     result = await runWorkflow(taskId, await buildWorkflowDeps(taskId));
@@ -266,5 +270,6 @@ export async function buildWorkflowDeps(taskId: string): Promise<WorkflowDeps> {
       if (result.status === "unknown" && !result.summary) return null;
       return { status: result.status, reason: result.reason };
     },
+    runAdversarial: (id) => runAutoChallenge(id, (line) => console.error(line)),
   };
 }

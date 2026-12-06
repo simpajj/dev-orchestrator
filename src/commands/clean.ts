@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { promisify } from "node:util";
 import {
   branchExists,
@@ -38,7 +38,7 @@ async function gitRootFor(repoRoot: string): Promise<string | null> {
 }
 import { backendForTask, backendKindOfTask } from "../lib/backends/index.ts";
 import { appendTelemetryRecord, extractTelemetryRecord, type TelemetryRunRecord } from "../lib/telemetry.ts";
-import { findTask, findTaskAnywhere, removeTask, reposOf, type Task } from "../lib/state.ts";
+import { challengeDir, findTask, findTaskAnywhere, removeTask, reposOf, type Task } from "../lib/state.ts";
 import { confirm, fail, info } from "../lib/ui.ts";
 
 export interface CleanOptions {
@@ -167,6 +167,21 @@ export async function cmdClean(opts: CleanOptions): Promise<void> {
       info(
         `Warning: could not archive telemetry (${err instanceof Error ? err.message : String(err)}); ` +
           "continuing with cleanup.",
+      );
+    }
+  }
+
+  // Challenge artifacts live outside the worktree and contain the
+  // adversarial report/patch plus (in older runs) transient run scratch.
+  const challengeRoot = repos[0] ? challengeDir(repos[0].repoRoot, task.id) : null;
+  if (challengeRoot && existsSync(challengeRoot)) {
+    try {
+      rmSync(challengeRoot, { recursive: true, force: true });
+      info(`Removed challenge artifacts ${challengeRoot}`);
+    } catch (err) {
+      info(
+        `Warning: could not remove challenge artifacts (${err instanceof Error ? err.message : String(err)}) — ` +
+          "remove manually if needed",
       );
     }
   }

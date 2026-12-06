@@ -100,6 +100,11 @@ export function reviewStatusLabel(task: Task): string {
   return task.workflow?.reviewStatus ?? "–";
 }
 
+/** Challenge verdict; an en dash until the task has been challenged. */
+export function challengeStatusLabel(task: Task): string {
+  return task.challenge?.verdict ?? "–";
+}
+
 /** Compact cost/token column: "$0.42 51.3k", "14t", or "-". */
 export function compactUsage(usage: UsageSummary | null): string {
   if (!usage) return "-";
@@ -142,7 +147,10 @@ function usageFields(entry: DashboardEntry): [string, string] {
 export function taskMetadata(entry: DashboardEntry): string {
   const status = taskStatusView(entry).label;
   const [cost, measure] = usageFields(entry);
-  return [status, `review: ${reviewStatusLabel(entry.task)}`, cost, measure].join(META_SEPARATOR);
+  const parts = [status, `review: ${reviewStatusLabel(entry.task)}`];
+  if (entry.task.challenge) parts.push(`challenge: ${challengeStatusLabel(entry.task)}`);
+  parts.push(cost, measure);
+  return parts.join(META_SEPARATOR);
 }
 
 /** Aliases with explicit names for callers that format the metadata line. */

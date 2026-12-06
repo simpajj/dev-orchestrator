@@ -50,6 +50,41 @@ export interface TaskRepo {
 
 export type WorkerRole = "implementation" | "review";
 
+/** Overall verdict of an adversarial challenge (dev challenge). */
+export type ChallengeVerdict = "broken" | "weak_tests" | "survived";
+
+/** Techniques a challenge run may include. */
+export type ChallengeMode = "all" | "attack" | "mutate";
+
+/**
+ * Result of the most recent adversarial challenge for a task. Presented in
+ * dev status and dev ui; dev retry --from-challenge reads the full artifacts
+ * from the challenge directory named here.
+ */
+export interface TaskChallenge {
+  verdict: ChallengeVerdict;
+  /** ISO timestamp when the challenge finished. */
+  finishedAt: string;
+  /** HEAD commit the challenge ran against (auto-challenges skip an
+   *  unchanged HEAD on supervisor re-entry). */
+  head?: string;
+  /** Human-readable report (absolute path). */
+  report: string;
+  mutants?: {
+    total: number;
+    killed: number;
+    survived: number;
+    timeout: number;
+    error: number;
+  };
+  attack?: {
+    /** Failing tests the host re-ran and confirmed fail. */
+    verified: number;
+    /** Model-reported concerns without a verified failing test. */
+    unverified: number;
+  };
+}
+
 /** Plan-first execution (dev spawn --plan → dev plan → dev approve). */
 export interface TaskPlan {
   /** Absolute path of the persisted plan (plans/<task-id>.md). */
@@ -111,6 +146,13 @@ export interface Task {
    * review → fix → re-review loop cannot spin forever. Absent = 0.
    */
   reviewFixAttempts?: number;
+  /**
+   * Run an adversarial challenge automatically after implementation
+   * completes (dev spawn --adversarial / profile adversarial: true).
+   */
+  adversarial?: boolean;
+  /** Most recent adversarial challenge result (dev challenge). */
+  challenge?: TaskChallenge;
   /**
    * Execution-reliability bookkeeping (monitoring/recovery), owned by the
    * detached supervisor. Additive-optional: older records read as absent.
@@ -261,6 +303,21 @@ export function reportsDir(repoRoot: string): string {
 /** Path of the saved report for one task. */
 export function reportPath(repoRoot: string, taskId: string): string {
   return join(reportsDir(repoRoot), `${taskId}.md`);
+}
+
+/** Adversarial challenge artifacts for a project. */
+export function challengesDir(repoRoot: string): string {
+  return join(projectDir(repoRoot), "challenges");
+}
+
+/** Artifact directory for one task's challenges (~/.dev/projects/<key>/challenges/<task-id>). */
+export function challengeDir(repoRoot: string, taskId: string): string {
+  return join(challengesDir(repoRoot), taskId);
+}
+
+/** Path of the human-readable challenge report. */
+export function challengeReportPath(repoRoot: string, taskId: string): string {
+  return join(challengeDir(repoRoot, taskId), "report.md");
 }
 
 function stateDir(repoRoot: string): string {

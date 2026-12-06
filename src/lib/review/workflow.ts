@@ -58,6 +58,12 @@ export interface WorkflowDeps {
    * the current run lineage. Absent → plain awaitWorkerOutcome polling.
    */
   monitorImpl?(taskId: string): Promise<{ status: string; reason?: string } | null>;
+  /**
+   * Optional adversarial challenge after a completed implementation and
+   * before the review launches (dev spawn --adversarial). Failures are
+   * logged by the implementation; they never block the review.
+   */
+  runAdversarial?(taskId: string, task: Task): Promise<void>;
 }
 
 /** Owning state-file repo root (normalised tasks carry repos[0]). */
@@ -247,6 +253,9 @@ export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<W
         return { stage: "implementation", implOutcome: outcome.status, reviewOutcome: null, stopped: true };
       }
       recordRunOutcome(task, "implementation", outcome.status, outcome.reason, deps);
+      if (deps.runAdversarial) {
+        await deps.runAdversarial(taskId, task);
+      }
       deps.log(`[workflow] ${taskId}: implementation completed — launching review`);
 
       // Idempotent gate: atomic CAS under the state lock. Exactly one

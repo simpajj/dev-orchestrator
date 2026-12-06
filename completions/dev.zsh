@@ -41,6 +41,7 @@ _dev() {
     'walkthrough:Read the diff in review order; ask cited questions'
     'merge:Local merge; nothing is ever pushed'
     'review:Show review status + findings'
+    'challenge:Adversarial verification: attack tests + mutation testing'
     'sync-pr:Pull PR review comments and failed CI into a worker'
     'audit:Verify the tamper-evident merge audit log'
     'doctor:Diagnose lifecycle problems across all projects'
@@ -88,6 +89,7 @@ _dev() {
             '--context[read-only related work path]:dir:_directories' \
             '--sandbox[sandboxing]:mode:(off)' \
             '--review[enable implementation → review workflow]' \
+            '--adversarial[run dev challenge automatically after implementation]' \
             '--plan[plan-only run: read-only worktree; saves the plan for review]' \
             '--read-only[read-only investigation: no writes; saves a Markdown report]' \
             '--raw[do not append commit instructions]' \
@@ -151,6 +153,7 @@ _dev() {
           _arguments \
             '--fresh[start a fresh pi conversation]' \
             '--from-review[re-enter the worker with the latest review blocking findings]' \
+            '--from-challenge[re-enter the worker with challenge failing tests and mutants]' \
             '--model[model id]:model:' \
             '--thinking[thinking level]:(off minimal low medium high xhigh max)' \
             '--sandbox[sandboxing]:mode:(off)' \
@@ -188,6 +191,14 @@ _dev() {
         review)
           _arguments \
             '--retry[relaunch review]' \
+            '1:task id:_dev_slugs'
+          ;;
+        challenge)
+          _arguments \
+            '--focus[prioritize a risk area]:area:' \
+            '--mode[challenge techniques]:mode:(all attack mutate)' \
+            '--model[model id]:model:' \
+            '--thinking[thinking level]:(off minimal low medium high xhigh max)' \
             '1:task id:_dev_slugs'
           ;;
         sync-pr)
