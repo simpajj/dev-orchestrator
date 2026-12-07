@@ -204,6 +204,15 @@ dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
         no findings file, there are no blocking findings, or the cap is
         reached. Findings live in ~/.dev/reviews/<task-id>/<started-at>/
         findings.md.
+
+    --from-challenge
+        Re-enter a completed run with the LATEST challenge artifacts
+        instead of the original prompt: verified failing attack/matrix
+        tests, matrix counterexamples, surviving-mutant file:line
+        locations, and the reproduction test patch. The worker must fix
+        the implementation and harden the weak tests. Refuses when there
+        is no challenge, when the verdict is survived (nothing to fix),
+        or when the worker is active.
 ```
 
 ### Sessions
@@ -568,10 +577,12 @@ Configuration lives in `~/.dev/`:
 | `config.json` | Models, thinking level, terminal backend, notifications, sandbox grants, workflow profiles, execution settings. |
 | `policy.json` | Merge approval requirements (`requireReview`, `forbidYes`). See [Security](security.md#merge-policy). |
 | `projects/<repo-key>/tasks.json` | Task state (source of truth). See [Architecture](architecture.md#task-state-and-persistence). |
+| `projects/<repo-key>/plans/<task-id>.md` | Saved plans from `dev spawn --plan` (`dev plan` / `dev approve`). |
 | `projects/<repo-key>/reports/<task-id>.md` | Read-only worker reports (`dev report`). |
 | `projects/<repo-key>/walkthroughs/<task-id>.json` | Cached semantic review walkthroughs (`dev walkthrough`). |
 | `projects/<repo-key>/challenges/<task-id>/` | Adversarial challenge artifacts (`dev challenge`). |
 | `reviews/<task-id>/` | Automated review findings. |
+| `telemetry/runs.jsonl` | Append-only redacted run telemetry archived on `dev clean` (`dev retro`). |
 | `audit/` | Merge audit log and signing key. |
 
 ### config.json
@@ -606,12 +617,21 @@ Configuration lives in `~/.dev/`:
       "model": "z-ai/glm-5.3-flash"
     },
     "pentest": {
-      "prompt": "Probe the local API at [IP_ADDRESS]:{{port}}.",
+      "prompt": "Probe the local API at [IP_ADDRESS]:{{port}}. Focus: {{scope}}.",
       "params": {
-        "port": { "required": true, "default": "8080" }
+        "port": {
+          "required": true,
+          "default": "4199",
+          "description": "Port the local API listens on"
+        },
+        "scope": {
+          "default": "authorization",
+          "description": "Area to probe (authorization, injection, ...)"
+        }
       },
       "sandbox": { "allowedHosts": ["[IP_ADDRESS]:{{port}}"] },
-      "closing": "none"
+      "closing": "none",
+      "readOnly": true
     }
   },
   "sandbox": {
@@ -647,13 +667,13 @@ Configuration lives in `~/.dev/`:
 - `worktree.cloneDirs` — untracked directories APFS-cloned (`cp -c -R`) from the main repo into each new worktree created by `dev new` / `dev spawn` (e.g. `["node_modules"]`). Relative paths inside the repo root only; `.env*` entries are never cloned; a failed clone warns and continues. `profiles.<name>.cloneDirs` overrides the global list per profile (an explicit empty list disables cloning for that profile). Default `[]`.
 - `prompts.commit` / `prompts.pullRequest` / `prompts.report` — orchestrator-owned convention sections. See below.
 - `profiles` — named workflow presets. Each profile may declare:
-  - `params` — `{ "<name>": { "required"?, "default"?, "description"? } }`,
-    supplied with repeatable `dev spawn --param key=value`. Reserved names
-    are `issue`, `title`, `slug`, and `linearBranch`; unknown params or
-    placeholders fail the spawn. Resolved values persist on the task for
-    `dev retry`/`dev approve`.
-  - `sandbox.allowedHosts` — exact hosts or `host:port`, with `{{param}}`
-    interpolation, unioned with the global sandbox list for that task.
+    - `params` — `{ "<name>": { "required"?, "default"?, "description"? } }`,
+      supplied with repeatable `dev spawn --param key=value`. Reserved names
+      are `issue`, `title`, `slug`, and `linearBranch`; unknown params or
+      placeholders fail the spawn. Resolved values persist on the task for
+      `dev retry`/`dev approve`.
+    - `sandbox.allowedHosts` — exact hosts or `host:port`, with `{{param}}`
+      interpolation, unioned with the global sandbox list for that task.
   See [Workflows](workflows.md#profiles).
 - `sandbox.allowedHosts` — global allowlist for the network gateway
   (wildcards retain their existing meaning). Profile entries are stricter:
@@ -679,7 +699,7 @@ Configure orchestrator-owned prompts in `~/.dev/config.json`:
 }
 ```
 
-Each configured key replaces its built-in section. Unset keys use the defaults in `lib/conventions.ts`. Read-only runs use `prompts.report` instead of the commit/PR sections (and append no risk or GitHub-access sections):
+Each configured key replaces its built-in section. Unset keys use the defaults in `src/lib/conventions.ts`. Read-only runs use `prompts.report` instead of the commit/PR sections (and append no risk or GitHub-access sections):
 
 - Commit subjects are imperative, at most 50 characters, with no Conventional Commit prefix.
 - Bodies wrap at 72 characters and explain why rather than restating the diff.

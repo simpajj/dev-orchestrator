@@ -26,6 +26,7 @@ dev spawn --issue acme-123 --profile bug-fix
 Beyond isolation, `dev` manages the full task lifecycle:
 
 - **Automated review** — Run an independent review agent against a frozen snapshot of the implementation.
+- **Adversarial verification** — `dev challenge` runs diff-scoped mutation testing plus an adversarial attack/matrix probing pass in disposable worktrees to prove tests are real and catch edge-case breaks.
 - **Execution monitoring** — Detect loops, stalled workers, repeated failures, and lack of progress.
 - **Cost visibility** — Track token usage and estimated provider costs across tasks and projects.
 - **Signed audit trail** — Every merge is recorded in a signed, hash-chained audit log (`dev audit --verify`).
@@ -152,11 +153,13 @@ Run `dev --help` for all commands, `dev help <command>` for options, or see the 
 | `dev start <slug>`  | Start an interactive Pi session.                      |
 | `dev spawn [slug]`  | Start a headless worker (creates the task if needed). |
 | `dev status [slug]` | Show task status (`--deep` checks live state).        |
+| `dev ui`            | Terminal dashboard for tasks, diffs, reviews, and walkthroughs. |
 | `dev answer <slug>` | Answer a worker's `ask_human` question and resume it. |
 | `dev diff <slug>`   | Show commits, changes, and captured token usage.      |
 | `dev walkthrough <slug>` | Read the diff in review order; ask cited questions. |
 | `dev report <slug>` | Print a read-only worker's saved Markdown report.     |
 | `dev review <slug>` | Inspect automated review status and findings.         |
+| `dev challenge <slug>` | Mutation-test the diff and probe adversarial edge cases. |
 | `dev sync-pr <slug>` | Pull PR comments and failed CI into a worker.        |
 | `dev merge <slug>`  | Merge a task locally.                                 |
 | `dev clean <slug>`  | Remove a task, worktree, and branch.                  |
@@ -188,6 +191,7 @@ Configuration lives in `~/.dev/`. See [docs/reference.md](docs/reference.md#conf
 | `policy.json` | Merge approval requirements and policy restrictions.                             |
 | `projects/`   | Task state and project metadata.                                                 |
 | `reviews/`    | Automated review findings.                                                       |
+| `telemetry/`  | Cleaned-run ledger (`runs.jsonl`, written by `dev clean`) for `dev retro`.       |
 | `audit/`      | Merge audit log and signing key.                                                 |
 
 ### Workflow profiles
@@ -209,9 +213,13 @@ Define repeatable workflows in `~/.dev/config.json` instead of passing the same 
 }
 ```
 
-Explicit CLI flags override profile values. Set `readOnly: true` (and usually
-`closing: "none"`) for an investigation/audit profile whose worker writes no
-files and saves a Markdown report under `reports/<task-id>.md`.
+Explicit CLI flags override profile values. Profiles can also declare custom
+`params` supplied with `--param key=value`, plus per-profile
+`sandbox.allowedHosts` (for example, to allow a local API under test).
+
+Set `readOnly: true` (and usually `closing: "none"`) for an investigation/audit
+profile whose worker writes no files and saves a Markdown report under
+`reports/<task-id>.md`.
 
 ### Merge policy
 
@@ -232,8 +240,10 @@ The default policy is permissive. Add `~/.dev/policy.json` to require automated 
 - **[Multiple repositories](docs/workflows.md#multiple-repositories)** — Coordinate one agent across multiple repositories or run independent workers in separate projects.
 - **[Context directories](docs/workflows.md#context-directories)** — Give agents read-only access to sibling worktrees, API docs, or reference material.
 - **[Execution monitoring and recovery](docs/execution.md#execution-monitoring-and-recovery)** — Detect loops, repeated failures, language drift, lack of progress, and convention violations.
+- **[Adversarial verification](docs/workflows.md#adversarial-verification)** — Mutation-test the diff and probe for edge-case breaks in a disposable worktree.
 - **[Retry and recovery](docs/execution.md#retrying-failed-workers)** — Resume incomplete Pi conversations or restart fresh.
 - **[Usage and cost tracking](docs/execution.md#usage-cost-and-liveness-signals)** — Aggregate provider-reported token usage and estimated cost.
+- **[Telemetry and retrospectives](docs/execution.md#telemetry-ledger-and-dev-retro)** — Archive cleaned runs and review cost, friction, and failure trends with `dev retro`.
 - **[Lifecycle recovery](docs/architecture.md#lifecycle-recovery)** — Diagnose and repair inconsistent task state with `dev doctor`.
 - **[Shell completion](docs/reference.md#shell-completion)** — Tab completion for commands, options, and task slugs.
 
@@ -251,7 +261,7 @@ See the [testing instructions](docs/architecture.md#testing) for running manual 
 
 - macOS is required for the Seatbelt sandbox and native approval/notification dialogs.
 - Rex is preview software; tmux is supported as an alternative terminal backend.
-- Git worktrees do not include untracked files like `node_modules`, so dependencies must be installed in each worktree.
+- Git worktrees do not include untracked files like `node_modules` by default; install dependencies in each worktree, or list directories in `worktree.cloneDirs` so `dev new` / `dev spawn` clone them (APFS copy-on-write on macOS).
 - Available OpenRouter models depend on your API key's access.
 
 ---

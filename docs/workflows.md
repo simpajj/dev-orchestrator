@@ -81,7 +81,7 @@ dev report auth-audit
 ```
 
 `--read-only` implies `closing: "none"`. Report conventions come from
-`DEFAULT_REPORT_CONVENTIONS` in `lib/conventions.ts` and can be replaced with
+`DEFAULT_REPORT_CONVENTIONS` in `src/lib/conventions.ts` and can be replaced with
 `prompts.report` in `~/.dev/config.json`, using the same precedence as
 `prompts.commit` and `prompts.pullRequest`. They ask for the verdict first,
 exact `file:line` evidence, a compact table for 3+ findings, and a final
@@ -211,7 +211,7 @@ and unknown keys fail rather than being silently ignored. `--param` without
       "params": {
         "port": {
           "required": true,
-          "default": "8080",
+          "default": "4199",
           "description": "Port the local API listens on"
         },
         "scope": {
@@ -222,16 +222,39 @@ and unknown keys fail rather than being silently ignored. `--param` without
       "sandbox": {
         "allowedHosts": ["[IP_ADDRESS]:{{port}}"]
       },
-      "closing": "none"
+      "closing": "none",
+      "readOnly": true
     }
   }
 }
 ```
 
 ```sh
-dev spawn api-pentest --profile pentest --param port=8080 \
+dev spawn api-pentest --profile pentest --param port=4199 \
   --param scope="tenant isolation"
 ```
+
+Local Docker Compose pentest loop:
+
+1. Start the stack on the host:
+
+   ```sh
+   docker compose -f .dev/docker-compose.pentest.yml up -d
+   ```
+
+2. Spawn the read-only profile against it:
+
+   ```sh
+   dev spawn api-pentest --profile pentest --param port=4199
+   ```
+
+3. Wait for the worker, read the report, then tear the stack down:
+
+   ```sh
+   dev wait api-pentest
+   dev report api-pentest
+   docker compose -f .dev/docker-compose.pentest.yml down -v
+   ```
 
 Replace `[IP_ADDRESS]` with the host or IP you are authorized to test; the
 entry is validated and normalized when the profile is used.
@@ -355,6 +378,15 @@ Use `--review` with `dev spawn` or `dev start` to run implementation followed by
 - Review workers use the sandbox but receive no tool grants, gateway MITM, broker access, or tokens.
 - Failed reviews stay failed. Use `dev review <slug> --retry` to retry, or `--force` to start a review regardless of implementation state.
 - `dev wait` waits for both implementation and review unless `--impl-only` is supplied.
+
+When a review reports blocking findings, feed them back into the implementation worker:
+
+```sh
+dev retry fix-login --from-review
+```
+
+The fix run is reviewed again, and the loop is bounded by
+`execution.recovery.maxReviewFixAttempts` (default 2).
 
 Set `requireReview: true` in `~/.dev/policy.json` to prevent merges without a completed review workflow.
 
@@ -539,9 +571,10 @@ dev edit fix-login --rm-context ~/docs/api
 ```
 
 Context dirs are injected as a system-prompt appendix (READ-only reference —
-agents must not modify anything there; top-level `.env*` files inside them
-are unreadable to agents, same as in worktrees) and persist on the task
-record. Headless workers get the same note in their prompt.
+agents must not modify anything there; all `.env*` files inside them,
+including nested ones, are unreadable to agents, same as in worktrees) and
+persist on the task record. Headless workers get the same note in their
+prompt.
 
 To apply `dev edit` changes to a live session:
 

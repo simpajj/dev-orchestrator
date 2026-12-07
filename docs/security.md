@@ -53,7 +53,7 @@ A workflow profile may add destinations for its tasks:
 {
   "profiles": {
     "pentest": {
-      "params": { "port": { "required": true, "default": "8080" } },
+      "params": { "port": { "required": true, "default": "4199" } },
       "sandbox": { "allowedHosts": ["[IP_ADDRESS]:{{port}}"] }
     }
   }
@@ -73,6 +73,11 @@ Because profile entries are explicit and exact, they may name a private or
 IP-literal destination for local API testing even though the global gateway
 rejects IP literals and private DNS by default. No wildcard or broad range
 is accepted, and every connection is still audited in `net-log.jsonl`.
+
+Local test stacks (such as `.dev/docker-compose.pentest.yml`) are
+intentionally started by the developer on the host, not by `dev`. The
+harness never executes repo-defined compose or test code outside Seatbelt;
+the profile only grants the worker network access to the running stack.
 
 ## Run-dir trust boundary
 
@@ -162,10 +167,8 @@ Tool grants are configured in `~/.dev/config.json` and are enabled by default. W
 
 A compromised worker can still make GitHub or Linear calls through the gateway or broker. That access is required by the granted tools. It cannot extract credentials for offline use or use them outside the sandbox. Access can be revoked at the gateway or broker.
 
-Secrets are resolved by the orchestrator and passed to those services over a one-time stdin handshake. Workers see only dummy tokens, port numbers, and certificate paths.
-
 Review workers receive no grants, brokers, MITM gateway, or dummy tokens. The sandbox also blocks reads of Linear's plaintext credentials at `~/.config/linear/credentials.toml`.
 
 ## Log redaction
 
-Worker event logs (`events.jsonl`) and gateway audit logs (`net-log.jsonl`) redact common secret patterns, including API keys, tokens, passwords, and private keys. Redaction limits exposure; it does not replace the network gateway.
+Worker event logs (`events.jsonl`), gateway audit logs (`net-log.jsonl`), the telemetry ledger (`~/.dev/telemetry/runs.jsonl`), and `dev challenge` artifacts pass through the same secret-redaction helpers, covering API keys, tokens, passwords, and private keys. Redaction limits exposure; it does not replace the network gateway.

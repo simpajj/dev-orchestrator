@@ -179,7 +179,7 @@ or an exceeded duration limit. Paused time is excluded from run limits and
 command backstop windows are restarted on resume. `dev answer <slug>
 "<response>"` writes the answer, clears `needsInput`, and resumes the worker;
 `dev status`, `dev watch` and `dev ui` (key `A`) surface waiting tasks. See
-docs/workflows.md "Model-initiated escalation".
+[Model-initiated escalation](workflows.md#model-initiated-escalation-ask_human).
 
 ### TypeScript navigation (LSP)
 
@@ -291,8 +291,9 @@ model (`execution.recovery.fallbackModel`, or per-task
 are exhausted), the worker stops and the task is flagged
 INTERVENTION REQUIRED (`dev status` shows it; `dev watch` notifies).
 
-Every run records an execution summary (`execution.json` in the run
-dir): model, provider, turns, tool calls, command timeouts, recoveries,
+Every run records an execution summary in the authoritative
+`.trusted/<run-id>/execution.json` (with a best-effort run-dir mirror):
+model, provider, turns, tool calls, command timeouts, recoveries,
 escalations, language anomalies, loop detections, convention
 deviations, token usage, estimated cost and final status.
 `dev status <slug>` shows the concise form. Estimated cost comes from
@@ -304,11 +305,17 @@ billing data.
 {
   "execution": {
     "monitoring": { "enabled": true, "thresholds": { "identicalToolCallWarn": 3 } },
-    "recovery": { "enabled": true, "maxAttempts": 1, "fallbackModel": null },
+    "recovery": { "enabled": true, "maxAttempts": 1, "fallbackModel": null, "maxReviewFixAttempts": 2 },
     "language": { "enabled": true, "expectedLanguage": "en" },
     "process": { "commandTimeoutSeconds": 600, "terminationGraceSeconds": 5, "cleanupTimeoutSeconds": 10 },
     "limits": { "maxDurationMinutes": null, "maxEstimatedCostUsd": null },
-    "subagent": { "model": null, "maxDurationSeconds": 120, "maxCallsPerRun": 5 }
+    "subagent": { "model": null, "maxDurationSeconds": 120, "maxCallsPerRun": 5 },
+    "challenge": {
+      "maxMutants": 25,
+      "mutantTimeoutSeconds": 120,
+      "attackTimeoutSeconds": 900
+      // "testCommand": "npm run test:unit"
+    }
   }
 }
 ```
@@ -326,15 +333,21 @@ and wait already cover implementation). Set `"notify": false` in
 
 `dev retry <slug>` re-runs the implementation worker with the prompt
 recorded at spawn time, recomposed fresh: current commit conventions,
-current context dirs, current model defaults. When the previous run did
-not complete, the worker RESUMES the previous pi conversation — the agent
-remembers its partial work, which matches the worktree state it left
-behind. `--fresh` starts a clean conversation instead.
+current context dirs, current model defaults. The task's profile and
+resolved `--param` values (including its per-profile
+`sandbox.allowedHosts`) are reused automatically. When the previous run
+did not complete, the worker RESUMES the previous pi conversation — the
+agent remembers its partial work, which matches the worktree state it
+left behind. `--fresh` starts a clean conversation instead.
 
-Retry is for recovery: it refuses completed runs (use `dev spawn` for new
-work), merged tasks, active workers, and tasks whose review is running.
-Prompts are recorded since this feature; older runs are named in the error
-with the `dev spawn` command to re-issue.
+Retry is for recovery: it refuses merged tasks, active workers, tasks
+whose review is running, and completed runs — with two explicit
+exceptions. `--from-review` re-enters a completed run to address the
+latest review's blocking findings, bounded by
+`execution.recovery.maxReviewFixAttempts` (default 2). `--from-challenge`
+re-enters with the verified breaks or surviving mutants found by
+`dev challenge`. Prompts are recorded since this feature; older runs are
+named in the error with the `dev spawn` command to re-issue.
 
 Headless `dev spawn` applies the same resume rule on its own: spawning onto
 a task whose last run failed resumes the conversation; spawning onto a

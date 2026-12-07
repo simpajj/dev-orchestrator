@@ -14,15 +14,16 @@ dev CLI (zero runtime dependencies)
 
 - **Terminal backends:** All terminal operations use the interface in `src/lib/backends/types.ts`. Rex and tmux are adapters. The backend is selected at task creation (`--backend` or `terminal.backend` in config). `auto` selects Rex when its server is running, otherwise tmux. The choice is stored on the task and reused by later commands.
 - **Agent runtime:** Pi is isolated in `src/lib/pi.ts`, making it replaceable.
-- **LSP tools:** headless workers load `lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_diagnostics`, and `lsp_symbols` from the worker extension (`extensions/worker-monitor.ts`); interactive `dev start` / `dev restart` sessions load them from a dedicated extension (`extensions/lsp-tools.ts`) so monitoring stays out of human-driven chats. One `typescript-language-server --stdio` child is started lazily per session in the task worktree, inherits the existing Seatbelt sandbox, and is stopped on session shutdown. The client lives in `src/lib/lsp/`; a missing binary or `tsconfig.json` returns a readable message instead of failing the session.
-- **Worktree population:** New worktrees get untracked root-level `.env*` files copied from the main repo (developers only — the sandbox denies agent reads; see [Security](security.md)). Optionally, `worktree.cloneDirs` in `~/.dev/config.json` lists untracked directories (usually `node_modules`) that are APFS-cloned into each new worktree with `cp -c -R` — copy-on-write, near-zero cost, no data duplication. Cloning is best-effort: entries must be relative paths inside the repo root, env-protected paths are never cloned, and a failed clone (cross-volume, non-APFS) warns without failing task creation. Profiles override the list per named profile (`profiles.<name>.cloneDirs`).
+- **LSP tools:** headless workers load `lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_diagnostics`, and `lsp_symbols` from the worker extension (`extensions/worker-monitor.ts`); interactive `dev start` / `dev restart` sessions load them from a dedicated extension (`extensions/lsp-tools.ts`) so monitoring stays out of human-driven chats. One `typescript-language-server --stdio` child is started lazily per session in the task worktree, inherits the existing Seatbelt sandbox, and is stopped on session shutdown. The client lives in `src/lib/lsp/`; a missing binary or `tsconfig.json` returns a readable message instead of failing the session. The same worker extension also provides `ask_human` escalation (`dev answer` resumes the blocked call) and bounded, read-only `subagent_research` sub-agents.
+- **Worktree population:** Root-level `.env*` files are copied automatically from the main repo into each new worktree and refreshed before each launch (developers only — the sandbox denies agent reads; see [Security](security.md)); copies are excluded from staging. Untracked files such as `node_modules` are not included by default. `worktree.cloneDirs` in `~/.dev/config.json` lists untracked directories (usually `node_modules`) that are APFS-cloned into each new worktree with `cp -c -R` — copy-on-write, near-zero cost, no data duplication. Cloning is best-effort: entries must be relative paths inside the repo root, env-protected paths are never cloned, and a failed clone (cross-volume, non-APFS) warns without failing task creation. Profiles override the list per named profile (`profiles.<name>.cloneDirs`).
 - **Task state:** `~/.dev/projects/<repo-key>/tasks.json` is the source of truth. Terminal sessions are not.
+- **Dashboard:** `dev ui` is a zero-dependency terminal dashboard over `tasks.json` and existing `dev` commands. It is a pure view/dispatcher and never mutates state directly.
 - **Runtime:** Node.js 26+ runs TypeScript directly. There is no build step or runtime dependency.
 - **Credentials:** Workers do not hold credentials. Network access and pushes go through orchestrator-side services. Merges require human approval. See [Security](security.md).
 
 ## Task state and persistence
 
-Task state lives in `~/.dev/projects/<repo-key>/tasks.json` (schema v5). `<repo-key>` is `<repo-name>-<hash8>`, based on the repo root. Delete a project's state directory to remove its task history.
+Task state lives in `~/.dev/projects/<repo-key>/tasks.json` (schema v5). `<repo-key>` is `<repo-name>-<hash8>`, based on the repo root. Per-project artifact directories sit alongside it: `plans/` (plan-first execution), `reports/` (read-only workers), `walkthroughs/` (cached review tours), and `challenges/` (adversarial verification). Cleaned runs append one redacted record to the append-only telemetry ledger `~/.dev/telemetry/runs.jsonl`, which `dev retro` reads. Delete a project's state directory to remove its task history.
 
 ### State-file safety
 
@@ -60,6 +61,8 @@ It reports:
 - Tasks stuck in `starting` without a session. `--fix` resets them to `new` so they can be retried.
 - Missing or incomplete worker logs. Report only; there is no outcome evidence to repair.
 - Orphan `dev-*` sessions on either backend. Report only; inspection and kill commands are printed, but sessions are never killed automatically.
+- Orphaned test-runner processes (for example, jest/vitest left behind by stopped or crashed workers). Report only by default; `--kill-runners` terminates them (SIGTERM → SIGKILL).
+- Local MITM CA trust status (needed by `gh stack` and other Go < 1.27 tools). Report only; fix with `dev sandbox trust --install`.
 - Corrupt state files. Report only, with recovery instructions.
 
 Backend unavailability is reported separately and is not treated as evidence that sessions are missing. Failed process inspection is treated as unknown, not stopped.
@@ -71,7 +74,7 @@ Backend unavailability is reported separately and is not treated as evidence tha
 - Rex is preview software. Its adapter is in `src/lib/backends/rex.ts`; tmux uses `src/lib/backends/tmux.ts` and the same interface. Pure tmux command builders are unit-tested.
 - `dev logs` captures the pane with `rex capture` or `tmux capture-pane`. Output can be lossy for full-screen TUIs and is limited by the backend's scrollback buffer.
 - Selecting a session in the Rex app requires Remote Control in Settings. `rex focus` works without it. With tmux, `dev attach` focuses the pane inside tmux; use `tmux attach -t dev-<slug>` to attach a terminal.
-- Worktrees do not include untracked files such as `.env` or `node_modules`. Install dependencies in each worktree before building or testing — or list dependency directories in `worktree.cloneDirs` (`~/.dev/config.json`) so `dev new` / `dev spawn` APFS-clone them (`cp -c -R`, copy-on-write) into each new worktree. Developers can copy `.env` files into worktrees to start services, but the sandbox prevents agents from reading them. Agents test against services started by developers, not the environment values. Env-protected paths (`.env*`) are never cloned.
+- Worktrees do not include untracked files such as `node_modules` by default: install dependencies in each worktree, or list dependency directories in `worktree.cloneDirs` (`~/.dev/config.json`) so `dev new` / `dev spawn` APFS-clone them (`cp -c -R`, copy-on-write) into each new worktree. Root-level `.env*` files are copied automatically from the main repo into each new worktree and refreshed before each launch (developers only — the sandbox denies agent reads; see [Security](security.md)); copies are excluded from staging. Env-protected paths (`.env*`) are never cloned.
 - Available OpenRouter models depend on the API key's access.
 
 ## Testing
@@ -115,8 +118,9 @@ rm -rf /tmp/dev-test /tmp/dev-test.worktrees
 rm -rf ~/.dev/projects/dev-test-*
 ```
 
-Run the typecheck:
+Run the automated unit tests and typecheck:
 
 ```sh
+npm test
 npm run typecheck
 ```

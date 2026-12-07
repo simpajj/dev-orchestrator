@@ -21,6 +21,8 @@ Related docs:
 | [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) | Agent runtime for workers                   | `which pi`       |
 | tmux (or [Rex](https://rex.se))                                     | Terminal backend for task sessions          | `tmux -V`        |
 
+Optional: `npm install -g typescript-language-server typescript` enables warm TypeScript LSP navigation in workers and interactive sessions.
+
 Install any missing tools:
 
 ```sh
@@ -45,6 +47,8 @@ cd dev-orchestrator
 npm install
 npm link
 ```
+
+Optional: enable Zsh tab completion with `source ~/dev-orchestrator/completions/dev.zsh` ([details](reference.md#shell-completion)).
 
 ## 2. Run a 3-minute smoke test
 
@@ -161,7 +165,7 @@ Every signature triggers 1Password approval, and the private key never leaves th
   { "requireReview": true, "forbidYes": true }
   ```
 
-- **Other defaults:** See [Reference](reference.md#configuration) for `defaultModel`, `defaultThinking`, `notify`, `prompts.commit`, `prompts.pullRequest`, `prompts.report`, and `terminal.backend`.
+- **Other defaults:** See [Reference](reference.md#configuration) for `defaultModel`, `defaultThinking`, `notify`, `prompts.commit`, `prompts.pullRequest`, `prompts.report`, `terminal.backend`, and `worktree.cloneDirs` (APFS copy-on-write cloning of `node_modules` into worktrees).
 
 ## Where to go next
 
@@ -169,4 +173,7 @@ Every signature triggers 1Password approval, and the private key never leaves th
 - Turn Linear issues into PRs: [Linear integration](workflows.md#linear-integration)
 - Run agents in parallel: [Parallel workers](workflows.md#parallel-workers)
 - Automated review: [Review workflow](workflows.md#review-workflow)
+- Interactive dashboard: [`dev ui`](reference.md#observe-and-monitor)
+- Semantic diff walkthroughs: [`dev walkthrough`](workflows.md#semantic-review-walkthroughs)
+- Adversarial verification: [`dev challenge`](workflows.md#adversarial-verification)
 - Monitor and recover: [Execution](execution.md)
