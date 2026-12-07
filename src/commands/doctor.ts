@@ -1,5 +1,6 @@
 import { reconcile } from "../lib/reconcile.ts";
 import { existsSync } from "node:fs";
+import { probePiVersion, TESTED_PI_VERSION_RANGE, type PiVersionResult } from "../lib/pi.ts";
 import { devCaCertPath } from "../lib/sandbox/ca.ts";
 import { devCaTrustStatus } from "../lib/sandbox/trust.ts";
 import { info } from "../lib/ui.ts";
@@ -11,6 +12,36 @@ export interface DoctorOptions {
   killRunners?: boolean;
 }
 
+/** Test seams; production uses live reconciliation and the real probe. */
+export interface DoctorDependencies {
+  reconcile?: typeof reconcile;
+  probePiVersion?: () => Promise<PiVersionResult>;
+}
+
+/** Render the Pi compatibility check. Report-only: no install/upgrade action. */
+export function piCheckLines(result: PiVersionResult): string[] {
+  if (result.status === "ok") {
+    return [`✔ pi ${result.version ?? "?"} (compatible)`];
+  }
+  if (result.status === "missing") {
+    return [
+      "⚠ pi: not found on PATH.",
+      "  Install: npm install -g --ignore-scripts @earendil-works/pi-coding-agent",
+    ];
+  }
+  if (result.status === "out_of_range") {
+    return [
+      `⚠ pi ${result.version ?? "?"}: outside the tested range ${TESTED_PI_VERSION_RANGE}.`,
+      "  Event classification and worker extensions are tested against this range;",
+      "  a global Pi upgrade may change event/extension semantics.",
+    ];
+  }
+  return [
+    "⚠ pi: could not parse `pi --version` output.",
+    "  Verify the installation with: pi --version",
+  ];
+}
+
 /**
  * dev doctor: diagnose lifecycle inconsistencies across all projects.
  * Report-only by default; --fix applies only safe, well-understood repairs.
@@ -19,8 +50,8 @@ export interface DoctorOptions {
  * (jest/vitest left behind by stopped or crashed agents) — opt-in because
  * it kills processes, but safe: runners own no durable state.
  */
-export async function cmdDoctor(opts: DoctorOptions): Promise<void> {
-  const result = await reconcile({
+export async function cmdDoctor(opts: DoctorOptions, deps: DoctorDependencies = {}): Promise<void> {
+  const result = await (deps.reconcile ?? reconcile)({
     fix: opts.fix === true,
     killRunners: opts.killRunners === true,
     slug: opts.slug,
@@ -35,6 +66,12 @@ export async function cmdDoctor(opts: DoctorOptions): Promise<void> {
     info(`ℹ ${missing} unavailable — ${missing} session checks skipped (legacy rex tasks need the rex server).`);
     info("");
   }
+
+  // Pi is globally installed, not a runtime dependency. Surface upgrades that
+  // drift away from the event/extension semantics the worker code assumes.
+  const pi = await (deps.probePiVersion ?? probePiVersion)();
+  for (const line of piCheckLines(pi)) info(line);
+  info("");
 
   // Sandbox gh grant: the gateway MITM leaf is signed by the persistent
   // local CA. `gh` (Go >= 1.27) reads SSL_CERT_FILE, but gh-stack ships Go

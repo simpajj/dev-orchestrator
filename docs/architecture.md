@@ -54,6 +54,8 @@ Before creating backend resources, `dev` records the task as `starting` and save
 
 `dev doctor` compares task state (schema v5) with backend sessions and worker event history. It checks each task against its configured backend: Rex tasks require the Rex server; tmux tasks require tmux on `PATH`.
 
+It also probes the globally installed `pi --version` and compares it with the tested range (`>=1.5.2 <2.0.0`). Pi is not a runtime dependency of `dev`, so global upgrades can silently change the event and worker-extension semantics assumed by `src/lib/workers/` and `extensions/`; doctor surfaces those versions explicitly.
+
 It reports:
 
 - Tasks marked running or starting whose session is gone. `--fix` resets them to `stopped` and records worker outcomes where available.
@@ -62,6 +64,7 @@ It reports:
 - Missing or incomplete worker logs. Report only; there is no outcome evidence to repair.
 - Orphan `dev-*` sessions on either backend. Report only; inspection and kill commands are printed, but sessions are never killed automatically.
 - Orphaned test-runner processes (for example, jest/vitest left behind by stopped or crashed workers). Report only by default; `--kill-runners` terminates them (SIGTERM → SIGKILL).
+- Installed Pi version, checked against the tested range (`>=1.5.2 <2.0.0`). Report only; `--fix` never installs or upgrades Pi. If `pi` is missing, the global install command is printed. If `pi --version` cannot be parsed, the output is reported as unparseable.
 - Local MITM CA trust status (needed by `gh stack` and other Go < 1.27 tools). Report only; fix with `dev sandbox trust --install`.
 - Corrupt state files. Report only, with recovery instructions.
 

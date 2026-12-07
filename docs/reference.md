@@ -547,7 +547,12 @@ dev doctor [slug] [--fix] [--kill-runners]
     dead sessions, orphaned state. --fix applies safe repairs only. Also
     reports orphaned test-runner processes (jest/vitest left behind by
     stopped or crashed agents); --kill-runners terminates those (opt-in —
-    never sessions). Also reports whether the local MITM CA is trusted.
+    never sessions). Checks the installed pi version against the tested
+    range (>=1.5.2 <2.0.0), surfacing global upgrades that may have changed
+    event/extension semantics; missing pi prints the global install
+    command, and --fix never installs or upgrades pi. Also reports whether
+    the local MITM CA is trusted (needed by gh-stack and other Go <1.27
+    tools inside the sandbox).
 
 dev sandbox trust [--install | --remove] [--json]
     Manage the machine-local MITM CA used by the gh tool grant. The gateway

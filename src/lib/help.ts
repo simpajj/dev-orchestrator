@@ -791,8 +791,10 @@ Checks task records against reality: missing worktrees, dead sessions,
 orphaned state. --fix applies safe repairs only. Also reports orphaned
 test-runner processes (jest/vitest left behind by stopped or crashed
 agents); --kill-runners terminates those (opt-in — never sessions).
-Also reports whether the local MITM CA is trusted (needed by gh-stack
-and other Go <1.27 tools inside the sandbox).`,
+Checks the installed pi version against the tested range (>=1.5.2 <2.0.0)
+and prints the install command when pi is missing; --fix never installs
+or upgrades pi. Also reports whether the local MITM CA is trusted (needed
+by gh-stack and other Go <1.27 tools inside the sandbox).`,
 
   sandbox: `dev sandbox — manage the machine-local MITM CA
 
