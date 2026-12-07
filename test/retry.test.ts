@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { planRetry } from "../src/commands/retry.ts";
+import { applyProfileToTask } from "../src/commands/spawn.ts";
 import type { Task } from "../src/lib/state.ts";
 
 function task(overrides: Partial<Task> = {}): Task {
@@ -98,4 +99,59 @@ test("planRetry: unknown outcome evidence still allows recovery", () => {
   });
   assert.ok(planRetry(t, "unknown").ok);
   assert.ok(planRetry(t, null).ok);
+});
+
+
+test("planRetry: reuses the task's profile and persisted resolved params", () => {
+  const t = task({
+    profile: "pentest",
+    params: { target: "target.example.test", port: "8080", scope: "authorization" },
+    workers: [
+      {
+        dir: "/runs/a",
+        startedAt: "t1",
+        role: "implementation",
+        outcome: "failed",
+        prompt: "Probe target.example.test on port 8080",
+      },
+    ],
+  });
+  const plan = planRetry(t, "failed");
+  assert.ok(plan.ok);
+  assert.equal(plan.profile, "pentest");
+  assert.deepEqual(plan.params, {
+    target: "target.example.test",
+    port: "8080",
+    scope: "authorization",
+  });
+});
+
+test("planRetry: a plan-first task falls back to the plan record's profile", () => {
+  const t = task({
+    plan: { file: "/plans/p.md", profile: "pentest" },
+    params: { port: "8080" },
+    workers: [{ dir: "/runs/a", startedAt: "t1", outcome: "failed", prompt: "p", planOf: "/plans/p.md" }],
+  });
+  const plan = planRetry(t, "failed");
+  assert.ok(plan.ok);
+  assert.equal(plan.profile, "pentest");
+  assert.deepEqual(plan.params, { port: "8080" });
+});
+
+test("applyProfileToTask: persists params and normalized hosts; a param-less profile clears them", () => {
+  const t = task();
+  const changed = applyProfileToTask(t, "pentest", { port: "8080" }, ["api.example.test:8080"]);
+  assert.equal(changed, true);
+  assert.equal(t.profile, "pentest");
+  assert.deepEqual(t.params, { port: "8080" });
+  assert.deepEqual(t.sandboxAllowedHosts, ["api.example.test:8080"]);
+
+  // Re-applying identical values is a no-op write.
+  assert.equal(applyProfileToTask(t, "pentest", { port: "8080" }, ["api.example.test:8080"]), false);
+
+  // Switching to a plain profile must not leave the old privileged state.
+  assert.equal(applyProfileToTask(t, "plain", {}, []), true);
+  assert.equal(t.profile, "plain");
+  assert.equal(t.params, undefined);
+  assert.equal(t.sandboxAllowedHosts, undefined);
 });

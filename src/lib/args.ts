@@ -11,32 +11,52 @@
 export interface ParsedArgs {
   positional: string[];
   flags: Map<string, string | boolean>;
+  /** Every value seen for each flag, in argv order (repeatable flags). */
+  lists: Map<string, string[]>;
 }
 
 export function parseArgs(argv: string[]): ParsedArgs {
   const positional: string[] = [];
   const flags = new Map<string, string | boolean>();
+  const lists = new Map<string, string[]>();
+  const remember = (name: string, value: string): void => {
+    const values = lists.get(name) ?? [];
+    values.push(value);
+    lists.set(name, values);
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg.startsWith("--")) {
       const eq = arg.indexOf("=");
       if (eq >= 0) {
-        flags.set(arg.slice(2, eq), arg.slice(eq + 1));
+        const name = arg.slice(2, eq);
+        const value = arg.slice(eq + 1);
+        flags.set(name, value);
+        remember(name, value);
       } else {
         const next = argv[i + 1];
         if (next !== undefined && !next.startsWith("--") && needsValue(arg.slice(2))) {
-          flags.set(arg.slice(2), next);
+          const name = arg.slice(2);
+          flags.set(name, next);
+          remember(name, next);
           i++;
         } else {
-          flags.set(arg.slice(2), true);
+          const name = arg.slice(2);
+          flags.set(name, true);
+          // A repeatable value flag with no value must fail downstream
+          // instead of disappearing (e.g. a trailing bare --param).
+          if (REPEATABLE_VALUE_FLAGS.has(name)) remember(name, "");
         }
       }
     } else {
       positional.push(arg);
     }
   }
-  return { positional, flags };
+  return { positional, flags, lists };
 }
+
+/** Value flags that may appear more than once (collected in ParsedArgs.lists). */
+export const REPEATABLE_VALUE_FLAGS = new Set(["param"]);
 
 /** Flags that take a value even if the next token doesn't look like a flag. */
 export const VALUE_FLAGS = new Set([
@@ -61,6 +81,7 @@ export const VALUE_FLAGS = new Set([
   "backend",
   "profile",
   "issue",
+  "param",
   "add-context",
   "rm-context",
   "focus",

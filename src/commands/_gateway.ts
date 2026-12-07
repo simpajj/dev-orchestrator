@@ -17,6 +17,7 @@ import {
   type GatewayHandle,
 } from "../lib/sandbox/gateway.ts";
 import { startLinearBroker } from "../lib/sandbox/broker.ts";
+import { taskAllowedHostPolicy, taskAllowedHostPortMap } from "../lib/sandbox/allowed-hosts.ts";
 import { findTaskAnywhere } from "../lib/state.ts";
 
 const run = promisify(execFile);
@@ -52,20 +53,34 @@ export async function cmdGateway(opts: {
   const task = findTaskAnywhere(opts.taskId);
   const grants = task?.sandboxGrants ?? [];
   const mitmActive = Boolean(secrets?.ghToken && secrets.mitmTls);
+  // Per-profile allowlist entries are task-scoped and exact (no wildcards).
+  // They union with the global list and may add non-default ports, e.g.
+  // "[IP_ADDRESS]:{{port}}" for a local API target. They stay OUT of the
+  // global-style allowlist so their exact-match semantics (and private/IP
+  // exception) cannot spill onto subdomains.
+  const initialTaskPolicy = taskAllowedHostPolicy(task?.sandboxAllowedHosts);
+  const taskExplicitHosts = initialTaskPolicy.hosts;
+  const taskExplicitHostPorts = taskAllowedHostPortMap(task?.sandboxAllowedHosts);
   // The MITM host is a gateway-controlled destination: implicitly allow it
   // (still destination-audited; auth comes from the gateway's memory).
-  const allowlist = mitmActive ? [...new Set([GH_CREDENTIAL_HOST, GH_UPLOADS_HOST, ...sandboxConfigAllowlist()])] : sandboxConfigAllowlist();
+  const allowlist = mitmActive
+    ? [...new Set([GH_CREDENTIAL_HOST, GH_UPLOADS_HOST, ...sandboxConfigAllowlist()])]
+    : sandboxConfigAllowlist();
 
   const handle: GatewayHandle = await startGateway({
     allowlist,
-    // ssh pushes (gh grant): port 22 joins the default 443/80. The host
-    // allowlist still gates every destination — port 22 only opens for
-    // hosts the config already allows.
+    // ssh pushes (gh grant): port 22 joins the default 443/80. Profile
+    // host:port entries extend only their own host (explicitHostPorts).
     allowedPorts: opts.sshPort ? [443, 80, 22] : undefined,
-    // Re-read the config on every decision: editing ~/.dev/config.json
-    // applies to running gateways without a restart.
+    // Re-read config on every decision: editing ~/.dev/config.json applies
+    // to running gateways without a restart. Task profile entries are fixed
+    // at gateway start (a respawn picks up profile edits).
     getAllowlist: () =>
-      mitmActive ? [...new Set([GH_CREDENTIAL_HOST, GH_UPLOADS_HOST, ...sandboxConfigAllowlist()])] : sandboxConfigAllowlist(),
+      mitmActive
+        ? [...new Set([GH_CREDENTIAL_HOST, GH_UPLOADS_HOST, ...sandboxConfigAllowlist()])]
+        : sandboxConfigAllowlist(),
+    explicitAllowlist: taskExplicitHosts,
+    explicitHostPorts: taskExplicitHostPorts,
     grants,
     persistGrant: (host) => persistGrant(opts.taskId, host),
     approve: async (host, port, info) => {

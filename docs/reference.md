@@ -38,7 +38,8 @@ dev new <slug> [--base <ref>[,<repo>:<ref>…]] [--repos <path>[:<path>…]]
     never fails because of it. dev spawn creates worktrees the same way.
 
 dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
-          [--profile <name>] [--base <ref>] [--model <id>] [--thinking <level>]
+          [--profile <name>] [--param <key>=<value> ...]
+          [--base <ref>] [--model <id>] [--thinking <level>]
           [--raw] [--context <path>] [--repos <path>[:<path>…]]
           [--sandbox=off] [--review] [--adversarial] [--plan] [--read-only]
           [--backend auto|rex|tmux]
@@ -62,8 +63,17 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
         substituted. Unknown placeholders fail the spawn.
     --profile <name>
         Apply a workflow profile from ~/.dev/config.json: repos, prompt,
-        closing instruction, review opt-in, plan-first or read-only mode,
-        model, thinking. Explicit flags win. See docs/workflows.md "Profiles".
+        custom params, sandbox.allowedHosts, closing instruction, review
+        opt-in, plan-first or read-only mode, model, thinking. Explicit
+        flags win. See docs/workflows.md "Profiles".
+    --param <key>=<value>
+        Set a custom parameter declared by the profile (repeatable). A
+        missing required param fails before launch with its description;
+        omitted optional params use their default. Unknown keys, reserved
+        --issue names (issue/title/slug/linearBranch), and --param without
+        --profile fail. {{key}} placeholders are substituted in the
+        profile prompt/promptFile and sandbox.allowedHosts. Resolved values
+        persist on the task, so dev retry/dev approve reuse them.
     --model <id> / --thinking <level>
         off|minimal|low|medium|high|xhigh|max; overrides the profile's and
         the config default.
@@ -119,12 +129,14 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
     --dry-run
         Resolve everything the spawn would resolve — profile settings merged
         with explicit flags (model, thinking, repos, base refs, closing
-        mode, review, sandbox, monitoring, fallback model), the Linear issue
-        and its placeholder substitution (failing on unknown placeholders
-        like a real spawn), context dirs, and the exact composed prompt
-        (conventions and closing instruction included unless --raw) — print
-        a summary followed by the prompt, and exit. Nothing is created: no
-        worktree, no branch, no task state entry, no terminal session.
+        mode, review, sandbox, monitoring, fallback model), resolved --param
+        values, the merged sandbox.allowedHosts (global + profile), the
+        Linear issue and its placeholder substitution (failing on unknown
+        placeholders like a real spawn), context dirs, and the exact
+        composed prompt (conventions and closing instruction included
+        unless --raw) — print a summary followed by the prompt, and exit.
+        Nothing is created: no worktree, no branch, no task state entry,
+        no terminal session.
 
     Runs are captured under ~/.dev/projects/<primary-repo-key>/workers/
     <task-id>/<started-at>/ and classified on completion (completed, failed,
@@ -161,7 +173,7 @@ dev approve <slug>
     implementation worker with the saved plan pinned to its prompt: the
     original task prompt, then the plan's full text, then the usual
     conventions and closing instruction. The planning run's model, thinking
-    level and profile are reused.
+    level, profile and resolved params are reused.
 
     Refuses tasks that are not awaiting approval (the planning worker may
     still be running — dev status <slug> --deep), plans that were already
@@ -172,10 +184,11 @@ dev approve <slug>
 dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
           [--from-review | --from-challenge]
     Re-run the last headless worker with its ORIGINAL prompt, recomposed
-    with current conventions/context/model. Resumes the previous pi
-    conversation when the last run did not complete; --fresh starts clean.
-    Refuses completed runs, merged tasks, active workers, and tasks whose
-    review is running.
+    with current conventions/context/model. The task's profile and resolved
+    --param values (including its per-profile sandbox.allowedHosts) are
+    reused automatically. Resumes the previous pi conversation when the
+    last run did not complete; --fresh starts clean. Refuses completed
+    runs, merged tasks, active workers, and tasks whose review is running.
 
     --from-review
         Re-enter the worker with the LATEST review's findings instead of
@@ -591,6 +604,14 @@ Configuration lives in `~/.dev/`:
       "closing": "none",
       "readOnly": true,
       "model": "z-ai/glm-5.3-flash"
+    },
+    "pentest": {
+      "prompt": "Probe the local API at [IP_ADDRESS]:{{port}}.",
+      "params": {
+        "port": { "required": true, "default": "8080" }
+      },
+      "sandbox": { "allowedHosts": ["[IP_ADDRESS]:{{port}}"] },
+      "closing": "none"
     }
   },
   "sandbox": {
@@ -625,8 +646,20 @@ Configuration lives in `~/.dev/`:
 - `terminal.backend` — `auto` (default), `rex`, or `tmux`.
 - `worktree.cloneDirs` — untracked directories APFS-cloned (`cp -c -R`) from the main repo into each new worktree created by `dev new` / `dev spawn` (e.g. `["node_modules"]`). Relative paths inside the repo root only; `.env*` entries are never cloned; a failed clone warns and continues. `profiles.<name>.cloneDirs` overrides the global list per profile (an explicit empty list disables cloning for that profile). Default `[]`.
 - `prompts.commit` / `prompts.pullRequest` / `prompts.report` — orchestrator-owned convention sections. See below.
-- `profiles` — named workflow presets. See [Workflows](workflows.md#profiles).
-- `sandbox.allowedHosts` — global allowlist for the network gateway. See [Security](security.md#network-sandbox).
+- `profiles` — named workflow presets. Each profile may declare:
+  - `params` — `{ "<name>": { "required"?, "default"?, "description"? } }`,
+    supplied with repeatable `dev spawn --param key=value`. Reserved names
+    are `issue`, `title`, `slug`, and `linearBranch`; unknown params or
+    placeholders fail the spawn. Resolved values persist on the task for
+    `dev retry`/`dev approve`.
+  - `sandbox.allowedHosts` — exact hosts or `host:port`, with `{{param}}`
+    interpolation, unioned with the global sandbox list for that task.
+  See [Workflows](workflows.md#profiles).
+- `sandbox.allowedHosts` — global allowlist for the network gateway
+  (wildcards retain their existing meaning). Profile entries are stricter:
+  exact host/port only, no wildcards or subdomain expansion, normalized
+  from host, host:port, or full URL. See
+  [Security](security.md#network-sandbox).
 - `sandbox.toolGrants` — brokered capabilities for workers. See [Security](security.md#tool-grants).
 - `execution` — monitoring, recovery, language, process, limit and research-sub-agent settings. See [Execution](execution.md#execution-monitoring-and-recovery).
 - `execution.subagent.model` — fast/cheap model for `subagent_research`; `null`/absent uses the task's model. `execution.subagent.maxDurationSeconds` (default 120) is the hard deadline per sub-agent call; `execution.subagent.maxCallsPerRun` (default 5) caps delegated research per parent run. Sub-agent token usage and cost are attributed to the parent run. See [Read-only research sub-agents](execution.md#read-only-research-sub-agents-subagent_research).

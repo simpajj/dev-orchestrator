@@ -78,3 +78,13 @@ test("args: needsValue matches VALUE_FLAGS", () => {
   assert.equal(needsValue("secrets-stdin"), false);
   assert.equal(needsValue("dry-run"), false);
 });
+
+test("args: repeatable --param values are preserved in order", () => {
+  const { positional, flags, lists } = parseArgs([
+    "spawn", "t", "--param", "port=8080", "--param=scope=tenant isolation", "--param", "token=a=b",
+  ]);
+  assert.deepEqual(positional, ["spawn", "t"]);
+  assert.deepEqual(lists.get("param"), ["port=8080", "scope=tenant isolation", "token=a=b"]);
+  // flags keeps the conventional last-wins value for compatibility.
+  assert.equal(str(flags, "param"), "token=a=b");
+});

@@ -1,7 +1,16 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { parseIssueJson, slugFromIssue, substitutePlaceholders } from "../src/lib/issue.ts";
-import { resolveProfile } from "../src/lib/profile.ts";
+import {
+  parseIssueJson,
+  slugFromIssue,
+  substitutePlaceholders,
+  substituteTemplate,
+} from "../src/lib/issue.ts";
+import {
+  parseParamArgs,
+  resolveProfile,
+  resolveProfileParams,
+} from "../src/lib/profile.ts";
 import { expandTilde } from "../src/lib/git.ts";
 import type { Config } from "../src/lib/config.ts";
 import { validateSlug } from "../src/lib/tasks.ts";
@@ -137,4 +146,89 @@ test("resolveProfile: prompt and promptFile are mutually exclusive", () => {
     profiles: { ambiguous: { prompt: "a", promptFile: "b.md" } },
   };
   assert.throws(() => resolveProfile(config, "ambiguous"), /both prompt and promptFile/);
+});
+
+
+test("profile params: required, defaults, unknown keys and no-profile use", () => {
+  const config: Config = {
+    defaultModel: "m",
+    defaultThinking: "max",
+    profiles: {
+      pentest: {
+        prompt: "Probe {{target}} on {{port}}",
+        params: {
+          target: { required: true, description: "Target hostname or URL" },
+          port: { default: "8080", description: "Target API port" },
+          scope: { description: "Optional focus area" },
+        },
+      },
+      token: {
+        prompt: "Use the token",
+        params: { token: { required: true, description: "API token from 1Password" } },
+      },
+    },
+  };
+  const pentest = resolveProfile(config, "pentest");
+  assert.deepEqual(resolveProfileParams(pentest, { target: "api.example.com" }), {
+    target: "api.example.com",
+    port: "8080",
+  });
+  assert.deepEqual(
+    resolveProfileParams(pentest, { target: "api.example.com", port: "9090", scope: "authz" }),
+    { target: "api.example.com", port: "9090", scope: "authz" },
+  );
+  // Required missing shows the declared description.
+  assert.throws(
+    () => resolveProfileParams(resolveProfile(config, "token"), {}),
+    /missing required --param "token".*API token from 1Password/s,
+  );
+  // Unknown keys are never silently ignored.
+  assert.throws(
+    () => resolveProfileParams(pentest, { target: "x", typo: "y" }),
+    /unknown --param "typo".*allowed: target, port, scope/,
+  );
+  // --param without --profile is a usage error (also when a profile has no
+  // declared params at all).
+  assert.throws(() => resolveProfileParams(undefined, { target: "x" }), /requires --profile/);
+  assert.throws(
+    () => resolveProfileParams(resolveProfile({ ...config, profiles: { plain: { prompt: "x" } } }, "plain"), { x: "1" }),
+    /unknown --param "x".*defines no params/,
+  );
+});
+
+test("profile params: reserved --issue placeholder names are rejected", () => {
+  for (const reserved of ["issue", "title", "slug", "linearBranch"]) {
+    const config: Config = {
+      defaultModel: "m",
+      defaultThinking: "max",
+      profiles: { bad: { prompt: "x", params: { [reserved]: { default: "v" } } } },
+    };
+    assert.throws(() => resolveProfile(config, "bad"), /reserved placeholder name/, reserved);
+  }
+});
+
+test("parseParamArgs: repeatable key=value, equals in values, malformed names", () => {
+  assert.deepEqual(parseParamArgs(["port=8080", "query=a=b", "scope=tenant isolation"]), {
+    port: "8080",
+    query: "a=b",
+    scope: "tenant isolation",
+  });
+  assert.throws(() => parseParamArgs(["port"]), /expects <key>=<value>/);
+  assert.throws(() => parseParamArgs(["=8080"]), /empty key/);
+  assert.throws(() => parseParamArgs(["9port=8080"]), /invalid --param name/);
+});
+
+test("substituteTemplate: custom params and issue placeholders share one prompt; unknown still fails", () => {
+  assert.equal(
+    substituteTemplate("{{issue}} on {{port}} ({{scope}})", {
+      issue: "ACME-1",
+      port: "8080",
+      scope: "authz",
+    }),
+    "ACME-1 on 8080 (authz)",
+  );
+  assert.throws(
+    () => substituteTemplate("{{issue}} {{unknown}}", { issue: "ACME-1" }, ["issue"]),
+    /unknown prompt placeholder\(s\): \{\{unknown\}\}.*allowed: \{\{issue\}\}/,
+  );
 });

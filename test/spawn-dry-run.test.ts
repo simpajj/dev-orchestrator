@@ -281,3 +281,104 @@ test("spawn --dry-run: an existing task is reported as reused, with its real wor
     rmSync(stateRoot, { recursive: true, force: true });
   }
 });
+
+test("spawn --dry-run: parameterized profile reports resolved params and merged allowed hosts", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "spawn-dry7-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "spawn-dry7-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+  writeConfig(stateRoot, {
+    defaultModel: "cfg-model",
+    defaultThinking: "high",
+    sandbox: { allowedHosts: ["global.example.test"] },
+    profiles: {
+      pentest: {
+        repos: [core],
+        prompt: "Probe {{target}} on port {{port}} with {{scope}}.",
+        params: {
+          target: { required: true, description: "Target hostname or URL" },
+          port: { default: "8080", description: "Target API port" },
+          scope: { default: "authorization", description: "Focus area" },
+        },
+        sandbox: {
+          allowedHosts: [
+            "https://{{target}}:{{port}}/api",
+            "api.internal.test:{{port}}",
+          ],
+        },
+        closing: "none",
+      },
+    },
+  });
+
+  const prevCwd = process.cwd();
+  process.chdir(core);
+  try {
+    const logs = await captureLog(() =>
+      cmdSpawn({
+        slug: "dryrun-params",
+        profile: "pentest",
+        params: ["target=target.example.test"],
+        dryRun: true,
+      }),
+    );
+    const out = logs.join("\n");
+    // Required supplied value + both defaults, in declaration order.
+    assert.match(out, /params:\s+target=target\.example\.test, port=8080, scope=authorization/, out);
+    // The prompt got the resolved params, not the raw placeholders.
+    assert.ok(
+      out.includes("Probe target.example.test on port 8080 with authorization."),
+      out,
+    );
+    assert.doesNotMatch(out, /\{\{target\}\}|\{\{port\}\}|\{\{scope\}\}/, out);
+    // Global + profile entries are displayed as one merged allowlist; the
+    // URL entry is reduced to host:port.
+    assert.match(out, /allowedHosts:\s+global\.example\.test, target\.example\.test:8080, api\.internal\.test:8080/, out);
+    assert.ok(out.includes("profile adds: target.example.test:8080, api.internal.test:8080"), out);
+    assertNothingCreated(parent, stateRoot);
+  } finally {
+    process.chdir(prevCwd);
+    rmSync(parent, { recursive: true, force: true });
+    rmSync(stateRoot, { recursive: true, force: true });
+  }
+});
+
+test("spawn --dry-run: missing required param and unknown param fail before creating anything (CLI)", () => {
+  const parent = mkdtempSync(join(tmpdir(), "spawn-dry8-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "spawn-dry8-state-"));
+  const core = initRepo(parent, "core");
+  writeConfig(stateRoot, {
+    defaultModel: "m",
+    defaultThinking: "max",
+    profiles: {
+      pentest: {
+        prompt: "Probe {{target}}",
+        params: { target: { required: true, description: "Target hostname" } },
+      },
+    },
+  });
+  const cli = join(import.meta.dirname, "..", "src", "cli.ts");
+  const runSpawn = (args: string[]): { status: number; stderr: string } => {
+    try {
+      execFileSync("node", [cli, "spawn", "dryrun-bad", "--profile", "pentest", "--dry-run", ...args], {
+        cwd: core,
+        encoding: "utf8",
+        env: { ...process.env, DEV_STATE_ROOT: stateRoot },
+      });
+      return { status: 0, stderr: "" };
+    } catch (err) {
+      const e = err as { status?: number; stderr?: string };
+      return { status: e.status ?? -1, stderr: e.stderr ?? "" };
+    }
+  };
+  const missing = runSpawn([]);
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.match(missing.stderr, /missing required --param "target".*Target hostname/s);
+  const unknown = runSpawn(["--param", "target=x.test", "--param", "typo=y"]);
+  assert.equal(unknown.status, 1, unknown.stderr);
+  assert.match(unknown.stderr, /unknown --param "typo"/);
+  assert.equal(existsSync(join(parent, "core.worktrees")), false);
+  assert.equal(existsSync(join(stateRoot, "projects")), false);
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});

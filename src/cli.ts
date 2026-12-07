@@ -41,7 +41,7 @@ import { OVERVIEW_HELP, commandHelp, knownCommands } from "./lib/help.ts";
 async function main(): Promise<void> {
   // Parse the whole argv uniformly so global flags may appear anywhere,
   // including before the command (e.g. `dev --repo X spawn a --prompt ...`).
-  const { positional: allPositional, flags } = parseArgs(process.argv.slice(2));
+  const { positional: allPositional, flags, lists } = parseArgs(process.argv.slice(2));
   const command = allPositional.shift();
   const positional = allPositional;
 
@@ -276,6 +276,7 @@ async function main(): Promise<void> {
         sandbox: str(flags, "sandbox"),
         backend: str(flags, "backend"),
         profile: str(flags, "profile"),
+        params: lists.get("param") ?? [],
         issue,
         fallbackModel: str(flags, "fallback-model"),
         fallbackThinking: str(flags, "fallback-thinking"),

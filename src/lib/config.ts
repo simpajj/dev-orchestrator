@@ -159,6 +159,28 @@ export interface Config {
   execution?: ExecutionConfig;
 }
 
+/** One declared custom profile parameter (see Config.profiles). */
+export interface ProfileParamConfig {
+  /** Fail the spawn when neither --param nor a default supplies a value. */
+  required?: boolean;
+  /** Value used when --param is absent. */
+  default?: string;
+  /** Human-readable explanation shown when a required param is missing. */
+  description?: string;
+}
+
+/** Per-profile sandbox overrides (currently only the network allowlist). */
+export interface ProfileSandboxConfig {
+  /**
+   * Additional destination hosts for tasks spawned with this profile.
+   * Merged (unioned) with the global sandbox.allowedHosts. Entries may be
+   * host, host:port, or a full URL; `{{<param>}}` placeholders are
+   * substituted from the profile's resolved params. Wildcards are rejected
+   * here so a profile cannot silently widen the network boundary.
+   */
+  allowedHosts?: string[];
+}
+
 /** One named workflow profile (see Config.profiles). */
 export interface ProfileConfig {
   /** Repo paths, primary first (multi-repo tasks, like --repos a:b). */
@@ -167,6 +189,14 @@ export interface ProfileConfig {
   prompt?: string;
   /** Path to a prompt template file. Mutually exclusive with prompt. */
   promptFile?: string;
+  /**
+   * Custom template parameters for `dev spawn --param <key>=<value>`.
+   * Declared params may be required and/or provide a default. The reserved
+   * --issue placeholders (issue, title, slug, linearBranch) are rejected.
+   */
+  params?: Record<string, ProfileParamConfig>;
+  /** Per-profile sandbox settings, merged with the global sandbox block. */
+  sandbox?: ProfileSandboxConfig;
   /**
    * Closing instruction appended after the conventions document:
    * "commit" (default) commits and stops — the built-in behavior;

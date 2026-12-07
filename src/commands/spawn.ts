@@ -15,8 +15,14 @@ import {
   worktreePathExists,
 } from "../lib/git.ts";
 import { loadConfig, resolveCloneDirs, resolveExecution, type Config } from "../lib/config.ts";
-import { fetchIssue, slugFromIssue, substitutePlaceholders, type IssueRef } from "../lib/issue.ts";
-import { resolveProfile, type ResolvedProfile } from "../lib/profile.ts";
+import { fetchIssue, slugFromIssue, substituteTemplate, type IssueRef } from "../lib/issue.ts";
+import {
+  parseParamArgs,
+  resolveProfile,
+  resolveProfileParams,
+  RESERVED_PARAM_NAMES,
+  type ResolvedProfile,
+} from "../lib/profile.ts";
 import { openRouterKeyPresent, piInstalled } from "../lib/pi.ts";
 import { backendOfKind, configuredBackend, parseBackendFlag, resolveBackendKind } from "../lib/backends/index.ts";
 import { parseContextList, validateContextDirs, contextDocument } from "../lib/context.ts";
@@ -44,6 +50,7 @@ import {
 import { spawnSupervisorDetached } from "../lib/review/supervise.ts";
 import { prepareSandbox } from "../lib/sandbox/launch.ts";
 import { toolGrantsFromConfig } from "../lib/sandbox/grants.ts";
+import { mergeAllowedHosts, resolveProfileAllowedHosts } from "../lib/sandbox/allowed-hosts.ts";
 import { fail, info } from "../lib/ui.ts";
 
 export interface SpawnOptions {
@@ -83,6 +90,11 @@ export interface SpawnOptions {
   closing?: "commit" | "pr" | "none";
   /** Named workflow profile from config (repos, prompt, closing, review, model). */
   profile?: string;
+  /**
+   * Profile parameters: repeatable --param key=value strings from the CLI,
+   * or an already-resolved map from dev retry/dev approve.
+   */
+  params?: string[] | Record<string, string>;
   /** Linear issue id/URL: derives the slug and substitutes prompt placeholders. */
   issue?: string;
   /**
@@ -229,6 +241,17 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
         }
       })()
     : undefined;
+  // Custom profile params: parse --param key=value, validate against the
+  // profile declaration, and apply defaults before any task/prompt work.
+  let resolvedParams: Record<string, string>;
+  try {
+    const suppliedParams = Array.isArray(opts.params)
+      ? parseParamArgs(opts.params)
+      : (opts.params ?? {});
+    resolvedParams = resolveProfileParams(profile, suppliedParams);
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
   const model = opts.model ?? profile?.model ?? config.defaultModel;
   const thinking = opts.thinking ?? profile?.thinking ?? config.defaultThinking;
   // Execution modes come from the profile unless an explicit CLI option wins.
@@ -269,14 +292,21 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   if (!slug) {
     fail("provide a task slug, or --issue <linear-id> to derive one");
   }
+  const templateValues: Record<string, string> = { ...resolvedParams };
   if (issueRef) {
+    Object.assign(templateValues, {
+      issue: issueRef.identifier,
+      title: issueRef.title,
+      slug,
+      linearBranch: issueRef.branchName ?? slugFromIssue(issueRef),
+    });
+  }
+  if (prompt !== undefined) {
     try {
-      prompt = substitutePlaceholders(prompt ?? "", {
-        issue: issueRef.identifier,
-        title: issueRef.title,
-        slug,
-        linearBranch: issueRef.branchName ?? slugFromIssue(issueRef),
-      });
+      prompt = substituteTemplate(prompt, templateValues, [
+        ...RESERVED_PARAM_NAMES,
+        ...Object.keys(profile?.params ?? {}),
+      ]);
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }
@@ -289,6 +319,21 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
           : ` or use --profile <name>`),
     );
   }
+
+  // Per-profile egress allowlist: interpolate with the same resolved values,
+  // validate strictly, and keep it separate from the global list (the
+  // gateway unions global + task entries for this task only).
+  let profileAllowedHosts: string[];
+  try {
+    profileAllowedHosts = resolveProfileAllowedHosts(
+      profile?.name,
+      profile?.sandbox?.allowedHosts,
+      templateValues,
+    );
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
+  const mergedAllowedHosts = mergeAllowedHosts(config.sandbox?.allowedHosts, profileAllowedHosts);
 
   const cwdRepoRoot = await repoRootFrom(process.cwd());
 
@@ -319,7 +364,22 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   // read-only — resolution never reaches task creation, env refresh, or any
   // backend/session code below.
   if (dryRun) {
-    await spawnDryRunReport({ slug, opts, config, profile, model, thinking, prompt, issueRef, resolution, repoList, cwdRepoRoot });
+    await spawnDryRunReport({
+      slug,
+      opts,
+      config,
+      profile,
+      model,
+      thinking,
+      prompt,
+      issueRef,
+      resolution,
+      repoList,
+      cwdRepoRoot,
+      params: resolvedParams,
+      mergedAllowedHosts,
+      profileAllowedHosts,
+    });
     return;
   }
   if (resolution.kind === "found") {
@@ -387,10 +447,14 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   if (envRefreshed.length > 0) info(`  env files refreshed: ${envRefreshed.join(", ")}`);
 
   const taskRepos = reposOf(task, repoRoot);
-  // Persist the profile name for telemetry/replay (the plan record already
-  // carries it for plan-first runs; this covers ordinary spawns too).
-  if (opts.profile && task.profile !== opts.profile) {
-    task.profile = opts.profile;
+  // Persist the profile name, resolved params and profile allowlist for
+  // telemetry, replay, dev retry and the task-scoped gateway (the plan
+  // record already carries the name for plan-first runs; this covers
+  // ordinary spawns too).
+  if (
+    opts.profile &&
+    applyProfileToTask(task, opts.profile, resolvedParams, profileAllowedHosts)
+  ) {
     upsertTask(taskRepos[0]!.repoRoot, task);
   }
   // --adversarial (or a profile's adversarial: true) is persisted so the
@@ -708,10 +772,30 @@ interface SpawnDryRunInput {
   resolution: TaskResolution;
   repoList?: string[];
   cwdRepoRoot: string | null;
+  params: Record<string, string>;
+  /** Global + profile allowlist union, shown exactly as resolved. */
+  mergedAllowedHosts: string[];
+  /** Profile-only entries, after interpolation and normalization. */
+  profileAllowedHosts: string[];
 }
 
 async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
-  const { slug, opts, config, profile, model, thinking, prompt, issueRef, resolution, repoList, cwdRepoRoot } = input;
+  const {
+    slug,
+    opts,
+    config,
+    profile,
+    model,
+    thinking,
+    prompt,
+    issueRef,
+    resolution,
+    repoList,
+    cwdRepoRoot,
+    params,
+    mergedAllowedHosts,
+    profileAllowedHosts,
+  } = input;
   const exec = resolveExecution(config.execution);
   const review = opts.review === true || (profile?.review ?? false);
   const planMode = opts.plan === true || (opts.plan === undefined && (profile?.plan ?? false));
@@ -769,6 +853,14 @@ async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
   );
   if (issueRef) field("issue:", `${issueRef.identifier} — ${issueRef.title}`);
   if (profile) field("profile:", profile.name);
+  field(
+    "params:",
+    Object.keys(params).length > 0
+      ? Object.entries(params)
+          .map(([key, value]) => `${key}=${value}`)
+          .join(", ")
+      : "(none)",
+  );
   field("prompt:", promptSource);
   field("model:", `${model} (thinking ${thinking})`);
   field(
@@ -805,6 +897,15 @@ async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
   const reportFile = reportPath(repoPlans[0]!.repoRoot, slug);
   if (readOnly) field("report file:", reportFile);
   field("sandbox:", sandboxOn ? "on (seatbelt + network gateway)" : "off (--sandbox=off)");
+  field(
+    "allowedHosts:",
+    mergedAllowedHosts.length > 0
+      ? mergedAllowedHosts.join(", ") +
+          (profileAllowedHosts.length > 0
+            ? ` (profile adds: ${profileAllowedHosts.join(", ")})`
+            : "")
+      : "(none)",
+  );
   field("monitoring:", monitorOn ? `on (recovery max ${exec.recovery.maxAttempts})` : "off");
   field(
     "fallback:",
@@ -931,7 +1032,38 @@ async function plannedRepos(
 }
 
 function field(label: string, value: string): void {
-  info(`  ${label.padEnd(13)}${value}`);
+  info(`  ${label}${" ".repeat(Math.max(1, 13 - label.length))}${value}`);
+}
+
+/**
+ * Persist a profile application on the task record. Resolved params are
+ * stored verbatim so dev retry/dev approve can reuse them without asking
+ * again; the normalized profile allowlist is stored separately from global
+ * config (the gateway unions both at decision time). Returns whether the
+ * record changed so callers avoid a redundant write.
+ */
+export function applyProfileToTask(
+  task: Task,
+  profileName: string,
+  params: Record<string, string>,
+  allowedHosts: readonly string[],
+): boolean {
+  const before = JSON.stringify({
+    profile: task.profile,
+    params: task.params,
+    sandboxAllowedHosts: task.sandboxAllowedHosts,
+  });
+  task.profile = profileName;
+  if (Object.keys(params).length > 0) task.params = { ...params };
+  else delete task.params;
+  if (allowedHosts.length > 0) task.sandboxAllowedHosts = [...new Set(allowedHosts)];
+  else delete task.sandboxAllowedHosts;
+  const after = JSON.stringify({
+    profile: task.profile,
+    params: task.params,
+    sandboxAllowedHosts: task.sandboxAllowedHosts,
+  });
+  return before !== after;
 }
 
 /**

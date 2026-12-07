@@ -116,6 +116,10 @@ export interface Task {
   issue?: string;
   /** Last workflow profile used to spawn this task (telemetry/replay). */
   profile?: string;
+  /** Resolved custom profile parameters (dev spawn --param; reused by retry). */
+  params?: Record<string, string>;
+  /** Per-profile network allowlist entries, normalized host or host:port. */
+  sandboxAllowedHosts?: string[];
   /** All repos this task touches, in work order (primary first). */
   repos?: TaskRepo[];
   /** Terminal backend this task's sessions run on (absent ⇒ legacy rex). */

@@ -35,8 +35,21 @@ export type RetryPlan =
       planOnly?: boolean;
       /** true: re-run read-only (dev spawn --read-only / profile readOnly). */
       readOnly?: boolean;
+      /** Profile that supplied the prompt/params (re-applied on retry). */
+      profile?: string;
+      /** Resolved profile params persisted by the original spawn. */
+      params?: Record<string, string>;
     }
   | { ok: false; reason: string };
+
+/** Profile + resolved params to carry from a task record into a new spawn. */
+function profileReuse(task: Task): { profile?: string; params?: Record<string, string> } {
+  const profile = task.profile ?? task.plan?.profile;
+  if (!profile) return {};
+  const params =
+    task.params && Object.keys(task.params).length > 0 ? { ...task.params } : undefined;
+  return { profile, ...(params ? { params } : {}) };
+}
 
 /**
  * Decide whether a task's implementation worker can be re-run, and with
@@ -91,6 +104,7 @@ export function planRetry(task: Task, lastOutcome: WorkerStatus | null): RetryPl
     review: task.workflow?.review === true,
     planOnly: run.planOf !== undefined,
     ...(run.reportOf !== undefined ? { readOnly: true } : {}),
+    ...profileReuse(task),
   };
 }
 
@@ -147,6 +161,7 @@ export async function cmdRetry(opts: RetryOptions): Promise<void> {
     fresh: opts.fresh,
     plan: plan.planOnly ? true : undefined,
     readOnly: plan.readOnly ? true : undefined,
+    ...profileReuse(task),
   };
   await cmdSpawn(spawnOpts);
 }
@@ -203,6 +218,7 @@ async function retryFromChallenge(task: Task, opts: RetryOptions): Promise<void>
     thinking: opts.thinking,
     fresh: opts.fresh,
     ...(task.adversarial === true ? { adversarial: true } : {}),
+    ...profileReuse(task),
   };
   await cmdSpawn(spawnOpts);
 }
@@ -239,6 +255,7 @@ async function retryFromReview(task: Task, opts: RetryOptions): Promise<void> {
     model: opts.model,
     thinking: opts.thinking,
     fresh: opts.fresh,
+    ...profileReuse(task),
   };
   await cmdSpawn(spawnOpts);
   // Count the attempt only after the launch succeeded (cmdSpawn fails hard

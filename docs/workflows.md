@@ -184,6 +184,8 @@ dev spawn --issue acme-123 --profile bug-fix
 |---|---|
 | `repos` | Repo paths, primary first — equivalent to `--repos a:b`. Also works with a single repo (then no cwd repo is needed). |
 | `prompt` / `promptFile` | Prompt template; exactly one. `promptFile` is read fresh on every spawn. |
+| `params` | Declared custom parameters for `--param key=value`: each entry may set `required`, `default`, and `description`. Reserved `--issue` names cannot be used. |
+| `sandbox.allowedHosts` | Additional exact network destinations for tasks spawned with this profile, unioned with the global `sandbox.allowedHosts`. Supports `{{param}}` interpolation; wildcards are rejected. |
 | `closing` | Closing instruction appended after the conventions document: `commit` (default) commits and stops; `pr` commits, pushes and opens **draft** pull requests; `none` omits the closing (the profile's prompt handles closure itself). `readOnly: true` forces `none`. |
 | `review` | Opt into the implementation → review workflow (like `--review`). |
 | `plan` | Plan-first execution (like `--plan`): the spawn produces a reviewable plan and stops at `awaiting_approval`; `dev approve` implements it. |
@@ -191,6 +193,60 @@ dev spawn --issue acme-123 --profile bug-fix
 | `adversarial` | Run `dev challenge` automatically after a successful implementation (like `--adversarial`). |
 | `model` / `thinking` | Defaults for tasks spawned with this profile. |
 | `cloneDirs` | Untracked directories APFS-cloned into new worktrees (overrides `worktree.cloneDirs`). See [Reference](reference.md#configjson). |
+
+### Profile parameters and network hosts
+
+A profile can declare parameters instead of hard-coding every run's target.
+`--param key=value` is repeatable; missing required parameters fail the
+spawn with their description, omitted optional parameters use their default,
+and unknown keys fail rather than being silently ignored. `--param` without
+`--profile` is an error, and the reserved `--issue` names (`issue`, `title`,
+`slug`, `linearBranch`) cannot be declared as params.
+
+```jsonc
+{
+  "profiles": {
+    "pentest": {
+      "prompt": "Probe the local API at [IP_ADDRESS]:{{port}}. Focus: {{scope}}.",
+      "params": {
+        "port": {
+          "required": true,
+          "default": "8080",
+          "description": "Port the local API listens on"
+        },
+        "scope": {
+          "default": "authorization",
+          "description": "Area to probe (authorization, injection, ...)"
+        }
+      },
+      "sandbox": {
+        "allowedHosts": ["[IP_ADDRESS]:{{port}}"]
+      },
+      "closing": "none"
+    }
+  }
+}
+```
+
+```sh
+dev spawn api-pentest --profile pentest --param port=8080 \
+  --param scope="tenant isolation"
+```
+
+Replace `[IP_ADDRESS]` with the host or IP you are authorized to test; the
+entry is validated and normalized when the profile is used.
+
+`{{port}}` and `{{scope}}` are substituted in the profile's
+`prompt`/`promptFile` alongside the `--issue` placeholders. Unknown
+placeholders still fail the spawn. The same values interpolate into
+`sandbox.allowedHosts`; entries are normalized to an exact host or
+`host:port` (a full URL is reduced to its host and port) and merged with the
+global `sandbox.allowedHosts` for this task only. Wildcards and malformed
+host/port strings are rejected.
+
+Resolved params are persisted on the task record. `dev retry` (and
+`dev approve` for plan-first tasks) reuses them automatically, so a failed
+pentest run needs no repeated `--param` flags.
 
 ## Linear integration
 
@@ -207,8 +263,10 @@ the prompt template gets these placeholders substituted:
 | `{{linearBranch}}` | Linear's own branch name |
 
 Unknown placeholders fail the spawn — typos in a prompt that runs headless
-must not silently change meaning. A slug passed explicitly always wins over
-the issue-derived one. The resolved identifier is stored on the task record.
+must not silently change meaning. Custom profile params use the same
+`{{name}}` syntax; declared params and `--issue` placeholders can appear in
+the same prompt. A slug passed explicitly always wins over the issue-derived
+one. The resolved identifier is stored on the task record.
 
 The issue lookup, the prompt, and the closing instruction are complementary:
 the profile's prompt file drives the WORK (look up the bug via the `linear`

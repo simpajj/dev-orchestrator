@@ -45,6 +45,35 @@ Decisions are recorded in `net-log.jsonl`, including cases where no approval UI 
 
 For HTTPS CONNECT, the dialog sees only the host and port. The request path stays inside the encrypted tunnel.
 
+### Per-profile allowed hosts
+
+A workflow profile may add destinations for its tasks:
+
+```jsonc
+{
+  "profiles": {
+    "pentest": {
+      "params": { "port": { "required": true, "default": "8080" } },
+      "sandbox": { "allowedHosts": ["[IP_ADDRESS]:{{port}}"] }
+    }
+  }
+}
+```
+
+These entries are unioned with the global `sandbox.allowedHosts` for that
+task only (the global list is never modified). `{{param}}` values are
+interpolated first, then every entry is normalized to an exact host or
+`host:port`; a full URL is reduced to its host and port. Wildcards,
+credential-bearing URLs, and malformed host/port strings are rejected before
+the task or gateway sees them. Profile entries are persisted on the task,
+so `dev retry` reuses them, and `host:port` entries extend the permitted
+ports for that task.
+
+Because profile entries are explicit and exact, they may name a private or
+IP-literal destination for local API testing even though the global gateway
+rejects IP literals and private DNS by default. No wildcard or broad range
+is accepted, and every connection is still audited in `net-log.jsonl`.
+
 ## Run-dir trust boundary
 
 A worker's run directory is writable by the worker: the Pi extension needs it

@@ -222,6 +222,27 @@ test("decideDestination: run-scoped denies cached — no re-prompt on retry", as
   assert.equal(approvals, 2);
 });
 
+test("decideDestination: profile explicit hosts bypass private/IP denial only for exact host+port", async () => {
+  const privateIp = PRIV.ten;
+  const profile = opts({
+    allowlist: ["*.example.com"],
+    explicitAllowlist: ["api.internal.test", privateIp],
+    explicitHostPorts: { "api.internal.test": [8080], [privateIp]: [8080] },
+    resolve: async () => [{ address: privateIp, family: 4 }],
+  });
+  const explicit = await decideDestination("api.internal.test", 8080, profile, new Set());
+  assert.equal(explicit.decision, "allow");
+  assert.equal(explicit.reason, "profile allowlist");
+  // The custom port is scoped to the explicit host; a global wildcard host
+  // does not inherit it.
+  assert.equal((await decideDestination("api.internal.test", 8081, profile, new Set())).decision, "deny");
+  assert.equal((await decideDestination("evil.api.internal.test", 8080, profile, new Set())).decision, "deny");
+  assert.equal((await decideDestination("other.example.com", 8080, profile, new Set())).decision, "deny");
+  // The IP literal is allowed only because the profile names it exactly.
+  assert.equal((await decideDestination(privateIp, 8080, profile, new Set())).decision, "allow");
+  assert.equal((await decideDestination(privateIp, 8081, profile, new Set())).decision, "deny");
+});
+
 // --- gateway integration (local test servers) --------------------------------
 
 function httpServer(response: string): Promise<{ server: ReturnType<typeof createServer>; url: string; close: () => Promise<void> }> {

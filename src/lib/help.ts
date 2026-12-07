@@ -195,6 +195,7 @@ the session; dev restart relaunches the agent inside the live session.`,
 Usage:
   dev spawn <slug> --prompt "..." | --prompt-file <path> [options]
   dev spawn --issue <linear-id|url> --profile <name>
+            [--param <key>=<value> ...]
 
 Creates the task if needed, then runs Pi headlessly in the task's session.
 The run streams into the session pane and is captured on disk. The default
@@ -220,9 +221,17 @@ Common options:
       substituted. Unknown placeholders fail the spawn.
   --profile <name>
       Apply a workflow profile from ~/.dev/config.json: repos, prompt,
-      closing instruction, review opt-in, plan-first execution, read-only
-      mode, model, thinking. Explicit flags win. See docs/workflows.md
-      "Profiles".
+      custom params, sandbox.allowedHosts, closing instruction, review
+      opt-in, plan-first execution, read-only mode, model, thinking.
+      Explicit flags win. See docs/workflows.md "Profiles".
+  --param <key>=<value>
+      Set a custom parameter declared by the profile (repeatable). Missing
+      required params fail before launch (with their description); omitted
+      optional params use their default. Unknown keys, reserved --issue
+      names (issue/title/slug/linearBranch), and --param without --profile
+      fail. {{key}} placeholders in the profile prompt/promptFile and
+      sandbox.allowedHosts are substituted. Resolved values persist on the
+      task, so dev retry/dev approve reuse them automatically.
   --model <id>
       Agent model; overrides the profile's and the config default.
   --thinking <level>
@@ -258,11 +267,12 @@ Common options:
       implies closing: "none". Cannot be combined with --plan.
   --dry-run
       Resolve everything the spawn would resolve — profile settings merged
-      with explicit flags, the Linear issue and its placeholder
-      substitution, context dirs, and the exact composed prompt
-      (conventions + closing instruction, unless --raw) — print a summary
-      and the prompt, then exit. Nothing is created: no worktree, no
-      branch, no task state, no terminal session.
+      with explicit flags, resolved --param values, the merged
+      sandbox.allowedHosts (global + profile), the Linear issue and its
+      placeholder substitution, context dirs, and the exact composed
+      prompt (conventions + closing instruction, unless --raw) — print a
+      summary and the prompt, then exit. Nothing is created: no worktree,
+      no branch, no task state, no terminal session.
 
 Advanced options:
   --base <ref>[,<repo>:<ref>…]
@@ -368,9 +378,10 @@ Usage:
 Re-runs the task's last headless run with the SAME prompt, recomposed with
 the current conventions, context and model — intended for failed or
 interrupted runs. The previous pi conversation is resumed so the agent
-keeps its memory of partial work (--fresh starts clean). Completed runs
-belong to the task: use dev spawn for a new assignment — or, after a
-review with blocking findings, --from-review.
+keeps its memory of partial work (--fresh starts clean). The task's profile
+and resolved --param values (including its sandbox.allowedHosts) are reused
+automatically. Completed runs belong to the task: use dev spawn for a new
+assignment — or, after a review with blocking findings, --from-review.
 
 Options:
   --from-review
@@ -842,7 +853,8 @@ Concepts
   agent             a Pi process running inside a session
   headless worker   an agent run launched without an interactive terminal
   context           read-only directories made available to the agent
-  profile           named workflow defaults for dev spawn (--profile)
+  profile           named workflow defaults for dev spawn (--profile),
+                    including custom --param values and sandbox hosts
 
 Quick start
   dev new my-feature                    # create an isolated task

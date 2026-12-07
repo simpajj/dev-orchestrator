@@ -1,4 +1,4 @@
-import { createServer, connect as tcpConnect, type Socket } from "node:net";
+import { createServer, connect as tcpConnect, isIP, type Socket } from "node:net";
 import { lookup } from "node:dns";
 import { domainToASCII } from "node:url";
 import { appendFileSync } from "node:fs";
@@ -53,6 +53,19 @@ export interface GatewayOptions {
   allowlist: string[];
   /** Live allowlist source (e.g. re-read config per decision) — wins when set. */
   getAllowlist?: () => string[];
+  /**
+   * Exact hosts explicitly allowed by the task's workflow profile. Unlike
+   * the global allowlist these are already normalized (no wildcards) and
+   * may target a private/IP destination for local API testing. They still
+   * pass the per-entry port check assembled by the caller.
+   */
+  explicitAllowlist?: string[];
+  /**
+   * Extra ports granted only for the matching explicit host. Global
+   * allowlist hosts keep the normal allowedPorts set — a profile's custom
+   * port never widens egress for unrelated destinations.
+   */
+  explicitHostPorts?: Record<string, number[]>;
   /** Task-scoped grants already approved (persisted task state). */
   grants: string[];
   /** Called when the user approves "always for this task". */
@@ -103,8 +116,10 @@ export interface GatewayHandle {
 /** Canonicalize a hostname: IDN → ASCII, lowercase, strip one trailing dot. */
 export function canonicalHost(host: string): string | null {
   let h = host.trim().toLowerCase();
+  if (h.startsWith("[") && h.endsWith("]")) h = h.slice(1, -1);
   if (h.endsWith(".")) h = h.slice(0, -1);
   if (h === "") return null;
+  if (isIP(h) !== 0) return h;
   const ascii = domainToASCII(h);
   if (!ascii) return null; // invalid/IDN failure
   return ascii;
@@ -170,19 +185,38 @@ export async function decideDestination(
   runDenies?: Map<string, string>,
   info?: ApprovalRequestInfo,
 ): Promise<{ decision: Decision; reason: string; resolved?: { address: string; family: number }[] }> {
-  const allowedPorts = opts.allowedPorts ?? DEFAULT_ALLOWED_PORTS;
+  const unbracketed = rawHost.replace(/^\[|\]$/g, "");
+  const host = canonicalHost(unbracketed);
+  const explicitHosts = opts.explicitAllowlist ?? [];
+  // Profile entries are exact destinations. Do NOT use matchesAllowlist here:
+  // its subdomain semantics are intentional for the global allowlist but
+  // would let an exact private/IP profile entry cover sibling subdomains.
+  const explicit = host
+    ? explicitHosts.some((entry) => canonicalHost(entry) === host)
+    : false;
+  const basePorts = opts.allowedPorts ?? DEFAULT_ALLOWED_PORTS;
+  const explicitPorts = (host && opts.explicitHostPorts?.[host]) || [];
+  const allowedPorts = [...new Set([...basePorts, ...explicitPorts])];
   if (!allowedPorts.includes(port)) {
     return { decision: "deny", reason: `port ${port} not permitted (${allowedPorts.join("/")})` };
   }
 
   if (isIpLiteral(rawHost)) {
-    return { decision: "deny", reason: "IP-literal destinations are not allowed" };
+    if (!explicit) {
+      return { decision: "deny", reason: "IP-literal destinations are not allowed" };
+    }
+    const ip = isIP(unbracketed);
+    if (ip === 0) return { decision: "deny", reason: "invalid IP-literal destination" };
+    const resolved = [{ address: unbracketed, family: ip }];
+    return { decision: "allow", reason: "profile allowlist", resolved };
   }
 
-  const host = canonicalHost(rawHost);
   if (!host) return { decision: "deny", reason: "invalid hostname" };
 
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
+  if (
+    !explicit &&
+    (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local"))
+  ) {
     return { decision: "deny", reason: "local names are not valid destinations" };
   }
 
@@ -197,7 +231,7 @@ export async function decideDestination(
   if (!resolved || resolved.length === 0) {
     return { decision: "deny", reason: "DNS resolution failed", resolved: [] };
   }
-  if (!opts.allowPrivateTargets) {
+  if (!opts.allowPrivateTargets && !explicit) {
     const bad = resolved.find((r) => isPrivateAddress(r.address));
     if (bad) {
       return { decision: "deny", reason: `resolves to private/reserved address (${bad.address})`, resolved };
@@ -209,6 +243,9 @@ export async function decideDestination(
   const liveAllowlist = opts.getAllowlist?.() ?? opts.allowlist;
   if (matchesAllowlist(host, liveAllowlist)) {
     return { decision: "allow", reason: "config allowlist", resolved };
+  }
+  if (explicit) {
+    return { decision: "allow", reason: "profile allowlist", resolved };
   }
   if (taskGrants.has(host)) {
     return { decision: "allow", reason: "approved for this task", resolved };

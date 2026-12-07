@@ -63,10 +63,12 @@ export async function cmdApprove(opts: ApproveOptions): Promise<void> {
   }
 
   info(`Plan approved: ${planFile}`);
+  const profile = task.plan.profile ?? task.profile;
   await cmdSpawn({
     slug: task.id,
     prompt: approvedPrompt(rawPrompt, planContent),
-    profile: task.plan.profile,
+    ...(profile ? { profile } : {}),
+    ...(task.params ? { params: task.params } : {}),
     review: task.plan.review,
     plan: false,
     ...(run.model !== undefined ? { model: run.model } : {}),

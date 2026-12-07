@@ -94,6 +94,7 @@ _dev() {
             '--read-only[read-only investigation: no writes; saves a Markdown report]' \
             '--raw[do not append commit instructions]' \
             '--profile[workflow profile from ~/.dev/config.json]:profile:' \
+            '*--param[profile parameter key=value (repeatable)]:key=value:' \
             '--issue[Linear issue id — derives the task slug]:issue:' \
             '--fallback-model[model for escalated recoveries]:model:' \
             '--fallback-thinking[thinking level for escalated recoveries]:level:(off minimal low medium high xhigh max)' \

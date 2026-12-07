@@ -67,6 +67,37 @@ export function slugFromIssue(issue: IssueRef): string {
 /** Template placeholders a prompt may reference (dev spawn --issue). */
 export const ISSUE_PLACEHOLDERS = ["issue", "title", "slug", "linearBranch"] as const;
 
+/**
+ * Substitute {{placeholder}} tokens from an arbitrary value map. Unknown or
+ * unresolved placeholders fail rather than passing through: headless runs
+ * cost tokens, and a typo like {{issues}} would silently change meaning.
+ * `allowedKeys` controls the error text; pass the declared names when the
+ * values map only contains supplied subset.
+ */
+export function substituteTemplate(
+  template: string,
+  values: Record<string, string>,
+  allowedKeys: readonly string[] = Object.keys(values),
+): string {
+  let out = template;
+  for (const [key, value] of Object.entries(values)) {
+    out = out.replaceAll(`{{${key}}}`, value);
+  }
+  const leftover = [
+    ...new Set(
+      [...out.matchAll(/\{\{\s*([a-zA-Z][a-zA-Z0-9_-]*)\s*\}\}/g)].map((m) => m[1]!),
+    ),
+  ];
+  if (leftover.length > 0) {
+    const allowed = allowedKeys.map((p) => `{{${p}}}`).join(", ");
+    throw new Error(
+      `unknown prompt placeholder(s): ${leftover.map((p) => `{{${p}}}`).join(", ")}` +
+        (allowed ? ` — allowed: ${allowed}` : " — no placeholders are defined"),
+    );
+  }
+  return out;
+}
+
 export type IssuePlaceholderValues = {
   issue: string;
   title: string;
@@ -75,27 +106,11 @@ export type IssuePlaceholderValues = {
 };
 
 /**
- * Substitute {{placeholder}} tokens in a prompt template. Unknown or
- * unresolved placeholders fail rather than passing through: headless runs
- * cost tokens, and a typo like {{issues}} would silently change meaning.
+ * Substitute the built-in --issue placeholders in a prompt template. Kept as
+ * a focused wrapper so existing callers/tests retain their exact error text.
  */
 export function substitutePlaceholders(template: string, values: IssuePlaceholderValues): string {
-  let out = template;
-  for (const key of ISSUE_PLACEHOLDERS) {
-    out = out.replaceAll(`{{${key}}}`, values[key]);
-  }
-  const leftover = [
-    ...new Set(
-      [...out.matchAll(/\{\{\s*([a-zA-Z][a-zA-Z0-9-]*)\s*\}\}/g)].map((m) => m[1]!),
-    ),
-  ];
-  if (leftover.length > 0) {
-    const allowed = ISSUE_PLACEHOLDERS.map((p) => `{{${p}}}`).join(", ");
-    throw new Error(
-      `unknown prompt placeholder(s): ${leftover.map((p) => `{{${p}}}`).join(", ")} — allowed: ${allowed}`,
-    );
-  }
-  return out;
+  return substituteTemplate(template, values, ISSUE_PLACEHOLDERS);
 }
 
 /**
