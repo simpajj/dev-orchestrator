@@ -8,10 +8,15 @@
  * `## Summary`. `--from-review` feeds the blocking findings back into the
  * implementation worker as a follow-up assignment.
  *
- * Everything here is pure (text in, decisions out) so the gating rules —
- * what refuses, what the cap allows, what the worker is told — are unit
- * testable without filesystem or worker machinery.
+ * The parsing/planning rules are pure (text in, decisions out) so the
+ * gating rules — what refuses, what the cap allows, what the worker is told
+ * — are unit testable. The `latestReview*` helpers add the small amount of
+ * task/run filesystem lookup shared by retry, start and restart.
  */
+
+import { join } from "node:path";
+import type { Task } from "../state.ts";
+import { safeReadFile } from "../trusted.ts";
 
 export type FindingSeverity = "blocking" | "minor" | "info";
 
@@ -71,6 +76,45 @@ export interface ReviewRunRef {
   outcome?: string | null;
 }
 
+/** Latest review run recorded on a task (structural subset of a worker run). */
+export function latestReviewRunOf(
+  task: Pick<Task, "workers">,
+): Pick<NonNullable<Task["workers"]>[number], "dir" | "outcome"> | undefined {
+  return (task.workers ?? [])
+    .filter((w) => (w.role ?? "implementation") === "review")
+    .at(-1);
+}
+
+/** Parsed findings from the latest review run, or null when none exists. */
+export function latestReviewFindings(task: Pick<Task, "workers">): FindingsDoc | null {
+  const run = latestReviewRunOf(task);
+  if (!run) return null;
+  const text = safeReadFile(join(run.dir, "findings.md"));
+  return text === null ? null : parseFindings(text);
+}
+
+/**
+ * Load the latest review run's findings and plan a fix pass. `maxAttempts`
+ * is enforced exactly as planReviewFix documents; interactive callers pass
+ * Infinity because execution.recovery.maxReviewFixAttempts only bounds the
+ * headless retry loop.
+ */
+export function latestReviewFixPlan(
+  task: Task,
+  maxAttempts: number,
+  options: { allowActive?: boolean } = {},
+): ReviewFixPlan {
+  const reviewRun = latestReviewRunOf(task);
+  const findingsText = reviewRun ? safeReadFile(join(reviewRun.dir, "findings.md")) : null;
+  return planReviewFix({
+    task,
+    reviewRun: reviewRun ?? null,
+    findingsText,
+    maxAttempts,
+    ...(options.allowActive === true ? { allowActive: true } : {}),
+  });
+}
+
 export interface ReviewFixInput {
   /** Task fields the gating decision reads (id, status, workflow, attempts). */
   task: {
@@ -85,6 +129,12 @@ export interface ReviewFixInput {
   findingsText: string | null;
   /** execution.recovery.maxReviewFixAttempts (resolved, default 2). */
   maxAttempts: number;
+  /**
+   * Interactive start/restart: the live agent is deliberately replaced, so
+   * an active worker is not a refusal. The headless retry path leaves this
+   * unset and keeps the active-worker guard.
+   */
+  allowActive?: boolean;
 }
 
 export type ReviewFixPlan =
@@ -114,13 +164,13 @@ export function planReviewFix(input: ReviewFixInput): ReviewFixPlan {
       reason: `review is ${reviewStatus === "running" ? "still running" : "launching"} for "${task.id}" — check dev review ${task.id}`,
     };
   }
-  if (task.status === "running" || task.status === "starting") {
+  if (!input.allowActive && (task.status === "running" || task.status === "starting")) {
     return {
       ok: false,
       reason: `worker for "${task.id}" appears active — check dev status ${task.id} --deep`,
     };
   }
-  if (task.status === "needs_input") {
+  if (!input.allowActive && task.status === "needs_input") {
     return {
       ok: false,
       reason: `worker for "${task.id}" is waiting for input — run: dev answer ${task.id} "<response>"`,

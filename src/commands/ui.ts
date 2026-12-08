@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { repoRootFrom } from "../lib/git.ts";
 import { fail } from "../lib/ui.ts";
-import { actionArgs, askArgs, previewArgs } from "../lib/dashboard/commands.ts";
+import { actionArgs, askArgs, fixArgs, previewArgs, reviewArgs } from "../lib/dashboard/commands.ts";
 import { loadDashboardEntries } from "../lib/dashboard/data.ts";
 import {
   keyToAction,
@@ -19,6 +19,7 @@ import {
   entryKey,
   isTaskActive,
   isTaskAwaitingInput,
+  isTaskInteractive,
   type DashboardEntry,
 } from "../lib/dashboard/model.ts";
 import { dashboardLayout, previewBodyLines, renderDashboard } from "../lib/dashboard/render.ts";
@@ -520,7 +521,17 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     });
   }
 
-  async function runCommand(command: DashboardCommand): Promise<void> {
+  /**
+   * Dispatch an existing `dev` command, temporarily leaving the alternate
+   * screen (the established behavior for commands that may own the TTY).
+   * `tabAfter` switches the preview before the post-command refresh so
+   * review actions land on the fresh `3 Review` tab.
+   */
+  async function runDispatched(
+    label: string,
+    args: string[],
+    tabAfter?: PreviewTab,
+  ): Promise<void> {
     if (suspended || closed) return;
     const entry = entries[view.selectedIndex];
     if (!entry) return;
@@ -534,22 +545,59 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
 
     let result: { error?: string } = {};
     try {
-      result = await runInherited(entry, actionArgs(command, entry.task.id));
+      result = await runInherited(entry, args);
     } finally {
       runningChild = false;
       suspended = false;
       enterTui();
       attachInput();
       startTimer();
+      if (tabAfter !== undefined) {
+        view.tab = tabAfter;
+        view.previewOffset = 0;
+        previewKey = null;
+        previewLines = [];
+        previewError = null;
+      }
       draw();
     }
 
     await refresh();
     if (result.error) {
-      previewError = `dev ${command}: ${result.error}`;
+      previewError = `dev ${label}: ${result.error}`;
       previewHold = true;
       draw();
     }
+  }
+
+  async function runCommand(command: DashboardCommand): Promise<void> {
+    const entry = entries[view.selectedIndex];
+    if (!entry) return;
+    await runDispatched(command, actionArgs(command, entry.task.id));
+  }
+
+  /** `v`: force a review and show the Review preview tab. */
+  async function runReview(): Promise<void> {
+    const entry = entries[view.selectedIndex];
+    if (!entry) return;
+    await runDispatched("review", reviewArgs(entry.task.id), "review");
+  }
+
+  /** `f`: fix blocking findings (restart interactive / retry headless). */
+  async function runFix(interactive: boolean): Promise<void> {
+    const entry = entries[view.selectedIndex];
+    if (!entry) return;
+    await runDispatched(interactive ? "restart" : "retry", fixArgs(entry.task.id, interactive));
+  }
+
+  /** Non-error status message (e.g. `f` with no blocking findings). */
+  function showNotice(message: string): void {
+    if (suspended || closed) return;
+    const entry = entries[view.selectedIndex];
+    if (entry) previewKey = entryKey(entry);
+    previewHold = true;
+    previewError = message;
+    draw();
   }
 
   /**
@@ -804,6 +852,15 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
         if (action.command === "walkthrough") void runWalkthrough();
         else void runCommand(action.command);
         break;
+      case "review":
+        void runReview();
+        break;
+      case "fix":
+        void runFix(action.interactive);
+        break;
+      case "notice":
+        showNotice(action.message);
+        break;
       case "ask":
         void runAsk();
         break;
@@ -834,6 +891,8 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
       keyToAction(key, view.tab, {
         taskActive: selected ? isTaskActive(selected.task) : false,
         taskNeedsInput: selected ? isTaskAwaitingInput(selected.task) : false,
+        taskInteractive: selected ? isTaskInteractive(selected.task) : false,
+        taskHasBlockingFindings: (selected?.blockingFindings ?? 0) > 0,
         diffPrefix: diffPrefix !== null,
       }),
     );

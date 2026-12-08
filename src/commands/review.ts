@@ -1,8 +1,10 @@
 import { join } from "node:path";
-import { findTask, findTaskAnywhere, mutateTaskIf, type Task } from "../lib/state.ts";
-import { latestWorkerRun } from "../lib/state.ts";
+import { backendForTask } from "../lib/backends/index.ts";
+import { findTask, findTaskAnywhere, latestWorkerRun, mutateTaskIf, workerRunsOf, type Task } from "../lib/state.ts";
 import { spawnSupervisorDetached } from "../lib/review/supervise.ts";
-import { forceReviewClaim, owningRootOf } from "../lib/review/workflow.ts";
+import { forceReviewClaim, owningRootOf, type WorkflowDeps } from "../lib/review/workflow.ts";
+import { parseFindings } from "../lib/review/findings.ts";
+import { DEFAULT_REVIEW_WAIT_TIMEOUT_SECONDS, waitForReview } from "../lib/review/wait.ts";
 import { fail, info } from "../lib/ui.ts";
 import { safeReadFile } from "../lib/trusted.ts";
 
@@ -11,23 +13,98 @@ export interface ReviewOptions {
   retry?: boolean;
   /** Manual override: launch review regardless of implementation state. */
   force?: boolean;
+  /** Block until the review worker exits, then print its assessment. */
+  wait?: boolean;
+  /** Seconds for --wait (default: same as dev wait). */
+  timeoutSeconds?: number;
 }
 
 /** Findings severity counts, parsed from findings.md headings. */
 function assessment(findingsPath: string): { blocking: number; minor: number; info: number } | null {
   const text = safeReadFile(findingsPath);
   if (text === null) return null;
-  const counts = { blocking: 0, minor: 0, info: 0 };
-  for (const m of text.matchAll(/^### \[(blocking|minor|info)\]/gm)) {
-    const sev = m[1] as keyof typeof counts;
-    counts[sev]++;
+  return parseFindings(text).counts;
+}
+
+/** Worker-wait dependencies for `dev review --wait` (backend wait + polling). */
+function reviewWaitDeps(taskId: string): WorkflowDeps {
+  return {
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    log: (line) => info(line),
+    loadTask: (id) => findTaskAnywhere(id),
+    save: () => {},
+    launchReview: async () => {},
+    awaitWorkerExit: async (sessionId, paneId, timeoutSeconds) => {
+      const fresh = findTaskAnywhere(taskId);
+      const backend = fresh ? backendForTask(fresh) : null;
+      if (!backend) return { ok: false, exitCode: null };
+      const result = await backend.wait(sessionId, paneId, timeoutSeconds);
+      if (result.kind === "exited") return { ok: true, exitCode: result.exitCode };
+      if (result.kind === "timeout") return { ok: false, exitCode: null, timedOut: true };
+      return { ok: false, exitCode: null };
+    },
+  };
+}
+
+/**
+ * Wait for the review worker, print status/counts/findings to stdout, and
+ * set the process exit code: 0 clean, 1 failed/timed out/no findings file,
+ * 2 completed with blocking findings.
+ */
+async function waitAndReportReview(taskId: string, timeoutSeconds: number, minReviewRuns: number): Promise<void> {
+  const result = await waitForReview(taskId, timeoutSeconds, reviewWaitDeps(taskId), {
+    minReviewRuns,
+  });
+  if (!result.task) {
+    info(`Review wait: task "${taskId}" disappeared.`);
+    process.exitCode = 1;
+    return;
   }
-  return counts;
+  if (result.timedOut) {
+    info(`Review wait timed out after ${timeoutSeconds}s (status: ${result.status}).`);
+    info(`Check: dev review ${taskId}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const doc = result.findingsText === null ? null : parseFindings(result.findingsText);
+  info(
+    `Review: ${result.status}` +
+      (result.reason ? ` — ${result.reason}` : "") +
+      (result.exitCode !== null ? ` (exit ${result.exitCode})` : ""),
+  );
+  if (doc) {
+    info(`Assessment: ${doc.counts.blocking} blocking, ${doc.counts.minor} minor, ${doc.counts.info} info`);
+  } else {
+    info("Assessment: no findings file written");
+  }
+  if (result.findingsText !== null && result.findingsText.trim() !== "") {
+    info("──────────────── findings ────────────────");
+    process.stdout.write(result.findingsText.endsWith("\n") ? result.findingsText : `${result.findingsText}\n`);
+  } else {
+    info("(no findings were written)");
+  }
+
+  if (result.status !== "completed") {
+    process.exitCode = 1;
+    return;
+  }
+  if (result.findingsText === null) {
+    // A completed review with no findings file is missing its only evidence.
+    process.exitCode = 1;
+    return;
+  }
+  if ((doc?.counts.blocking ?? 0) > 0) process.exitCode = 2;
 }
 
 export async function cmdReview(opts: ReviewOptions): Promise<void> {
   const task: Task | undefined = findTask(owningRootGuess(), opts.slug) ?? findTaskAnywhere(opts.slug);
   if (!task) fail(`no task "${opts.slug}"`);
+  const timeoutSeconds = opts.timeoutSeconds ?? DEFAULT_REVIEW_WAIT_TIMEOUT_SECONDS;
+  // Force/retry launch a NEW review after an older run may already exist;
+  // remember how many review runs were present so --wait ignores the old one.
+  const baselineReviewRuns = workerRunsOf(task, "review").length;
 
   if (opts.force) {
     if (opts.retry) fail("--force and --retry are mutually exclusive");
@@ -39,6 +116,7 @@ export async function cmdReview(opts: ReviewOptions): Promise<void> {
         ? `Workflow created; review launching for ${task.id}.`
         : `Review force-launched for ${task.id} (implementation state bypassed).`,
     );
+    if (opts.wait) await waitAndReportReview(task.id, timeoutSeconds, baselineReviewRuns);
     return;
   }
 
@@ -62,6 +140,12 @@ export async function cmdReview(opts: ReviewOptions): Promise<void> {
     if (!mutated) fail("retry lost the race; check dev status");
     spawnSupervisorDetached(task.id);
     info(`Review retry launched for ${task.id}.`);
+    if (opts.wait) await waitAndReportReview(task.id, timeoutSeconds, baselineReviewRuns);
+    return;
+  }
+
+  if (opts.wait) {
+    await waitAndReportReview(task.id, timeoutSeconds, 0);
     return;
   }
 

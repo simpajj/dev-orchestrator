@@ -37,7 +37,7 @@ export interface DashboardDimensions {
 }
 
 export const FOOTER_LEGEND =
-  "j/k select  J/K scroll  1/2/3/4 tab  a attach  m merge  s start/stop  r retry  c clean  w walk  d diffs  ? ask  R refresh  q quit";
+  "j/k select  J/K scroll  1/2/3/4 tab  a attach  m merge  s start/stop  r retry  v review  f fix  c clean  w walk  d diffs  ? ask  R refresh  q quit";
 
 interface FooterBinding {
   key: string;
@@ -57,6 +57,8 @@ function fullFooter(action: string, showAnswer: boolean): FooterBinding[] {
     { key: "m", label: "merge" },
     { key: "s", label: action },
     { key: "r", label: "retry" },
+    { key: "v", label: "review" },
+    { key: "f", label: "fix" },
     { key: "c", label: "clean" },
     { key: "w", label: "walk" },
     { key: "d", label: "diffs" },
@@ -73,7 +75,7 @@ function compactFooter(action: string, showAnswer: boolean): FooterBinding[] {
     { key: "J/K", label: "scroll" },
     { key: "1/2/3/4", label: "tab" },
     { key: "a m s", label: action },
-    { key: showAnswer ? "r c A" : "r c", label: "actions" },
+    { key: showAnswer ? "r v f c A" : "r v f c", label: "actions" },
     { key: "w d ?", label: "walk/diffs/ask" },
     { key: "R", label: "refresh" },
     { key: "q", label: "quit" },
@@ -88,13 +90,12 @@ function minimalFooter(action: string, showAnswer: boolean): FooterBinding[] {
     { key: "a" },
     { key: "m" },
     { key: "s", label: action },
-    { key: "r" },
-    { key: "c" },
+    { key: "r v f c" },
     { key: "w" },
     { key: "d" },
     { key: "?" },
     ...answerBinding(showAnswer),
-    { key: "R", label: "refresh" },
+    { key: "R" },
     { key: "q", label: "quit" },
   ];
 }

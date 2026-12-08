@@ -48,6 +48,22 @@ export function actionArgs(command: DashboardCommand, slug: string): string[] {
   return [command, slug];
 }
 
+/** Arguments for `v`: force a fresh review of the selected task. */
+export function reviewArgs(slug: string): string[] {
+  return ["review", slug, "--force"];
+}
+
+/**
+ * Arguments for `f`: dispatch a review-fix pass. Interactive sessions
+ * restart the live conversation (`--from-review` seeds the findings);
+ * headless tasks re-enter the worker through `dev retry`.
+ */
+export function fixArgs(slug: string, interactive: boolean): string[] {
+  return interactive
+    ? ["restart", slug, "--from-review"]
+    : ["retry", slug, "--from-review"];
+}
+
 /** Arguments for the `?` reviewer-question key. */
 export function askArgs(slug: string, question: string): string[] {
   return ["walkthrough", slug, "--ask", question];

@@ -33,6 +33,8 @@ export interface DashboardEntry {
   outcome: WorkerStatus | null;
   /** Live signals for an active worker; null otherwise. */
   live: LiveSignals | null;
+  /** Blocking findings in the latest review run's findings.md (0 when none). */
+  blockingFindings?: number;
 }
 
 export function entryKey(entry: DashboardEntry): string {
@@ -48,6 +50,14 @@ export function isTaskActive(task: Pick<Task, "status">): boolean {
 /** True while the worker is blocked awaiting a human answer. */
 export function isTaskAwaitingInput(task: Pick<Task, "status">): boolean {
   return task.status === "needs_input";
+}
+
+/** True when the latest implementation run was an interactive session. */
+export function isTaskInteractive(task: Pick<Task, "workers">): boolean {
+  const run = (task.workers ?? [])
+    .filter((w) => (w.role ?? "implementation") === "implementation")
+    .at(-1);
+  return run?.mode === "interactive";
 }
 
 /** Single-width status glyphs (no emoji/wide symbols — columns stay stable). */

@@ -15,11 +15,16 @@ import { refreshTaskEnvFiles } from "../lib/env-files.ts";
 import { writeWorkspaceMap } from "../lib/workspace.ts";
 import { stateRoot, projectKey, resolveTask, resolutionError, reposOf, upsertTask } from "../lib/state.ts";
 import { spawnSupervisorDetached } from "../lib/review/supervise.ts";
+import { latestReviewFixPlan } from "../lib/review/findings.ts";
 import { fail, info } from "../lib/ui.ts";
 
 export interface RestartOptions {
   slug: string;
   sandbox?: string;
+  /** Start a new pi conversation instead of resuming the previous one. */
+  fresh?: boolean;
+  /** Seed the latest review's blocking findings as the next turn. */
+  fromReview?: boolean;
 }
 
 /**
@@ -48,6 +53,17 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
   const { repoRoot, task } = resolution;
   const repos = reposOf(task, repoRoot);
   const primaryRoot = repos[0]!.repoRoot;
+
+  // Validate --from-review before touching the live agent: an invalid
+  // review must never interrupt a working session. Interactive sessions do
+  // not enforce execution.recovery.maxReviewFixAttempts (headless only).
+  let reviewPrompt: string | undefined;
+  if (opts.fromReview) {
+    const plan = latestReviewFixPlan(task, Number.POSITIVE_INFINITY, { allowActive: true });
+    if (!plan.ok) fail(plan.reason);
+    reviewPrompt = plan.prompt;
+  }
+
   if (!task.sessionId) fail(`task "${opts.slug}" not started (dev start ${opts.slug})`);
 
   const backend = backendForTask(task);
@@ -110,10 +126,15 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
   // Locate the previous session file and, for sandboxed relaunches, copy it
   // into the new run's private agent dir (shared helper — also used by
   // dev start).
-  const resume = resolvePiSessionResume(prevRunDir, sandboxOn ? workerAgentDir : undefined);
+  const resume = opts.fresh
+    ? { ref: undefined, piSessionId: undefined, carried: false }
+    : resolvePiSessionResume(prevRunDir, sandboxOn ? workerAgentDir : undefined);
   const piSessionRef = resume.ref;
   const prevPiSessionId = resume.piSessionId;
   if (resume.carried) info("  pi session files carried into the new run's agent dir");
+  if (reviewPrompt !== undefined) {
+    info(`  seeding the latest review findings as the next turn (interactive; attempt cap not enforced)`);
+  }
 
   // Multi-repo workspace map + conventions + context — regenerated fresh so
   // the resumed session picks up the current system-prompt appendices.
@@ -136,6 +157,7 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
     conventionsPath,
     contextPath,
     piSessionRef,
+    ...(reviewPrompt !== undefined ? { prompt: reviewPrompt } : {}),
   });
   const agentArgs = ["bash", launcher, lifecycleLog, model, thinking];
 
@@ -155,9 +177,11 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
   upsertTask(primaryRoot, task);
 
   info(
-    piSessionRef
-      ? `Agent restarted, conversation resumed (pi session ${prevPiSessionId!.slice(0, 8)}…, pane ${agentPaneId}).`
-      : "Agent restarted (no previous pi session found — fresh conversation).",
+    opts.fresh === true
+      ? `Agent restarted (fresh conversation, pane ${agentPaneId}).`
+      : piSessionRef
+        ? `Agent restarted, conversation resumed (pi session ${prevPiSessionId!.slice(0, 8)}…, pane ${agentPaneId}).`
+        : "Agent restarted (no previous pi session found — fresh conversation).",
   );
   if (contextDirs.length > 0) info(`  context dirs: ${contextDirs.join(", ")}`);
   info(`Next: dev attach ${task.id}`);

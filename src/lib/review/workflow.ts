@@ -50,7 +50,13 @@ export interface WorkflowDeps {
   /** Launch the review worker (snapshot + pane). Callers gate via CAS. */
   launchReview(task: Task): Promise<void>;
   /** Blocking wait for a worker process to exit. */
-  awaitWorkerExit(sessionId: string, paneId: string): Promise<WorkerExitResult>;
+  awaitWorkerExit(sessionId: string, paneId: string, timeoutSeconds?: number): Promise<WorkerExitResult>;
+  /**
+   * Optional absolute deadline (epoch ms) for worker waits. When set,
+   * awaitWorkerOutcome reports a timeout instead of waiting forever, and
+   * passes the remaining seconds to awaitWorkerExit.
+   */
+  deadline?: number;
   /**
    * Execution-monitored implementation wait (lib/execution/supervise.ts):
    * watches the run's event stream, backstops stalled commands, enforces
@@ -102,7 +108,14 @@ export async function awaitWorkerOutcome(
   }
 
   for (;;) {
-    const res = await deps.awaitWorkerExit(sessionId, paneId);
+    if (deps.deadline !== undefined && deps.now() >= deps.deadline) {
+      return { status: "timeout", exitCode: null };
+    }
+    const remaining =
+      deps.deadline !== undefined
+        ? Math.max(1, Math.ceil((deps.deadline - deps.now()) / 1000))
+        : undefined;
+    const res = await deps.awaitWorkerExit(sessionId, paneId, remaining);
     if (res.timedOut) return { status: "timeout", exitCode: null };
     if (res.ok) {
       const outcome = readWorkerOutcome(latestWorkerDir(task, role));
@@ -115,6 +128,9 @@ export async function awaitWorkerOutcome(
     // rex wait died (server restart / spawn failure): bounded polling
     // fallback on recorded evidence, then re-arm the server-side wait.
     for (let i = 0; i < 150; i++) {
+      if (deps.deadline !== undefined && deps.now() >= deps.deadline) {
+        return { status: "timeout", exitCode: null };
+      }
       await deps.sleep(2000);
       const fresh = deps.loadTask(task.id);
       if (!fresh?.sessionId) return null; // task torn down

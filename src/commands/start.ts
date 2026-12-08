@@ -10,6 +10,7 @@ import { latestWorkerDir, resolvePiSessionResume } from "../lib/workers/store.ts
 import { resolveTask, resolutionError, reposOf, upsertTask, type Task } from "../lib/state.ts";
 import { relaunchInSession } from "../lib/tasks.ts";
 import { spawnSupervisorDetached } from "../lib/review/supervise.ts";
+import { latestReviewFixPlan } from "../lib/review/findings.ts";
 import { refreshTaskEnvFiles } from "../lib/env-files.ts";
 import { prepareSandbox } from "../lib/sandbox/launch.ts";
 import { toolGrantsFromConfig } from "../lib/sandbox/grants.ts";
@@ -33,6 +34,8 @@ export interface StartOptions {
   context?: string;
   /** Skip pi-conversation resume: launch a fresh chat. */
   fresh?: boolean;
+  /** Seed the latest review's blocking findings as the first turn. */
+  fromReview?: boolean;
 }
 
 /**
@@ -58,6 +61,17 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   if (resolution.kind !== "found") fail(resolutionError(opts.slug, resolution)!);
   const { repoRoot, task } = resolution;
   if (!existsSync(task.worktree)) fail(`worktree missing: ${task.worktree} (dev clean to reset)`);
+
+  // Interactive --from-review: same latest-review validation and prompt
+  // composition as `dev retry --from-review`, but the attempt cap is NOT
+  // enforced — that cap bounds the headless retry loop only.
+  let reviewPrompt: string | undefined;
+  if (opts.fromReview) {
+    const plan = latestReviewFixPlan(task, Number.POSITIVE_INFINITY, { allowActive: true });
+    if (!plan.ok) fail(plan.reason);
+    reviewPrompt = plan.prompt;
+    info(`Seeding the latest review findings for ${task.id} as the next turn (interactive; attempt cap not enforced).`);
+  }
 
   if (!(await piInstalled())) fail("`pi` not found on PATH");
   if (!(await openRouterKeyPresent())) {
@@ -161,6 +175,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
     conventionsPath,
     contextPath,
     piSessionRef: resume.ref,
+    ...(reviewPrompt !== undefined ? { prompt: reviewPrompt } : {}),
   });
   const agentArgs = ["bash", launcher, lifecycleLog, model, thinking];
 

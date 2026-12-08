@@ -81,3 +81,54 @@ test("dashboard data: outside a repo it scans every project like dev list", () =
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("dashboard data: blocking review findings are exposed for the f hotkey guard", () => {
+  const previous = process.env["DEV_STATE_ROOT"];
+  const root = mkdtempSync(join(tmpdir(), "dev-ui-data-review-"));
+  const repo = join(root, "repo");
+  try {
+    const state = join(root, "state");
+    process.env["DEV_STATE_ROOT"] = state;
+    const project = projectDir(repo);
+    const reviewDir = join(state, "reviews", "reviewed", "run-1");
+    mkdirSync(project, { recursive: true });
+    mkdirSync(reviewDir, { recursive: true });
+    writeFileSync(
+      join(reviewDir, "findings.md"),
+      "# Review\n\n## Findings\n\n### [blocking] Real bug\n- File: a.ts:1\n\n### [minor] Nit\n",
+    );
+    writeFileSync(
+      join(project, "tasks.json"),
+      JSON.stringify({
+        version: 5,
+        repoRoot: repo,
+        tasks: [
+          {
+            id: "reviewed",
+            branch: "dev/reviewed",
+            worktree: "/tmp/reviewed",
+            base: "main",
+            status: "stopped",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            workers: [
+              {
+                dir: reviewDir,
+                startedAt: "2026-01-01T00:00:00.000Z",
+                role: "review",
+                outcome: "completed",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const result = loadDashboardEntries({ repoRoot: repo });
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.entries[0]!.blockingFindings, 1);
+  } finally {
+    if (previous === undefined) delete process.env["DEV_STATE_ROOT"];
+    else process.env["DEV_STATE_ROOT"] = previous;
+    rmSync(root, { recursive: true, force: true });
+  }
+});

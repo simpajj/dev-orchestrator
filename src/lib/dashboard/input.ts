@@ -26,6 +26,9 @@ export type DashboardAction =
   | { type: "scroll"; delta: number }
   | { type: "tab"; tab: PreviewTab }
   | { type: "command"; command: DashboardCommand }
+  | { type: "review" }
+  | { type: "fix"; interactive: boolean }
+  | { type: "notice"; message: string }
   | { type: "ask" }
   | { type: "diff-prefix" }
   | { type: "diff-digit"; digit: number }
@@ -51,6 +54,10 @@ export interface DashboardKeyContext {
   taskActive?: boolean;
   /** Selected task is blocked on ask_human, so `A` means answer. */
   taskNeedsInput?: boolean;
+  /** Selected task's latest implementation run is an interactive session. */
+  taskInteractive?: boolean;
+  /** Latest review produced blocking findings, so `f` can dispatch a fix. */
+  taskHasBlockingFindings?: boolean;
   /** A `d` prefix is active: digits select a diff, Enter commits. */
   diffPrefix?: boolean;
 }
@@ -102,6 +109,15 @@ export function keyToAction(
   const char = sequence.length === 1 ? sequence : name.length === 1 ? name : "";
   if (!key.ctrl && !key.meta && char === "s") {
     return { type: "command", command: context.taskActive === true ? "stop" : "start" };
+  }
+  if (!key.ctrl && !key.meta && char === "v") {
+    return { type: "review" };
+  }
+  if (!key.ctrl && !key.meta && char === "f") {
+    if (context.taskHasBlockingFindings !== true) {
+      return { type: "notice", message: "No blocking review findings — nothing to fix." };
+    }
+    return { type: "fix", interactive: context.taskInteractive === true };
   }
   if (!key.ctrl && !key.meta && (sequence === "A" || (name === "a" && key.shift === true))) {
     return context.taskNeedsInput === true

@@ -21,7 +21,7 @@ import { cmdSpawn, type SpawnOptions } from "./commands/spawn.ts";
 import { cmdPlan, type PlanOptions } from "./commands/plan.ts";
 import { cmdApprove, type ApproveOptions } from "./commands/approve.ts";
 import { cmdAnswer, type AnswerOptions } from "./commands/answer.ts";
-import { cmdWait, type WaitOptions } from "./commands/wait.ts";
+import { cmdWait, DEFAULT_WAIT_TIMEOUT_SECONDS, type WaitOptions } from "./commands/wait.ts";
 import { cmdDoctor, type DoctorOptions } from "./commands/doctor.ts";
 import { cmdWatch, type WatchOptions as WatchCmdOptions } from "./commands/watch.ts";
 import { cmdRetry, type RetryOptions } from "./commands/retry.ts";
@@ -128,6 +128,7 @@ async function main(): Promise<void> {
         backend: str(flags, "backend"),
         context: str(flags, "context"),
         fresh: bool(flags, "fresh"),
+        fromReview: bool(flags, "from-review"),
       };
       await cmdStart(opts);
       return;
@@ -147,7 +148,12 @@ async function main(): Promise<void> {
     case "restart": {
       const slug = positional[0];
       if (!slug) usageExit("restart");
-      await cmdRestart({ slug, sandbox: str(flags, "sandbox") } satisfies RestartOptions);
+      await cmdRestart({
+        slug,
+        sandbox: str(flags, "sandbox"),
+        fresh: bool(flags, "fresh"),
+        fromReview: bool(flags, "from-review"),
+      } satisfies RestartOptions);
       return;
     }
     case "retry": {
@@ -314,7 +320,7 @@ async function main(): Promise<void> {
       const slug = positional[0];
       if (!slug) usageExit("wait");
       const t = str(flags, "timeout");
-      const timeoutSeconds = t !== undefined ? Number.parseInt(t, 10) : 1800;
+      const timeoutSeconds = t !== undefined ? Number.parseInt(t, 10) : DEFAULT_WAIT_TIMEOUT_SECONDS;
       if (!Number.isFinite(timeoutSeconds) || timeoutSeconds < 1) process.exit(1);
       await cmdWait({ slug, timeoutSeconds, implOnly: bool(flags, "impl-only") } satisfies WaitOptions);
       return;
@@ -380,7 +386,19 @@ async function main(): Promise<void> {
     case "review": {
       const slug = positional[0];
       if (!slug) usageExit("review");
-      await cmdReview({ slug, retry: bool(flags, "retry"), force: bool(flags, "force") } satisfies ReviewOptions);
+      const t = str(flags, "timeout");
+      const timeoutSeconds = t !== undefined ? Number.parseInt(t, 10) : DEFAULT_WAIT_TIMEOUT_SECONDS;
+      if (!Number.isFinite(timeoutSeconds) || timeoutSeconds < 1) {
+        console.error("dev review: --timeout must be a positive number of seconds");
+        process.exit(1);
+      }
+      await cmdReview({
+        slug,
+        retry: bool(flags, "retry"),
+        force: bool(flags, "force"),
+        wait: bool(flags, "wait"),
+        timeoutSeconds,
+      } satisfies ReviewOptions);
       return;
     }
     case "sync-pr": {

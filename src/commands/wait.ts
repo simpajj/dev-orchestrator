@@ -7,6 +7,7 @@ import { notifyCompletion } from "../lib/notify.ts";
 import { owningRootOf, runWorkflow } from "../lib/review/workflow.ts";
 import { launchReviewWorker } from "../lib/review/launch.ts";
 import { pollUntilExit } from "../lib/watch.ts";
+import { DEFAULT_REVIEW_WAIT_TIMEOUT_SECONDS } from "../lib/review/wait.ts";
 import { fail, info } from "../lib/ui.ts";
 import { eventsPathForRun } from "../lib/trusted.ts";
 
@@ -16,6 +17,9 @@ export interface WaitOptions {
   /** Stop after the implementation worker; don't wait for the review. */
   implOnly?: boolean;
 }
+
+/** Default wait budget, shared with `dev review --wait`. */
+export const DEFAULT_WAIT_TIMEOUT_SECONDS = DEFAULT_REVIEW_WAIT_TIMEOUT_SECONDS;
 
 /** dev wait: event-driven via a backend wait, with bounded polling fallback. */
 export async function cmdWait(opts: WaitOptions): Promise<void> {

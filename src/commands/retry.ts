@@ -4,7 +4,7 @@ import { loadConfig, resolveExecution } from "../lib/config.ts";
 import { latestWorkerRun, mutateTaskIf, resolveTask, resolutionError, type Task } from "../lib/state.ts";
 import { readWorkerOutcome } from "../lib/workers/store.ts";
 import type { WorkerStatus } from "../lib/workers/classify.ts";
-import { planReviewFix } from "../lib/review/findings.ts";
+import { latestReviewFixPlan } from "../lib/review/findings.ts";
 import { owningRootOf } from "../lib/review/workflow.ts";
 import { planChallengeFix } from "../lib/challenge/fix.ts";
 import { parseAttackReport } from "../lib/challenge/attack.ts";
@@ -231,12 +231,7 @@ async function retryFromChallenge(task: Task, opts: RetryOptions): Promise<void>
  */
 async function retryFromReview(task: Task, opts: RetryOptions): Promise<void> {
   const maxAttempts = resolveExecution(loadConfig().execution).recovery.maxReviewFixAttempts;
-  const reviewRun = latestWorkerRun(task, "review");
-  let findingsText: string | null = null;
-  if (reviewRun) {
-    findingsText = safeReadFile(`${reviewRun.dir}/findings.md`);
-  }
-  const plan = planReviewFix({ task, reviewRun: reviewRun ?? null, findingsText, maxAttempts });
+  const plan = latestReviewFixPlan(task, maxAttempts);
   if (!plan.ok) fail(plan.reason);
 
   info(

@@ -75,6 +75,8 @@ _dev() {
             '--thinking[thinking level]:(off minimal low medium high xhigh max)' \
             '--review[enable implementation → review workflow]' \
             '--sandbox[sandboxing]:mode:(off)' \
+            '--fresh[start a fresh pi conversation]' \
+            '--from-review[seed the latest review blocking findings as the next turn]' \
             '1:task id:_dev_slugs'
           ;;
         spawn)
@@ -148,6 +150,8 @@ _dev() {
         restart)
           _arguments \
             '--sandbox[sandboxing]:mode:(off)' \
+            '--fresh[start a fresh pi conversation]' \
+            '--from-review[seed the latest review blocking findings as the next turn]' \
             '1:task id:_dev_slugs'
           ;;
         retry)
@@ -191,7 +195,10 @@ _dev() {
           ;;
         review)
           _arguments \
-            '--retry[relaunch review]' \
+            '--retry[relaunch a failed review]' \
+            '--force[launch a review now, bypassing implementation state]' \
+            '--wait[block until the review worker exits and print findings]' \
+            '--timeout[wait budget in seconds]:seconds:' \
             '1:task id:_dev_slugs'
           ;;
         challenge)

@@ -6,7 +6,8 @@ import {
   keyToAction,
   parseSgrMouseEvents,
 } from "../src/lib/dashboard/input.ts";
-import { actionArgs, askArgs, previewArgs } from "../src/lib/dashboard/commands.ts";
+import { actionArgs, askArgs, fixArgs, previewArgs, reviewArgs } from "../src/lib/dashboard/commands.ts";
+import { isTaskInteractive } from "../src/lib/dashboard/model.ts";
 
 test("dashboard keys: navigation and scrolling map to pure actions", () => {
   assert.deepEqual(keyToAction({ sequence: "j" }, "logs"), { type: "select", delta: 1 });
@@ -111,6 +112,50 @@ test("dashboard keys: action keys dispatch existing dev commands", () => {
     "--ask",
     "why this order?",
   ]);
+});
+
+test("dashboard keys: v launches a forced review and switches to the Review tab", () => {
+  assert.deepEqual(keyToAction({ sequence: "v" }, "logs"), { type: "review" });
+  assert.deepEqual(keyToAction({ name: "v" }, "diff"), { type: "review" });
+  assert.deepEqual(keyToAction({ sequence: "V" }, "logs"), { type: "none" });
+  assert.deepEqual(reviewArgs("task-1"), ["review", "task-1", "--force"]);
+});
+
+test("dashboard keys: f dispatches the right fix pass and guards no-blocking-findings", () => {
+  // No blocking findings → a status notice, never a worker launch.
+  assert.deepEqual(keyToAction({ sequence: "f" }, "logs"), {
+    type: "notice",
+    message: "No blocking review findings — nothing to fix.",
+  });
+  assert.deepEqual(keyToAction({ sequence: "f" }, "logs", { taskHasBlockingFindings: false }), {
+    type: "notice",
+    message: "No blocking review findings — nothing to fix.",
+  });
+
+  // Interactive session → restart --from-review (resumes and seeds the chat).
+  assert.deepEqual(
+    keyToAction({ sequence: "f" }, "logs", {
+      taskHasBlockingFindings: true,
+      taskInteractive: true,
+    }),
+    { type: "fix", interactive: true },
+  );
+  assert.deepEqual(fixArgs("task-1", true), ["restart", "task-1", "--from-review"]);
+
+  // Headless task → retry --from-review (the capped headless loop).
+  assert.deepEqual(
+    keyToAction({ sequence: "f" }, "logs", { taskHasBlockingFindings: true }),
+    { type: "fix", interactive: false },
+  );
+  assert.deepEqual(fixArgs("task-1", false), ["retry", "task-1", "--from-review"]);
+  assert.deepEqual(keyToAction({ sequence: "F" }, "logs"), { type: "none" });
+});
+
+test("dashboard model: interactive sessions are detected from the latest impl run", () => {
+  assert.equal(isTaskInteractive({ workers: [{ dir: "/r", startedAt: "x", mode: "interactive" }] }), true);
+  assert.equal(isTaskInteractive({ workers: [{ dir: "/r", startedAt: "x", mode: "headless" }] }), false);
+  assert.equal(isTaskInteractive({ workers: [{ dir: "/r", startedAt: "x" }] }), false);
+  assert.equal(isTaskInteractive({ workers: [] }), false);
 });
 
 test("dashboard preview commands: each tab invokes the requested CLI command", () => {

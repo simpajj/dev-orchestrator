@@ -30,6 +30,15 @@ export interface LauncherOptions {
   contextPath?: string;
   /** Resume this pi session by file path or id (--session); absent → fresh. */
   piSessionRef?: string;
+  /**
+   * Initial interactive message (e.g. composed review findings). Passed after
+   * `--` so prompt text that starts with a dash is never parsed as a flag.
+   */
+  prompt?: string;
+}
+
+function shellQuote(value: string): string {
+  return "'" + value.replace(/'/g, "'\\''") + "'";
 }
 
 export function interactiveRunSh(
@@ -98,6 +107,10 @@ export function interactiveRunSh(
   // Session resume (dev restart): --session accepts a file path or id;
   // restart passes the resolved session file path (see commands/restart.ts).
   const sessionFlag = opts.piSessionRef ? ` --session "${opts.piSessionRef}"` : "";
+  // Initial message (review findings): pi treats positional messages as the
+  // first turn of the interactive conversation. `--` keeps dash-leading
+  // prompt text out of option parsing.
+  const promptFlag = opts.prompt ? ` -- ${shellQuote(opts.prompt)}` : "";
   // Interactive LSP tools: headless workers get them from worker-monitor.ts;
   // a separate extension keeps monitoring out of human-driven sessions.
   const lspFlag = opts.lspExtPath ? ` -e "${opts.lspExtPath}"` : "";
@@ -113,7 +126,7 @@ ${gitLines}
 ${proxyLines}
 ${cacheLines}
 ${prefix}
-exec \${PREFIX[@]+"\${PREFIX[@]}"} pi -e "${opts.extPath}"${lspFlag}${wsFlag}${convFlag}${ctxFlag}${sessionFlag} --provider openrouter --model "$2" --thinking "$3"
+exec \${PREFIX[@]+"\${PREFIX[@]}"} pi -e "${opts.extPath}"${lspFlag}${wsFlag}${convFlag}${ctxFlag}${sessionFlag} --provider openrouter --model "$2" --thinking "$3"${promptFlag}
 `;
   mkdirSync(dir, { recursive: true });
   const path = join(dir, "interactive.sh");

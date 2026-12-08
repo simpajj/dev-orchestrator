@@ -10,6 +10,7 @@ import {
 import { liveSignals } from "../workers/live.ts";
 import { eventsPathForRun } from "../trusted.ts";
 import { readWorkerOutcome, taskUsage } from "../workers/store.ts";
+import { latestReviewFindings } from "../review/findings.ts";
 import type { DashboardEntry } from "./model.ts";
 
 export interface DashboardLoadOptions {
@@ -39,6 +40,7 @@ function entryFor(task: Task, repoRoot: string, project: string): DashboardEntry
     usage: taskUsage(task),
     outcome,
     live,
+    blockingFindings: latestReviewFindings(task)?.counts.blocking ?? 0,
   };
 }
 

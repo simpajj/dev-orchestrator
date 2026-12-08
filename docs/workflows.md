@@ -379,7 +379,31 @@ Use `--review` with `dev spawn` or `dev start` to run implementation followed by
 - Failed reviews stay failed. Use `dev review <slug> --retry` to retry, or `--force` to start a review regardless of implementation state.
 - `dev wait` waits for both implementation and review unless `--impl-only` is supplied.
 
-When a review reports blocking findings, feed them back into the implementation worker:
+### Interactive pre-PR loop
+
+`dev review --wait` turns the review into a local pre-PR check: it blocks
+until the reviewer exits, prints the status, severity counts and
+`findings.md`, and exits non-zero when the review fails, times out, or has
+blocking findings (exit 2).
+
+```sh
+dev review fix-login --force --wait     # review now; print findings
+dev restart fix-login --from-review     # seed the blocking findings as
+                                        # the next turn in the live session
+# fix the code with the agent, then:
+dev review fix-login --force --wait
+```
+
+`dev start --from-review` is the same seed for a task whose session is not
+live yet. Both interactive forms resume the pi conversation by default
+(`--fresh` starts a new one) and do NOT enforce
+`execution.recovery.maxReviewFixAttempts` — that cap only bounds the
+headless loop.
+
+### Headless loop
+
+When a review reports blocking findings, feed them back into the
+implementation worker:
 
 ```sh
 dev retry fix-login --from-review
@@ -387,6 +411,11 @@ dev retry fix-login --from-review
 
 The fix run is reviewed again, and the loop is bounded by
 `execution.recovery.maxReviewFixAttempts` (default 2).
+
+In `dev ui`, press `v` to force a review of the selected task (the Review
+tab opens) and `f` to dispatch the fix pass: `dev restart --from-review`
+for an interactive task, `dev retry --from-review` for a headless one. `f`
+shows a status message when the latest review has no blocking findings.
 
 Set `requireReview: true` in `~/.dev/policy.json` to prevent merges without a completed review workflow.
 

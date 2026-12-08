@@ -163,7 +163,7 @@ Resumes the previous pi conversation unless --fresh is given.
 Usage:
   dev start <slug> [--model <id>] [--thinking <level>] [--review]
             [--context <dir>[:<dir>…]] [--sandbox=off]
-            [--backend auto|rex|tmux] [--fresh]
+            [--backend auto|rex|tmux] [--fresh] [--from-review]
 
 Launches the task's session (Rex or tmux) with Pi attached, so you can work
 alongside the agent.
@@ -185,6 +185,13 @@ Options:
       persisted on the task (auto picks rex when its server runs, else tmux).
   --fresh
       Start a new pi conversation instead of resuming the previous one.
+  --from-review
+      Seed the latest review's blocking findings as the next turn in the
+      interactive conversation; minor findings ride along, labeled
+      non-blocking. Resumes the previous pi conversation unless --fresh.
+      Refuses when no review exists, the review is running, or there are no
+      blocking findings. execution.recovery.maxReviewFixAttempts is NOT
+      enforced here — that cap bounds headless dev retry only.
 
 A session from an earlier run keeps its identity: dev start reuses it and
 resumes the previous pi conversation. dev detach ends the agent but keeps
@@ -348,12 +355,18 @@ created, the task stays awaiting approval and dev approve can be re-run.`,
   restart: `dev restart — relaunch the agent in the live session, resuming its conversation
 
 Usage:
-  dev restart <slug> [--sandbox=off]
+  dev restart <slug> [--sandbox=off] [--fresh] [--from-review]
 
 Relaunches the task's agent inside its EXISTING session — this applies
 changes made with dev edit (context dirs). The pi conversation resumes, so
-the agent keeps its memory. For a fresh conversation: dev retry --fresh
-(headless) or dev stop + dev start (interactive).`,
+the agent keeps its memory; --fresh starts a new conversation instead.
+
+  --from-review
+      Seed the latest review's blocking findings as the next turn (same
+      validation and prompt as dev start --from-review). Refuses when no
+      review exists, the review is running, or there are no blocking
+      findings. The review-fix attempt cap is not enforced for interactive
+      sessions (it bounds headless dev retry only).`,
 
   edit: `dev edit — edit a task's inputs (read-only context directories)
 
@@ -614,6 +627,10 @@ Keys:
   m                     dev merge <slug>
   s                     start the selected task; stop it when running
   r                     dev retry <slug>
+  v                     dev review <slug> --force; show the Review tab
+  f                     fix blocking review findings: dev restart
+                        --from-review (interactive) or dev retry
+                        --from-review (headless)
   c                     dev clean <slug>
   w                     generate/refresh the walkthrough in the preview
   d, d<N>               toggle all / one numbered walkthrough diff
@@ -623,9 +640,11 @@ Keys:
   q, Ctrl-C             quit
 
 Mouse wheel scrolling works in the preview pane. Clicking a task card
-selects it (clicks never dispatch actions). Interactive commands (attach,
-merge, clean, answer) temporarily leave the dashboard, run with the
-terminal attached, and restore it when the child exits.`,
+selects it (clicks never dispatch actions). f shows a status message
+instead of dispatching when the latest review has no blocking findings.
+Command dispatches (attach, merge, clean, answer, v, f) temporarily leave
+the dashboard, run with the terminal attached, and restore it when the
+child exits.`,
 
   answer: `dev answer — answer a waiting worker's question and resume it
 
@@ -709,16 +728,26 @@ Next after broken/weak_tests: dev retry <slug> --from-challenge
 
 `,
 
-  review: `dev review — show review status and findings
+  review: `dev review — show review status and findings; --wait blocks on it
 
 Usage:
-  dev review <slug> [--retry] [--force]
+  dev review <slug> [--retry] [--force] [--wait] [--timeout <s>]
 
 Shows the implementation → review workflow's status and any findings
 (blocking/minor) from the last review run.
 
-  --retry     relaunch a failed review
-  --force     launch a review now, bypassing implementation state`,
+  --retry       relaunch a failed review
+  --force       launch a review now, bypassing implementation state
+  --wait        block until the review worker exits, then print its
+                status, severity counts and findings.md to stdout
+  --timeout <s> wait budget for --wait (default 1800, same as dev wait)
+
+--wait works with --force, --retry and an already-running review. Exit
+codes with --wait:
+  0  review completed without blocking findings
+  1  review failed, was interrupted/unknown, timed out, or wrote no
+     findings file
+  2  review completed with blocking findings`,
 
   "sync-pr": `dev sync-pr — pull PR review comments and failed CI into a worker
 
