@@ -66,8 +66,18 @@ test("parseFindings: extracts summary, severities, titles and full section text"
   assert.ok(first.text.startsWith("### [blocking] Retry swallows the last error"), first.text);
   assert.ok(first.text.includes("- File: src/sync.ts:42"), first.text);
   assert.ok(first.text.includes("- Suggested remediation: rethrow"), first.text);
+  assert.equal(first.suggestion, "rethrow with the original error attached.");
   // Sections do not bleed into each other.
   assert.ok(!doc.findings[0]!.text.includes("Off-by-one"), doc.findings[0]!.text);
+});
+
+test("parseFindings: suggested remediation joins wrapped continuation lines", () => {
+  const doc = parseFindings(
+    "## Findings\n\n### [minor] Wrapped\n- File: a.ts:1\n" +
+      "- Suggested remediation: use the helper\n  and add a regression test.\n" +
+      "- Rationale: the inline version drifts.\n",
+  );
+  assert.equal(doc.findings[0]!.suggestion, "use the helper and add a regression test.");
 });
 
 test("parseFindings: 'None.' and heading-less documents yield zero findings", () => {

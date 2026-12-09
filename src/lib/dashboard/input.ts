@@ -29,6 +29,7 @@ export type DashboardAction =
   | { type: "review" }
   | { type: "fix"; interactive: boolean }
   | { type: "fix-move"; delta: number }
+  | { type: "fix-scroll"; delta: number }
   | { type: "fix-toggle" }
   | { type: "fix-toggle-all" }
   | { type: "fix-commit" }
@@ -101,6 +102,12 @@ export function keyToAction(
     if (sequence === " " || name === "space") return { type: "fix-toggle" };
     if (sequence === "j" || name === "down") return { type: "fix-move", delta: 1 };
     if (sequence === "k" || name === "up") return { type: "fix-move", delta: -1 };
+    if (sequence === "J" || name === "pagedown") {
+      return { type: "fix-scroll", delta: PAGE_SCROLL_LINES };
+    }
+    if (sequence === "K" || name === "pageup") {
+      return { type: "fix-scroll", delta: -PAGE_SCROLL_LINES };
+    }
     if (!key.ctrl && !key.meta && (sequence === "a" || name === "a")) {
       return { type: "fix-toggle-all" };
     }

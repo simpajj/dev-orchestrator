@@ -14,6 +14,8 @@ export interface FixPickerItem {
   index: number;
   title: string;
   severity: "blocking" | "minor";
+  /** Short suggested remediation shown under the title. */
+  suggestion?: string;
   selected: boolean;
 }
 
@@ -36,6 +38,7 @@ export function fixPickerFromFindings(doc: FindingsDoc): FixPickerState | null {
         index: index + 1,
         title: finding.title,
         severity: finding.severity,
+        ...(finding.suggestion !== undefined ? { suggestion: finding.suggestion } : {}),
         selected: true,
       });
     }

@@ -443,10 +443,10 @@ dev ui [--repo <path>]
       r                     dev retry <slug>
       v                     dev review <slug> --force; show the Review tab
       f                     open the review-findings checklist (blocking
-                            + minor): space toggle · a all · enter
-                            dispatch · esc cancel; dispatches dev
-                            restart/retry --from-review (with --ignore for
-                            unchecked findings)
+                            + minor): j/k move · J/K scroll · space
+                            toggle · a all · enter dispatch · esc cancel;
+                            dispatches dev restart/retry --from-review
+                            (with --ignore for unchecked findings)
       c                     dev clean <slug>
       w                     generate/refresh the walkthrough preview
       d, d<N>               toggle all / one numbered walkthrough diff
@@ -460,12 +460,13 @@ dev ui [--repo <path>]
     pure view/dispatcher: it reads tasks.json and invokes existing dev
     commands, never mutating state directly. `f` shows a status message
     instead of opening the checklist when the latest review has no blocking
-    findings. The checklist lists blocking and minor findings; unchecked
-    findings are passed as --ignore, and at least one blocking finding must
-    stay checked. Command dispatches (attach, merge, clean, answer, v, f,
-    walkthrough generation and Q&A) temporarily leave the alternate screen,
-    run with the terminal attached, and restore the dashboard when they
-    exit.
+    findings. The checklist lists blocking and minor findings with their
+    suggested remediation; j/k moves, J/K scrolls long suggestions, and
+    unchecked findings are passed as --ignore. At least one blocking finding
+    must stay checked. Command dispatches (attach, merge, clean, answer, v,
+    f, walkthrough generation and Q&A) temporarily leave the alternate
+    screen, run with the terminal attached, and restore the dashboard when
+    they exit.
 ```
 
 ### Review and merge

@@ -342,7 +342,7 @@ export function previewBodyLines(
   return lines.flatMap((line) => wrapReviewLine(line, width));
 }
 
-interface FixPickerBody {
+export interface FixPickerBody {
   lines: string[];
   /** First drawn line of the cursor's finding. */
   cursorStart: number;
@@ -351,9 +351,12 @@ interface FixPickerBody {
 }
 
 /** Checklist body for the `f` picker, wrapped to the preview pane width. */
-function fixPickerBody(picker: FixPickerState, width: number): FixPickerBody {
+export function fixPickerBody(picker: FixPickerState, width: number): FixPickerBody {
   const limit = Math.max(1, Math.floor(width));
-  const lines = wrapText("space toggle · a all · enter fix · esc cancel", limit).map(dim);
+  const lines = wrapText(
+    "j/k move · J/K scroll · space toggle · a all · enter fix · esc cancel",
+    limit,
+  ).map(dim);
   if (picker.notice) lines.push(...wrapText(`! ${picker.notice}`, limit).map(dim));
   lines.push("");
 
@@ -377,7 +380,21 @@ function fixPickerBody(picker: FixPickerState, width: number): FixPickerBody {
     for (const line of wrapped) {
       lines.push(index === picker.cursor ? inverse(padAnsi(line, limit)) : line);
     }
+    if (item.suggestion !== undefined) {
+      const fixPrefix = "      Fix: ";
+      if (fixPrefix.length >= limit) {
+        lines.push(...wrapText(`Fix: ${item.suggestion}`, limit).map(dim));
+      } else {
+        const continuation = " ".repeat(fixPrefix.length);
+        lines.push(
+          ...wrapText(item.suggestion, limit - fixPrefix.length).map((part, partIndex) =>
+            dim(`${partIndex === 0 ? fixPrefix : continuation}${part}`),
+          ),
+        );
+      }
+    }
     if (index === picker.cursor) cursorEnd = lines.length - 1;
+    if (index < picker.items.length - 1) lines.push("");
   }
 
   lines.push("");
@@ -396,11 +413,21 @@ function fixPickerBody(picker: FixPickerState, width: number): FixPickerBody {
   return { lines, cursorStart, cursorEnd };
 }
 
-/** Keep the cursor's finding visible without mutating view state. */
-function fixPickerOffset(body: FixPickerBody, height: number): number {
-  const itemHeight = body.cursorEnd - body.cursorStart + 1;
-  const target =
-    itemHeight >= height ? body.cursorStart : Math.max(0, body.cursorEnd - height + 1);
+/**
+ * Clamp a picker scroll offset and keep the cursor's finding visible. Used by
+ * the TTY layer after cursor movement and resize; rendering itself obeys the
+ * stored offset so J/K and the mouse wheel can scroll long suggestions.
+ */
+export function fixPickerViewportOffset(
+  body: FixPickerBody,
+  offset: number,
+  height: number,
+): number {
+  let target = offset;
+  if (body.cursorStart < target) target = body.cursorStart;
+  else if (body.cursorEnd >= target + height) {
+    target = Math.max(0, body.cursorEnd - height + 1);
+  }
   return clampViewport(target, body.lines.length, height);
 }
 
@@ -416,9 +443,7 @@ function renderPreviewPane(
   const bodyHeight = Math.max(0, height - 2);
   const pickerBody = fixPicker ? fixPickerBody(fixPicker, width) : null;
   const body = pickerBody ? pickerBody.lines : previewBodyLines(preview, slug, width);
-  const offset = pickerBody
-    ? fixPickerOffset(pickerBody, bodyHeight)
-    : clampViewport(view.previewOffset, body.length, bodyHeight);
+  const offset = clampViewport(view.previewOffset, body.length, bodyHeight);
   const lines: string[] = [
     renderPreviewTabs(preview.tab, width, body.length, offset, bodyHeight),
   ];
@@ -431,6 +456,7 @@ function renderPreviewPane(
 /** Footer while the `f` checklist owns the keyboard. */
 function renderFixPickerFooter(width: number): string {
   const bindings = [
+    { key: "J/K", label: "scroll" },
     { key: "space", label: "toggle" },
     { key: "a", label: "all" },
     { key: "enter", label: "fix" },

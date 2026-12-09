@@ -6,6 +6,9 @@ import { emptyUsage } from "../src/lib/workers/usage.ts";
 import { visibleLength } from "../src/lib/dashboard/ansi.ts";
 import type { DashboardEntry } from "../src/lib/dashboard/model.ts";
 import {
+  dashboardLayout,
+  fixPickerBody,
+  fixPickerViewportOffset,
   previewBodyLines,
   renderDashboard,
   renderFooter,
@@ -120,8 +123,20 @@ test("dashboard render: fix picker lists blocking findings with cursor and key h
     preview: { tab: "review", lines: ["review body is replaced while picking"] },
     fixPicker: {
       items: [
-        { index: 1, title: "First blocker", severity: "blocking", selected: true },
-        { index: 2, title: "Optional cleanup", severity: "minor", selected: false },
+        {
+          index: 1,
+          title: "First blocker",
+          severity: "blocking",
+          suggestion: "Add the missing guard.",
+          selected: true,
+        },
+        {
+          index: 2,
+          title: "Optional cleanup",
+          severity: "minor",
+          suggestion: "Name the constant.",
+          selected: false,
+        },
         { index: 3, title: "Second blocker", severity: "blocking", selected: false },
       ],
       cursor: 2,
@@ -135,6 +150,8 @@ test("dashboard render: fix picker lists blocking findings with cursor and key h
   assert.match(text, /▸ \[ \] 3\. \[blocking\] Second blocker/);
   assert.match(text, /space toggle/);
   assert.match(text, /enter fix/);
+  assert.match(text, /Fix: Add the missing guard\./);
+  assert.match(text, /Fix: Name the constant\./);
   assert.match(text, /1 of 3 selected/);
   assert.match(text, /1\/2 blocking/);
   assert.match(text, /0\/1 minor/);
@@ -149,13 +166,23 @@ test("dashboard render: fix picker scrolls to keep the cursor visible", () => {
     severity: "blocking" as const,
     selected: true,
   }));
+  const picker = { items, cursor: 24 };
+  const dimensions = { columns: 90, rows: 16 };
+  const layout = dashboardLayout(dimensions);
+  const body = fixPickerBody(picker, layout.right);
+  const offset = fixPickerViewportOffset(body, 0, layout.contentRows - 2);
   const snapshot: DashboardSnapshot = {
     entries: [entry("alpha")],
     preview: { tab: "review", lines: [] },
-    fixPicker: { items, cursor: 24 },
+    fixPicker: picker,
   };
-  const frame = renderDashboard(snapshot, view({ tab: "review" }), { columns: 90, rows: 16 });
+  const frame = renderDashboard(
+    snapshot,
+    view({ tab: "review", previewOffset: offset }),
+    dimensions,
+  );
   const text = frame.map(stripVTControlCharacters).join("\n");
+  assert.ok(offset > 0, "the cursor should scroll the picker");
   assert.match(text, /▸ \[x\] 25\. \[blocking\] Finding 25/);
   assert.doesNotMatch(text, /1\. Finding 1\b/);
 });

@@ -647,9 +647,10 @@ Keys:
   r                     dev retry <slug>
   v                     dev review <slug> --force; show the Review tab
   f                     fix review findings with a checklist (blocking +
-                        minor): space toggle · a all · enter dispatch ·
-                        esc cancel; then dev restart/retry --from-review
-                        (with --ignore for unchecked findings)
+                        minor): j/k move · J/K scroll · space toggle ·
+                        a all · enter dispatch · esc cancel; then dev
+                        restart/retry --from-review (with --ignore for
+                        unchecked findings)
   c                     dev clean <slug>
   w                     generate/refresh the walkthrough in the preview
   d, d<N>               toggle all / one numbered walkthrough diff
@@ -661,9 +662,10 @@ Keys:
 Mouse wheel scrolling works in the preview pane. Clicking a task card
 selects it (clicks never dispatch actions). f shows a status message
 instead of opening the checklist when the latest review has no blocking
-findings. The checklist lists blocking and minor findings; unchecked
-findings are passed as --ignore, and at least one blocking finding must
-stay checked. Command dispatches (attach, merge, clean, answer, v, f)
+findings. The checklist lists blocking and minor findings with their
+suggested remediation; j/k moves, J/K scrolls long suggestions, and
+unchecked findings are passed as --ignore. At least one blocking finding
+must stay checked. Command dispatches (attach, merge, clean, answer, v, f)
 temporarily leave the dashboard, run with the terminal attached, and
 restore it when the child exits.`,
 

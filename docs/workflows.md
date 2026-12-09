@@ -425,13 +425,15 @@ The fix run is reviewed again, and the loop is bounded by
 
 In `dev ui`, press `v` to force a review of the selected task (the Review
 tab opens) and `f` to open the review-findings checklist. It lists blocking
-and minor findings, all checked initially. Use `space` to toggle a finding,
-`a` to select/deselect all, `enter` to dispatch, and `esc` to cancel. The
-same fix pass runs (`dev restart --from-review` for an interactive task,
-`dev retry --from-review` for a headless one), with unchecked findings
-passed as `--ignore`, so minor findings can be excluded individually. At
-least one blocking finding must stay checked. `f` shows a status message
-when the latest review has no blocking findings.
+and minor findings with their suggested remediation, all checked initially.
+Use `j/k` to move, `J/K` to scroll long suggestions, `space` to toggle a
+finding, `a` to select/deselect all, `enter` to dispatch, and `esc` to
+cancel. The same fix pass runs (`dev restart
+--from-review` for an interactive task, `dev retry --from-review` for a
+headless one), with unchecked findings passed as `--ignore`, so minor
+findings can be excluded individually. At least one blocking finding must
+stay checked. `f` shows a status message when the latest review has no
+blocking findings.
 
 Set `requireReview: true` in `~/.dev/policy.json` to prevent merges without a completed review workflow.
 

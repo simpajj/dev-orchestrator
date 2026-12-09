@@ -20,12 +20,15 @@ Two blockers and a nit.
 
 ### [blocking] First blocker
 - File: a.ts:1
+- Suggested remediation: Add the missing guard.
 
 ### [minor] A nit
 - File: b.ts:1
+- Suggested remediation: Name the constant.
 
 ### [blocking] Second blocker
 - File: c.ts:1
+- Suggested remediation: Use ceil instead of floor.
 
 ### [info] Observation only
 - File: d.ts:1
@@ -35,11 +38,17 @@ test("fix picker: lists blocking and minor findings with all selected", () => {
   const picker = fixPickerFromFindings(DOC);
   assert.ok(picker);
   assert.deepEqual(
-    picker.items.map((item) => [item.index, item.severity, item.title, item.selected]),
+    picker.items.map((item) => [
+      item.index,
+      item.severity,
+      item.title,
+      item.suggestion,
+      item.selected,
+    ]),
     [
-      [1, "blocking", "First blocker", true],
-      [2, "minor", "A nit", true],
-      [3, "blocking", "Second blocker", true],
+      [1, "blocking", "First blocker", "Add the missing guard.", true],
+      [2, "minor", "A nit", "Name the constant.", true],
+      [3, "blocking", "Second blocker", "Use ceil instead of floor.", true],
     ],
   );
   assert.equal(selectedFixPickerCount(picker), 3);

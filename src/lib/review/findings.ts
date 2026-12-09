@@ -23,6 +23,8 @@ export type FindingSeverity = "blocking" | "minor" | "info";
 export interface Finding {
   severity: FindingSeverity;
   title: string;
+  /** `Suggested remediation` text, when the finding has one. */
+  suggestion?: string;
   /** Full section text, heading included — fed back to the worker verbatim. */
   text: string;
 }
@@ -32,6 +34,26 @@ export interface FindingsDoc {
   summary: string;
   findings: Finding[];
   counts: { blocking: number; minor: number; info: number };
+}
+
+/**
+ * Extract the `- Suggested remediation:` bullet, joining wrapped
+ * continuation lines. Returns undefined when the reviewer omitted it.
+ */
+function suggestedRemediation(text: string): string | undefined {
+  const lines = text.split("\n");
+  const start = lines.findIndex((line) => /^-\s*Suggested remediation\s*:/i.test(line));
+  if (start < 0) return undefined;
+  const parts: string[] = [];
+  const first = lines[start]!.replace(/^-\s*Suggested remediation\s*:\s*/i, "").trim();
+  if (first !== "") parts.push(first);
+  for (let index = start + 1; index < lines.length; index++) {
+    const line = lines[index]!;
+    if (line.trim() === "" || /^[-*+]\s+\S/.test(line) || /^#{1,6}\s/.test(line)) break;
+    parts.push(line.trim());
+  }
+  const suggestion = parts.join(" ").replace(/\s+/g, " ").trim();
+  return suggestion === "" ? undefined : suggestion;
 }
 
 /**
@@ -66,7 +88,11 @@ export function parseFindings(text: string): FindingsDoc {
   }
   if (current) doc.findings.push(current);
   doc.summary = summaryLines.join("\n").trim();
-  for (const f of doc.findings) doc.counts[f.severity]++;
+  for (const f of doc.findings) {
+    const suggestion = suggestedRemediation(f.text);
+    if (suggestion !== undefined) f.suggestion = suggestion;
+    doc.counts[f.severity]++;
+  }
   return doc;
 }
 

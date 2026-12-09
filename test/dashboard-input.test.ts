@@ -179,6 +179,14 @@ test("dashboard keys: the fix checklist owns movement, toggles and dispatch", ()
     type: "fix-move",
     delta: -1,
   });
+  assert.deepEqual(keyToAction({ sequence: "J" }, "review", context), {
+    type: "fix-scroll",
+    delta: PAGE_SCROLL_LINES,
+  });
+  assert.deepEqual(keyToAction({ name: "pageup" }, "review", context), {
+    type: "fix-scroll",
+    delta: -PAGE_SCROLL_LINES,
+  });
   assert.deepEqual(keyToAction({ sequence: " " }, "review", context), { type: "fix-toggle" });
   assert.deepEqual(keyToAction({ name: "space" }, "review", context), { type: "fix-toggle" });
   assert.deepEqual(keyToAction({ sequence: "a" }, "review", context), { type: "fix-toggle-all" });

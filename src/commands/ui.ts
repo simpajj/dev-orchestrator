@@ -31,7 +31,13 @@ import {
   isTaskInteractive,
   type DashboardEntry,
 } from "../lib/dashboard/model.ts";
-import { dashboardLayout, previewBodyLines, renderDashboard } from "../lib/dashboard/render.ts";
+import {
+  dashboardLayout,
+  fixPickerBody,
+  fixPickerViewportOffset,
+  previewBodyLines,
+  renderDashboard,
+} from "../lib/dashboard/render.ts";
 import {
   walkthroughProgressLines,
   walkthroughRunPresentation,
@@ -163,6 +169,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   function closeFixPicker(): void {
     fixPicker = null;
     fixPickerEntryKey = null;
+    view.previewOffset = 0;
   }
 
   /** Open the `f` checklist; no blocking findings still means no dispatch. */
@@ -176,7 +183,27 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     fixPicker = picker;
     fixPickerEntryKey = entryKey(entry);
     view.previewOffset = 0;
+    ensureFixPickerCursorVisible(picker);
     draw();
+  }
+
+  /** Scroll the checklist without moving its cursor (J/K and mouse wheel). */
+  function scrollFixPicker(delta: number): void {
+    if (!fixPicker) return;
+    const body = fixPickerBody(fixPicker, dashboardLayout(dimensions()).right);
+    view.previewOffset = scrollViewport(
+      view.previewOffset,
+      delta,
+      body.lines.length,
+      previewHeight(),
+    );
+    draw();
+  }
+
+  /** Move the viewport only when the cursor's finding would leave it. */
+  function ensureFixPickerCursorVisible(picker: FixPickerState): void {
+    const body = fixPickerBody(picker, dashboardLayout(dimensions()).right);
+    view.previewOffset = fixPickerViewportOffset(body, view.previewOffset, previewHeight());
   }
 
   /** Preview body after tab-specific wrapping, for scrolling and clicks. */
@@ -929,8 +956,12 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
       case "fix-move":
         if (fixPicker) {
           fixPicker = moveFixPickerCursor(fixPicker, action.delta);
+          ensureFixPickerCursorVisible(fixPicker);
           draw();
         }
+        break;
+      case "fix-scroll":
+        scrollFixPicker(action.delta);
         break;
       case "fix-toggle":
         if (fixPicker) {
@@ -996,14 +1027,22 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
 
   function onMouseData(chunk: Buffer | string): void {
     if (suspended || closed) return;
-    // The checklist owns the keyboard and the preview body; mouse actions
-    // would move the hidden task selection or a stale preview viewport.
-    if (fixPicker !== null) return;
     const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
     if (mouseBuffer === "" && !text.includes("\x1b")) return;
     mouseBuffer += text;
     const parsed = parseSgrMouseEvents(mouseBuffer);
     mouseBuffer = parsed.rest;
+    // The checklist keeps its own scroll position; clicks must not change
+    // the hidden task selection.
+    if (fixPicker !== null) {
+      let delta = 0;
+      for (const event of parsed.events) {
+        if (event.type === "wheel-up") delta -= WHEEL_SCROLL_LINES;
+        else if (event.type === "wheel-down") delta += WHEEL_SCROLL_LINES;
+      }
+      if (delta !== 0) scrollFixPicker(delta);
+      return;
+    }
     let changed = false;
     for (const event of parsed.events) {
       if (event.type === "click") {
@@ -1029,6 +1068,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
       listCardHeight(),
       entries.length,
     );
+    if (fixPicker) ensureFixPickerCursorVisible(fixPicker);
     draw();
   }
 
