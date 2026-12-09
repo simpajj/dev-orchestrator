@@ -69,7 +69,7 @@ test("args: every string flag read via str() is registered in VALUE_FLAGS", () =
   // Guards against the linear-port-file failure mode recurring: any flag
   // the CLI reads as a string via space-separated syntax must be listed.
   // (Equals form always works, but the internal spawn paths use spaces.)
-  const readAsValue = new Set(["base", "into", "model", "thinking", "slug", "lines", "prompt", "prompt-file", "timeout", "repo", "context", "repos", "task", "log", "port-file", "linear-port-file", "sandbox"]);
+  const readAsValue = new Set(["base", "into", "model", "thinking", "slug", "lines", "prompt", "prompt-file", "timeout", "repo", "context", "repos", "task", "log", "port-file", "linear-port-file", "sandbox", "only", "ignore"]);
   for (const f of readAsValue) assert.ok(VALUE_FLAGS.has(f), `missing from VALUE_FLAGS: ${f}`);
 });
 

@@ -102,7 +102,7 @@ export function latestReviewFindings(task: Pick<Task, "workers">): FindingsDoc |
 export function latestReviewFixPlan(
   task: Task,
   maxAttempts: number,
-  options: { allowActive?: boolean } = {},
+  options: { allowActive?: boolean; only?: string; ignore?: string } = {},
 ): ReviewFixPlan {
   const reviewRun = latestReviewRunOf(task);
   const findingsText = reviewRun ? safeReadFile(join(reviewRun.dir, "findings.md")) : null;
@@ -112,6 +112,8 @@ export function latestReviewFixPlan(
     findingsText,
     maxAttempts,
     ...(options.allowActive === true ? { allowActive: true } : {}),
+    ...(options.only !== undefined ? { only: options.only } : {}),
+    ...(options.ignore !== undefined ? { ignore: options.ignore } : {}),
   });
 }
 
@@ -135,17 +137,58 @@ export interface ReviewFixInput {
    * unset and keeps the active-worker guard.
    */
   allowActive?: boolean;
+  /** 1-based document-order findings to keep (--only). */
+  only?: string;
+  /** 1-based document-order findings to drop (--ignore). */
+  ignore?: string;
 }
 
 export type ReviewFixPlan =
   | { ok: true; prompt: string; /** Review run dir the findings came from. */ reviewDir: string }
   | { ok: false; reason: string };
 
+/** Parse a comma/whitespace-separated list of 1-based finding numbers. */
+function parseFindingIndexes(
+  raw: string,
+  flag: "only" | "ignore",
+): { ok: true; indexes: number[] } | { ok: false; reason: string } {
+  const parts = raw.split(/[\s,]+/).filter(Boolean);
+  if (parts.length === 0) {
+    return {
+      ok: false,
+      reason: `--${flag} expects one or more 1-based finding numbers (e.g. --${flag} 1,3)`,
+    };
+  }
+  const indexes = new Set<number>();
+  for (const part of parts) {
+    if (!/^\d+$/.test(part) || Number.parseInt(part, 10) < 1) {
+      return {
+        ok: false,
+        reason: `--${flag} expects one or more 1-based finding numbers ("${part}" is not a finding number)`,
+      };
+    }
+    indexes.add(Number.parseInt(part, 10));
+  }
+  return { ok: true, indexes: [...indexes].sort((a, b) => a - b) };
+}
+
+/** Rebuild counts after filtering, without changing finding text/order. */
+function selectFindings(doc: FindingsDoc, only: readonly number[], ignore: readonly number[]): FindingsDoc {
+  const kept = new Set(only.length > 0 ? only : doc.findings.map((_, index) => index + 1));
+  for (const index of ignore) kept.delete(index);
+  const findings = doc.findings.filter((_, index) => kept.has(index + 1));
+  const counts = { blocking: 0, minor: 0, info: 0 };
+  for (const finding of findings) counts[finding.severity]++;
+  return { summary: doc.summary, findings, counts };
+}
+
 /**
  * Decide whether `dev retry <slug> --from-review` may run, and with what
  * prompt. Refusals, in order — each with an actionable message:
  * no review run → review still running/starting → active implementation
  * worker → findings file missing → no blocking findings → attempt cap.
+ * `--only`/`--ignore` are applied before the blocking check, so a selection
+ * that removes every blocker is refused with a selection-specific reason.
  */
 export function planReviewFix(input: ReviewFixInput): ReviewFixPlan {
   const { task, reviewRun, findingsText, maxAttempts } = input;
@@ -183,6 +226,27 @@ export function planReviewFix(input: ReviewFixInput): ReviewFixPlan {
     };
   }
   const doc = parseFindings(findingsText);
+  const only =
+    input.only === undefined ? { ok: true as const, indexes: [] } : parseFindingIndexes(input.only, "only");
+  if (!only.ok) return { ok: false, reason: only.reason };
+  const ignore =
+    input.ignore === undefined
+      ? { ok: true as const, indexes: [] }
+      : parseFindingIndexes(input.ignore, "ignore");
+  if (!ignore.ok) return { ok: false, reason: ignore.reason };
+  if (only.indexes.length > 0 && ignore.indexes.length > 0) {
+    return { ok: false, reason: "use --only or --ignore, not both" };
+  }
+  for (const index of [...only.indexes, ...ignore.indexes]) {
+    if (index > doc.findings.length) {
+      return {
+        ok: false,
+        reason: `finding ${index} does not exist — the latest review has ${doc.findings.length} finding${
+          doc.findings.length === 1 ? "" : "s"
+        }`,
+      };
+    }
+  }
   if (doc.counts.blocking === 0) {
     return {
       ok: false,
@@ -190,6 +254,16 @@ export function planReviewFix(input: ReviewFixInput): ReviewFixPlan {
         `review of "${task.id}" found no blocking findings ` +
         `(${doc.counts.minor} minor, ${doc.counts.info} info) — nothing to fix; ` +
         `if it looks mergeable: dev merge ${task.id}`,
+    };
+  }
+  const selected = selectFindings(doc, only.indexes, ignore.indexes);
+  if (selected.counts.blocking === 0) {
+    return {
+      ok: false,
+      reason:
+        `the selected findings contain no blocking findings — the latest review has ` +
+        `${doc.counts.blocking} blocking finding${doc.counts.blocking === 1 ? "" : "s"}; ` +
+        `choose at least one blocking finding`,
     };
   }
   const attempts = task.reviewFixAttempts ?? 0;
@@ -202,7 +276,7 @@ export function planReviewFix(input: ReviewFixInput): ReviewFixPlan {
         `execution.recovery.maxReviewFixAttempts in ~/.dev/config.json`,
     };
   }
-  return { ok: true, prompt: reviewFixPrompt(task.id, reviewRun.dir, doc), reviewDir: reviewRun.dir };
+  return { ok: true, prompt: reviewFixPrompt(task.id, reviewRun.dir, selected), reviewDir: reviewRun.dir };
 }
 
 /**
@@ -224,6 +298,8 @@ export function reviewFixPrompt(taskId: string, reviewDir: string, doc: Findings
     `An automated review of task ${taskId} found blocking issues that must be ` +
     `addressed before this work can merge. Fix them now.\n` +
     `\nThe full review record is at: ${reviewDir}/findings.md\n` +
+    `Address only the findings listed below; leave any other findings from that ` +
+    `record untouched for this pass.\n` +
     (doc.summary ? `\n## Review summary\n\n${doc.summary}\n` : "") +
     section("Blocking findings (address every one)", blocking) +
     section(

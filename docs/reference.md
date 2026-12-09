@@ -182,7 +182,7 @@ dev approve <slug>
     created, the task stays awaiting approval and dev approve can be re-run.
 
 dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
-          [--from-review | --from-challenge]
+          [--from-review [--only <n,…> | --ignore <n,…>] | --from-challenge]
     Re-run the last headless worker with its ORIGINAL prompt, recomposed
     with current conventions/context/model. The task's profile and resolved
     --param values (including its per-profile sandbox.allowedHosts) are
@@ -205,6 +205,12 @@ dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
         reached. Findings live in ~/.dev/reviews/<task-id>/<started-at>/
         findings.md.
 
+    --only <n[,n]…> / --ignore <n[,n]…>
+        With --from-review, keep or drop findings by their 1-based heading
+        position in findings.md (all severities count). Mutually exclusive.
+        Minor findings that are not filtered out still ride along as
+        optional.
+
     --from-challenge
         Re-enter a completed run with the LATEST challenge artifacts
         instead of the original prompt: verified failing attack/matrix
@@ -220,7 +226,8 @@ dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
 ```text
 dev start <slug> [--model <id>] [--thinking <level>] [--review]
             [--context <dir>[:<dir>…]] [--sandbox=off]
-            [--backend auto|rex|tmux] [--fresh] [--from-review]
+            [--backend auto|rex|tmux] [--fresh]
+            [--from-review [--only <n,…> | --ignore <n,…>]]
     Start an interactive Pi session in the task's session. Resumes the
     previous pi conversation unless --fresh is given.
 
@@ -248,6 +255,11 @@ dev start <slug> [--model <id>] [--thinking <level>] [--review]
         or there are no blocking findings. Resumes the conversation unless
         --fresh. The review-fix attempt cap is not enforced for interactive
         sessions (it bounds headless dev retry only).
+    --only <n[,n]…> / --ignore <n[,n]…>
+        With --from-review, keep or drop findings by their 1-based heading
+        position in findings.md (all severities count). Mutually exclusive.
+        Minor findings that are not filtered out still ride along as
+        optional.
 
     A session from an earlier run keeps its identity: dev start reuses it
     and resumes the previous pi conversation. dev detach ends the agent but
@@ -266,7 +278,8 @@ dev stop <slug>
     End the agent and destroy the session. The worktree, branch and task
     record are kept — use dev clean to remove those.
 
-dev restart <slug> [--sandbox=off] [--fresh] [--from-review]
+dev restart <slug> [--sandbox=off] [--fresh]
+             [--from-review [--only <n,…> | --ignore <n,…>]]
     Relaunch the task's agent inside its EXISTING session — this applies
     changes made with dev edit (context dirs). The pi conversation resumes,
     so the agent keeps its memory; --fresh starts a new conversation.
@@ -274,7 +287,9 @@ dev restart <slug> [--sandbox=off] [--fresh] [--from-review]
     --from-review seeds the latest review's blocking findings as the next
     turn, with the same validation and prompt composition as dev start
     --from-review. Interactive sessions do not enforce the review-fix
-    attempt cap.
+    attempt cap. --only/--ignore select findings by their 1-based heading
+    position in findings.md (all severities count; mutually exclusive).
+    Minor findings that are not filtered out ride along as optional.
 ```
 
 ### Observe and monitor
@@ -427,10 +442,11 @@ dev ui [--repo <path>]
       s                     start the selected task; stop it when running
       r                     dev retry <slug>
       v                     dev review <slug> --force; show the Review tab
-      f                     fix blocking review findings: dev restart
-                            --from-review (interactive) or dev retry
-                            --from-review (headless); status message when
-                            there are no blocking findings
+      f                     open the review-findings checklist (blocking
+                            + minor): space toggle · a all · enter
+                            dispatch · esc cancel; dispatches dev
+                            restart/retry --from-review (with --ignore for
+                            unchecked findings)
       c                     dev clean <slug>
       w                     generate/refresh the walkthrough preview
       d, d<N>               toggle all / one numbered walkthrough diff
@@ -443,10 +459,13 @@ dev ui [--repo <path>]
     selects it. Mouse clicks never dispatch actions. The dashboard is a
     pure view/dispatcher: it reads tasks.json and invokes existing dev
     commands, never mutating state directly. `f` shows a status message
-    instead of dispatching when the latest review has no blocking findings.
-    Command dispatches (attach, merge, clean, answer, v, f, walkthrough
-    generation and Q&A) temporarily leave the alternate screen, run with
-    the terminal attached, and restore the dashboard when they exit.
+    instead of opening the checklist when the latest review has no blocking
+    findings. The checklist lists blocking and minor findings; unchecked
+    findings are passed as --ignore, and at least one blocking finding must
+    stay checked. Command dispatches (attach, merge, clean, answer, v, f,
+    walkthrough generation and Q&A) temporarily leave the alternate screen,
+    run with the terminal attached, and restore the dashboard when they
+    exit.
 ```
 
 ### Review and merge

@@ -58,10 +58,16 @@ export function reviewArgs(slug: string): string[] {
  * restart the live conversation (`--from-review` seeds the findings);
  * headless tasks re-enter the worker through `dev retry`.
  */
-export function fixArgs(slug: string, interactive: boolean): string[] {
-  return interactive
+export function fixArgs(
+  slug: string,
+  interactive: boolean,
+  ignore: readonly number[] = [],
+): string[] {
+  const args = interactive
     ? ["restart", slug, "--from-review"]
     : ["retry", slug, "--from-review"];
+  if (ignore.length > 0) args.push("--ignore", ignore.join(","));
+  return args;
 }
 
 /** Arguments for the `?` reviewer-question key. */

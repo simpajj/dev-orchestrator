@@ -77,6 +77,8 @@ _dev() {
             '--sandbox[sandboxing]:mode:(off)' \
             '--fresh[start a fresh pi conversation]' \
             '--from-review[seed the latest review blocking findings as the next turn]' \
+            '--only[with --from-review, keep these finding numbers]:numbers:' \
+            '--ignore[with --from-review, drop these finding numbers]:numbers:' \
             '1:task id:_dev_slugs'
           ;;
         spawn)
@@ -152,12 +154,16 @@ _dev() {
             '--sandbox[sandboxing]:mode:(off)' \
             '--fresh[start a fresh pi conversation]' \
             '--from-review[seed the latest review blocking findings as the next turn]' \
+            '--only[with --from-review, keep these finding numbers]:numbers:' \
+            '--ignore[with --from-review, drop these finding numbers]:numbers:' \
             '1:task id:_dev_slugs'
           ;;
         retry)
           _arguments \
             '--fresh[start a fresh pi conversation]' \
             '--from-review[re-enter the worker with the latest review blocking findings]' \
+            '--only[with --from-review, keep these finding numbers]:numbers:' \
+            '--ignore[with --from-review, drop these finding numbers]:numbers:' \
             '--from-challenge[re-enter the worker with challenge failing tests and mutants]' \
             '--model[model id]:model:' \
             '--thinking[thinking level]:(off minimal low medium high xhigh max)' \

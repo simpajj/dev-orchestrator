@@ -28,6 +28,11 @@ export type DashboardAction =
   | { type: "command"; command: DashboardCommand }
   | { type: "review" }
   | { type: "fix"; interactive: boolean }
+  | { type: "fix-move"; delta: number }
+  | { type: "fix-toggle" }
+  | { type: "fix-toggle-all" }
+  | { type: "fix-commit" }
+  | { type: "fix-cancel" }
   | { type: "notice"; message: string }
   | { type: "ask" }
   | { type: "diff-prefix" }
@@ -58,6 +63,8 @@ export interface DashboardKeyContext {
   taskInteractive?: boolean;
   /** Latest review produced blocking findings, so `f` can dispatch a fix. */
   taskHasBlockingFindings?: boolean;
+  /** The review-fix checklist is open; movement/toggle keys belong to it. */
+  fixPicker?: boolean;
   /** A `d` prefix is active: digits select a diff, Enter commits. */
   diffPrefix?: boolean;
 }
@@ -76,6 +83,30 @@ export function keyToAction(
   const name = key.name ?? "";
 
   if (sequence === "\u0003" || (key.ctrl === true && name === "c")) return { type: "quit" };
+
+  // Review-fix checklist: movement and toggles belong to the picker until
+  // Enter (dispatch) or Escape/q (cancel).
+  if (context.fixPicker === true) {
+    if (
+      sequence === "\u001b" ||
+      name === "escape" ||
+      sequence === "q" ||
+      (name === "q" && !key.ctrl && !key.meta)
+    ) {
+      return { type: "fix-cancel" };
+    }
+    if (sequence === "\r" || sequence === "\n" || name === "return" || name === "enter") {
+      return { type: "fix-commit" };
+    }
+    if (sequence === " " || name === "space") return { type: "fix-toggle" };
+    if (sequence === "j" || name === "down") return { type: "fix-move", delta: 1 };
+    if (sequence === "k" || name === "up") return { type: "fix-move", delta: -1 };
+    if (!key.ctrl && !key.meta && (sequence === "a" || name === "a")) {
+      return { type: "fix-toggle-all" };
+    }
+    return { type: "none" };
+  }
+
   if (sequence === "q" || (name === "q" && !key.ctrl && !key.meta)) return { type: "quit" };
   if (sequence === "R" || (name === "r" && key.shift === true && !key.ctrl && !key.meta)) {
     return { type: "refresh" };

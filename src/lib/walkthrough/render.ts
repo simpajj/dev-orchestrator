@@ -1,7 +1,10 @@
 import { stripVTControlCharacters } from "node:util";
 import { colorEnabled, truncateAnsi } from "../dashboard/ansi.ts";
+import { wrapText } from "../wrap.ts";
 import { hunksForLineRange } from "./diff.ts";
 import type { WalkthroughData, WalkthroughPatch } from "./types.ts";
+
+export { wrapText } from "../wrap.ts";
 
 export interface RenderWalkthroughOptions {
   /** Wrap width in terminal columns. Default 76. */
@@ -94,30 +97,6 @@ export function diffIndexForLine(line: string): number | null {
 function clampWidth(value: number | undefined): number {
   const n = value === undefined || !Number.isFinite(value) ? 76 : Math.floor(value);
   return Math.max(20, Math.min(200, n));
-}
-
-/** Wrap plain text at `width` columns; long words are hard-sliced. */
-export function wrapText(text: string, width: number): string[] {
-  const limit = Math.max(1, Math.floor(width));
-  const words = text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
-  if (words.length === 0) return [""];
-  const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    if (current === "") current = word;
-    else if (current.length + 1 + word.length <= limit) current += ` ${word}`;
-    else {
-      lines.push(current);
-      current = word;
-    }
-  }
-  if (current !== "") lines.push(current);
-  return lines.flatMap((line) => {
-    if (line.length <= limit) return [line];
-    const chunks: string[] = [];
-    for (let i = 0; i < line.length; i += limit) chunks.push(line.slice(i, i + limit));
-    return chunks;
-  });
 }
 
 function pushWrapped(

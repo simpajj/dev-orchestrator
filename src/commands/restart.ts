@@ -25,6 +25,10 @@ export interface RestartOptions {
   fresh?: boolean;
   /** Seed the latest review's blocking findings as the next turn. */
   fromReview?: boolean;
+  /** 1-based findings to keep (requires --from-review). */
+  only?: string;
+  /** 1-based findings to drop (requires --from-review). */
+  ignore?: string;
 }
 
 /**
@@ -54,12 +58,20 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
   const repos = reposOf(task, repoRoot);
   const primaryRoot = repos[0]!.repoRoot;
 
+  if (!opts.fromReview && (opts.only !== undefined || opts.ignore !== undefined)) {
+    fail("--only/--ignore require --from-review");
+  }
+
   // Validate --from-review before touching the live agent: an invalid
   // review must never interrupt a working session. Interactive sessions do
   // not enforce execution.recovery.maxReviewFixAttempts (headless only).
   let reviewPrompt: string | undefined;
   if (opts.fromReview) {
-    const plan = latestReviewFixPlan(task, Number.POSITIVE_INFINITY, { allowActive: true });
+    const plan = latestReviewFixPlan(task, Number.POSITIVE_INFINITY, {
+      allowActive: true,
+      ...(opts.only !== undefined ? { only: opts.only } : {}),
+      ...(opts.ignore !== undefined ? { ignore: opts.ignore } : {}),
+    });
     if (!plan.ok) fail(plan.reason);
     reviewPrompt = plan.prompt;
   }

@@ -186,6 +186,60 @@ test("reviewFixPrompt: blocking verbatim, minor labeled non-blocking, commit ins
   assert.ok(!blockingOnly.includes("Minor findings"), blockingOnly);
 });
 
+test("planReviewFix: --ignore drops only the named findings from the prompt", () => {
+  const plan = planReviewFix(fixInput({ ignore: "2" }));
+  assert.equal(plan.ok, true);
+  if (!plan.ok) return;
+  assert.ok(plan.prompt.includes("Retry swallows the last error"));
+  assert.ok(!plan.prompt.includes("Off-by-one in batch slicing"));
+  // Minor findings still ride along; the worker is told the rest is out of scope.
+  assert.ok(plan.prompt.includes("Magic retry constant"));
+  assert.match(plan.prompt, /Address only the findings listed below/);
+});
+
+test("planReviewFix: --ignore can drop a minor finding without dropping blockers", () => {
+  const plan = planReviewFix(fixInput({ ignore: "3" }));
+  assert.equal(plan.ok, true);
+  if (!plan.ok) return;
+  assert.ok(plan.prompt.includes("Retry swallows the last error"));
+  assert.ok(plan.prompt.includes("Off-by-one in batch slicing"));
+  assert.ok(!plan.prompt.includes("Magic retry constant"));
+  assert.ok(!plan.prompt.includes("Minor findings (non-blocking)"));
+});
+
+test("planReviewFix: --only narrows the prompt to the selected findings", () => {
+  const plan = planReviewFix(fixInput({ only: "2" }));
+  assert.equal(plan.ok, true);
+  if (!plan.ok) return;
+  assert.ok(!plan.prompt.includes("Retry swallows the last error"));
+  assert.ok(plan.prompt.includes("Off-by-one in batch slicing"));
+  assert.ok(!plan.prompt.includes("Magic retry constant"));
+});
+
+test("planReviewFix: selection validation is explicit", () => {
+  const both = planReviewFix(fixInput({ only: "1", ignore: "2" }));
+  assert.equal(both.ok, false);
+  if (!both.ok) assert.match(both.reason, /use --only or --ignore, not both/);
+
+  const range = planReviewFix(fixInput({ ignore: "9" }));
+  assert.equal(range.ok, false);
+  if (!range.ok) assert.match(range.reason, /finding 9 does not exist — the latest review has 4 findings/);
+
+  const malformed = planReviewFix(fixInput({ ignore: "1,x" }));
+  assert.equal(malformed.ok, false);
+  if (!malformed.ok) assert.match(malformed.reason, /--ignore expects one or more 1-based finding numbers/);
+
+  const zero = planReviewFix(fixInput({ only: "0" }));
+  assert.equal(zero.ok, false);
+  if (!zero.ok) assert.match(zero.reason, /--only expects one or more 1-based finding numbers/);
+});
+
+test("planReviewFix: a selection that removes every blocker is refused", () => {
+  const plan = planReviewFix(fixInput({ ignore: "1,2" }));
+  assert.equal(plan.ok, false);
+  if (!plan.ok) assert.match(plan.reason, /selected findings contain no blocking findings/);
+});
+
 // --- CLI wiring (refusal paths — no worker is ever launched) -------------------
 
 function git(cwd: string, args: string[]): string {
@@ -253,6 +307,33 @@ test("dev retry --from-review (CLI): refuses when the review found no blocking f
   // Refusal must not have launched anything or counted an attempt.
   assert.equal(existsSync(join(parent, "core.worktrees")), true); // worktree from createTask only
   assert.ok(!res.stderr.includes("Retrying rfix-noblock from review findings"), res.stderr);
+
+  rmSync(parent, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true });
+});
+
+test("dev retry --from-review (CLI): validates --only/--ignore selection", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "rfix-cli-select-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "rfix-cli-select-state-"));
+  process.env.DEV_STATE_ROOT = stateRoot;
+  const core = initRepo(parent, "core");
+  await fabricateReviewedTask(core, "rfix-select", FINDINGS_MD);
+
+  const range = runCli(["retry", "rfix-select", "--from-review", "--ignore", "9"], core, stateRoot);
+  assert.equal(range.status, 1, range.stderr);
+  assert.match(range.stderr, /finding 9 does not exist — the latest review has 4 findings/, range.stderr);
+
+  const both = runCli(
+    ["retry", "rfix-select", "--from-review", "--only", "1", "--ignore", "2"],
+    core,
+    stateRoot,
+  );
+  assert.equal(both.status, 1, both.stderr);
+  assert.match(both.stderr, /use --only or --ignore, not both/, both.stderr);
+
+  const noSeed = runCli(["retry", "rfix-select", "--ignore", "2"], core, stateRoot);
+  assert.equal(noSeed.status, 1, noSeed.stderr);
+  assert.match(noSeed.stderr, /--only\/--ignore require --from-review/, noSeed.stderr);
 
   rmSync(parent, { recursive: true, force: true });
   rmSync(stateRoot, { recursive: true, force: true });

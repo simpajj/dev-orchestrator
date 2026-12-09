@@ -91,6 +91,8 @@ export const VALUE_FLAGS = new Set([
   "diffs",
   "expand-diffs",
   "collapse-diffs",
+  "ignore",
+  "only",
   "parent-pid",
 ]);
 

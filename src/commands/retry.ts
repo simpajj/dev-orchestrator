@@ -24,6 +24,10 @@ export interface RetryOptions {
   fromReview?: boolean;
   /** Feed the latest challenge's failing tests and surviving mutants back. */
   fromChallenge?: boolean;
+  /** 1-based findings to keep (requires --from-review). */
+  only?: string;
+  /** 1-based findings to drop (requires --from-review). */
+  ignore?: string;
 }
 
 export type RetryPlan =
@@ -126,6 +130,9 @@ export async function cmdRetry(opts: RetryOptions): Promise<void> {
 
   if (opts.fromReview && opts.fromChallenge) {
     fail("--from-review and --from-challenge are mutually exclusive");
+  }
+  if (!opts.fromReview && (opts.only !== undefined || opts.ignore !== undefined)) {
+    fail("--only/--ignore require --from-review");
   }
   if (opts.fromChallenge) {
     await retryFromChallenge(task, opts);
@@ -231,7 +238,10 @@ async function retryFromChallenge(task: Task, opts: RetryOptions): Promise<void>
  */
 async function retryFromReview(task: Task, opts: RetryOptions): Promise<void> {
   const maxAttempts = resolveExecution(loadConfig().execution).recovery.maxReviewFixAttempts;
-  const plan = latestReviewFixPlan(task, maxAttempts);
+  const plan = latestReviewFixPlan(task, maxAttempts, {
+    ...(opts.only !== undefined ? { only: opts.only } : {}),
+    ...(opts.ignore !== undefined ? { ignore: opts.ignore } : {}),
+  });
   if (!plan.ok) fail(plan.reason);
 
   info(

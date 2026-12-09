@@ -51,6 +51,11 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  /** Finding selection flags: preserve a bare flag as "" so it fails validation. */
+  function findingSelection(name: "only" | "ignore"): string | undefined {
+    return flags.has(name) ? (str(flags, name) ?? "") : undefined;
+  }
+
   // Global --repo <path>: operate on a specific project directory instead of
   // the current working directory. All commands resolve the repo from cwd,
   // so chdir once, up front.
@@ -129,6 +134,8 @@ async function main(): Promise<void> {
         context: str(flags, "context"),
         fresh: bool(flags, "fresh"),
         fromReview: bool(flags, "from-review"),
+        only: findingSelection("only"),
+        ignore: findingSelection("ignore"),
       };
       await cmdStart(opts);
       return;
@@ -153,6 +160,8 @@ async function main(): Promise<void> {
         sandbox: str(flags, "sandbox"),
         fresh: bool(flags, "fresh"),
         fromReview: bool(flags, "from-review"),
+        only: findingSelection("only"),
+        ignore: findingSelection("ignore"),
       } satisfies RestartOptions);
       return;
     }
@@ -167,6 +176,8 @@ async function main(): Promise<void> {
         thinking: str(flags, "thinking"),
         fromReview: bool(flags, "from-review"),
         fromChallenge: bool(flags, "from-challenge"),
+        only: findingSelection("only"),
+        ignore: findingSelection("ignore"),
       };
       await cmdRetry(opts);
       return;

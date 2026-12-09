@@ -6,6 +6,7 @@ import { emptyUsage } from "../src/lib/workers/usage.ts";
 import { visibleLength } from "../src/lib/dashboard/ansi.ts";
 import type { DashboardEntry } from "../src/lib/dashboard/model.ts";
 import {
+  previewBodyLines,
   renderDashboard,
   renderFooter,
   type DashboardSnapshot,
@@ -82,6 +83,81 @@ test("dashboard render: every frame line has the terminal width and row count", 
   assert.ok(stripVTControlCharacters(red!).startsWith("│"));
   assert.ok(stripVTControlCharacters(red!).endsWith("│"), "ANSI reset must protect the right pane border");
   assert.equal(visibleLength(red!), 80);
+});
+
+test("dashboard render: review findings wrap to the pane instead of truncating", () => {
+  const long =
+    "The change protects the backend from the incident's analytics stampede by serialising " +
+    "requests per portfolio and coalescing in-flight ranges. FINAL";
+  const body = previewBodyLines({ tab: "review", lines: [`- Rationale: ${long}`] }, "alpha", 40);
+  assert.ok(body.length > 1, "the finding should span multiple lines");
+  for (const line of body) assert.ok(visibleLength(line) <= 40);
+  assert.equal(body.join(" ").replace(/\s+/g, " ").trim(), `- Rationale: ${long}`);
+  assert.ok(
+    body.slice(1).every((line) => line.startsWith("  ")),
+    "continuation lines keep the bullet's hanging indent",
+  );
+
+  // Other tabs preserve their own line structure (logs/diffs are pre-formatted).
+  assert.deepEqual(
+    previewBodyLines({ tab: "logs", lines: [`- Rationale: ${long}`] }, "alpha", 40),
+    [`- Rationale: ${long}`],
+  );
+
+  const snapshot: DashboardSnapshot = {
+    entries: [entry("alpha")],
+    preview: { tab: "review", lines: ["## Summary", long] },
+  };
+  const frame = renderDashboard(snapshot, view({ tab: "review" }), { columns: 100, rows: 20 });
+  const text = frame.map(stripVTControlCharacters).join("\n");
+  assert.match(text, /analytics stampede by serialising requests per portfolio/);
+  assert.match(text, /FINAL/);
+});
+
+test("dashboard render: fix picker lists blocking findings with cursor and key hints", () => {
+  const snapshot: DashboardSnapshot = {
+    entries: [entry("alpha")],
+    preview: { tab: "review", lines: ["review body is replaced while picking"] },
+    fixPicker: {
+      items: [
+        { index: 1, title: "First blocker", severity: "blocking", selected: true },
+        { index: 2, title: "Optional cleanup", severity: "minor", selected: false },
+        { index: 3, title: "Second blocker", severity: "blocking", selected: false },
+      ],
+      cursor: 2,
+    },
+  };
+  const frame = renderDashboard(snapshot, view({ tab: "review" }), { columns: 100, rows: 24 });
+  const text = frame.map(stripVTControlCharacters).join("\n");
+  assert.match(text, /Preview: Fix findings/);
+  assert.match(text, /\[x\] 1\. \[blocking\] First blocker/);
+  assert.match(text, /\[ \] 2\. \[minor\] Optional cleanup/);
+  assert.match(text, /▸ \[ \] 3\. \[blocking\] Second blocker/);
+  assert.match(text, /space toggle/);
+  assert.match(text, /enter fix/);
+  assert.match(text, /1 of 3 selected/);
+  assert.match(text, /1\/2 blocking/);
+  assert.match(text, /0\/1 minor/);
+  assert.match(text, /esc cancel/);
+  assert.doesNotMatch(text, /review body is replaced/);
+});
+
+test("dashboard render: fix picker scrolls to keep the cursor visible", () => {
+  const items = Array.from({ length: 30 }, (_, index) => ({
+    index: index + 1,
+    title: `Finding ${index + 1}`,
+    severity: "blocking" as const,
+    selected: true,
+  }));
+  const snapshot: DashboardSnapshot = {
+    entries: [entry("alpha")],
+    preview: { tab: "review", lines: [] },
+    fixPicker: { items, cursor: 24 },
+  };
+  const frame = renderDashboard(snapshot, view({ tab: "review" }), { columns: 90, rows: 16 });
+  const text = frame.map(stripVTControlCharacters).join("\n");
+  assert.match(text, /▸ \[x\] 25\. \[blocking\] Finding 25/);
+  assert.doesNotMatch(text, /1\. Finding 1\b/);
 });
 
 test("dashboard render: tasks render as 2-line cards with no table header", () => {

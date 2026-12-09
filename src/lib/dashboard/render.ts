@@ -1,4 +1,6 @@
-import { bold, dim, fitAnsi, padAnsi, truncateAnsi, underline, visibleLength } from "./ansi.ts";
+import { wrapText } from "../wrap.ts";
+import { bold, dim, fitAnsi, inverse, padAnsi, truncateAnsi, underline, visibleLength } from "./ansi.ts";
+import { selectedFixPickerCount, type FixPickerState } from "./fix-picker.ts";
 import { formatTaskCard, isTaskActive, isTaskAwaitingInput, type DashboardEntry } from "./model.ts";
 import {
   PREVIEW_TABS,
@@ -21,6 +23,8 @@ export interface DashboardSnapshot {
   entries: DashboardEntry[];
   error?: string | null;
   preview: DashboardPreview;
+  /** Open `f` checklist; replaces the preview body while selecting. */
+  fixPicker?: FixPickerState | null;
 }
 
 export interface DashboardViewState {
@@ -287,22 +291,117 @@ function renderPreviewDivider(width: number): string {
   return width <= 0 ? "" : dim("─".repeat(width));
 }
 
+/**
+ * Wrap one review line to the pane width. Leading indentation is kept and
+ * list bullets get a hanging indent so continuation lines stay aligned.
+ * Styled lines are left alone: truncateAnsi keeps their escape sequences
+ * intact, and review findings are plain text in practice.
+ */
+function wrapReviewLine(line: string, width: number): string[] {
+  const limit = Math.max(1, Math.floor(width));
+  if (line.length <= limit || line.includes("\x1b")) return [line];
+  const indent = /^[ \t]*/.exec(line)?.[0] ?? "";
+  const rest = line.slice(indent.length);
+  if (rest === "") return [line];
+  const bullet = /^(?:[-*+]|\d+[.)])\s+/.exec(rest)?.[0] ?? "";
+  const body = rest.slice(bullet.length);
+  if (body.trim() === "") return [line];
+  const firstPrefix = `${indent}${bullet}`;
+  const continuation = `${indent}${" ".repeat(bullet.length)}`;
+  if (firstPrefix.length >= limit) return wrapText(line, limit);
+  return wrapText(body, limit - firstPrefix.length).map(
+    (part, index) => `${index === 0 ? firstPrefix : continuation}${part}`,
+  );
+}
+
 /** The body lines actually drawn inside the preview pane. */
 export function previewBodyLines(
   preview: DashboardPreview,
   slug: string | null,
+  width = 0,
 ): string[] {
   const normalized = normalizePreview(preview, slug);
   if (normalized.empty !== null) return [dim(normalized.empty)];
   if (normalized.loading) return [dim("Loading…")];
+  let lines: string[];
   if (normalized.error !== null) {
     const errorLines = normalized.error
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line !== "");
-    return [...errorLines.map((line) => `! ${line}`), ...(normalized.lines.length > 0 ? ["", ...normalized.lines] : [])];
+    lines = [
+      ...errorLines.map((line) => `! ${line}`),
+      ...(normalized.lines.length > 0 ? ["", ...normalized.lines] : []),
+    ];
+  } else {
+    lines = normalized.lines;
   }
-  return normalized.lines;
+  // Review findings are prose: wrap them to the pane instead of letting the
+  // frame renderer clip the right edge. Logs and diffs keep their own lines.
+  if (preview.tab !== "review" || width <= 0) return lines;
+  return lines.flatMap((line) => wrapReviewLine(line, width));
+}
+
+interface FixPickerBody {
+  lines: string[];
+  /** First drawn line of the cursor's finding. */
+  cursorStart: number;
+  /** Last drawn line of the cursor's finding. */
+  cursorEnd: number;
+}
+
+/** Checklist body for the `f` picker, wrapped to the preview pane width. */
+function fixPickerBody(picker: FixPickerState, width: number): FixPickerBody {
+  const limit = Math.max(1, Math.floor(width));
+  const lines = wrapText("space toggle · a all · enter fix · esc cancel", limit).map(dim);
+  if (picker.notice) lines.push(...wrapText(`! ${picker.notice}`, limit).map(dim));
+  lines.push("");
+
+  let cursorStart = 0;
+  let cursorEnd = 0;
+  for (let index = 0; index < picker.items.length; index++) {
+    const item = picker.items[index]!;
+    const prefix =
+      `${index === picker.cursor ? "▸" : " "} [${item.selected ? "x" : " "}] ` +
+      `${item.index}. [${item.severity}] `;
+    let wrapped: string[];
+    if (prefix.length >= limit) {
+      wrapped = wrapText(`${prefix}${item.title}`, limit);
+    } else {
+      const continuation = " ".repeat(prefix.length);
+      wrapped = wrapText(item.title, limit - prefix.length).map(
+        (part, partIndex) => `${partIndex === 0 ? prefix : continuation}${part}`,
+      );
+    }
+    if (index === picker.cursor) cursorStart = lines.length;
+    for (const line of wrapped) {
+      lines.push(index === picker.cursor ? inverse(padAnsi(line, limit)) : line);
+    }
+    if (index === picker.cursor) cursorEnd = lines.length - 1;
+  }
+
+  lines.push("");
+  const selected = selectedFixPickerCount(picker);
+  const blocking = picker.items.filter((item) => item.severity === "blocking");
+  const minor = picker.items.filter((item) => item.severity === "minor");
+  const counts = [`${selected} of ${picker.items.length} selected`];
+  if (blocking.length > 0) {
+    counts.push(`${blocking.filter((item) => item.selected).length}/${blocking.length} blocking`);
+  }
+  if (minor.length > 0) {
+    counts.push(`${minor.filter((item) => item.selected).length}/${minor.length} minor`);
+  }
+  const note = `${counts.join(" · ")} · unchecked findings are ignored`;
+  lines.push(...wrapText(note, limit).map(dim));
+  return { lines, cursorStart, cursorEnd };
+}
+
+/** Keep the cursor's finding visible without mutating view state. */
+function fixPickerOffset(body: FixPickerBody, height: number): number {
+  const itemHeight = body.cursorEnd - body.cursorStart + 1;
+  const target =
+    itemHeight >= height ? body.cursorStart : Math.max(0, body.cursorEnd - height + 1);
+  return clampViewport(target, body.lines.length, height);
 }
 
 function renderPreviewPane(
@@ -311,18 +410,32 @@ function renderPreviewPane(
   slug: string | null,
   width: number,
   height: number,
+  fixPicker?: FixPickerState | null,
 ): string[] {
   if (height <= 0) return [];
   const bodyHeight = Math.max(0, height - 2);
+  const pickerBody = fixPicker ? fixPickerBody(fixPicker, width) : null;
+  const body = pickerBody ? pickerBody.lines : previewBodyLines(preview, slug, width);
+  const offset = pickerBody
+    ? fixPickerOffset(pickerBody, bodyHeight)
+    : clampViewport(view.previewOffset, body.length, bodyHeight);
   const lines: string[] = [
-    renderPreviewTabs(preview.tab, width, preview.lines.length, view.previewOffset, bodyHeight),
+    renderPreviewTabs(preview.tab, width, body.length, offset, bodyHeight),
   ];
   if (height >= 2) lines.push(renderPreviewDivider(width));
 
-  const body = previewBodyLines(preview, slug);
-  const offset = clampViewport(view.previewOffset, body.length, bodyHeight);
   for (const line of viewportSlice(body, offset, bodyHeight)) lines.push(line);
   return lines;
+}
+
+/** Footer while the `f` checklist owns the keyboard. */
+function renderFixPickerFooter(width: number): string {
+  const bindings = [
+    { key: "space", label: "toggle" },
+    { key: "a", label: "all" },
+    { key: "enter", label: "fix" },
+  ];
+  return joinSides(legendText(bindings, "  "), dim("esc cancel"), width);
 }
 
 /** Local HH:MM:SS timestamp for the footer. */
@@ -409,10 +522,11 @@ export function renderDashboard(
     selected?.task.id ?? null,
     right,
     contentRows,
+    snapshot.fixPicker ?? null,
   );
 
   const leftTitle = `Tasks (${snapshot.entries.length})${snapshot.error ? " !" : ""}`;
-  const rightTitle = `Preview: ${tabLabel(view.tab)}`;
+  const rightTitle = `Preview: ${snapshot.fixPicker ? "Fix findings" : tabLabel(view.tab)}`;
   const out: string[] = [
     dim(`┌${borderSegment(left, leftTitle)}┬${borderSegment(right, rightTitle)}┐`),
   ];
@@ -424,9 +538,10 @@ export function renderDashboard(
   if (rows >= 2) {
     const taskAction = selected === undefined ? "start/stop" : isTaskActive(selected.task) ? "stop" : "start";
     const showAnswer = selected !== undefined && isTaskAwaitingInput(selected.task);
-    out.push(
-      `${dim("└")}${fitAnsi(renderFooter(inner, view.lastRefreshed, taskAction, showAnswer), inner)}${dim("┘")}`,
-    );
+    const footer = snapshot.fixPicker
+      ? renderFixPickerFooter(inner)
+      : renderFooter(inner, view.lastRefreshed, taskAction, showAnswer);
+    out.push(`${dim("└")}${fitAnsi(footer, inner)}${dim("┘")}`);
   }
   while (out.length < rows) out.push(fitAnsi("", columns));
   return out.slice(0, rows).map((line) =>

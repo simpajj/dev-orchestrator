@@ -163,7 +163,8 @@ Resumes the previous pi conversation unless --fresh is given.
 Usage:
   dev start <slug> [--model <id>] [--thinking <level>] [--review]
             [--context <dir>[:<dir>…]] [--sandbox=off]
-            [--backend auto|rex|tmux] [--fresh] [--from-review]
+            [--backend auto|rex|tmux] [--fresh]
+            [--from-review [--only <n,…> | --ignore <n,…>]]
 
 Launches the task's session (Rex or tmux) with Pi attached, so you can work
 alongside the agent.
@@ -192,6 +193,11 @@ Options:
       Refuses when no review exists, the review is running, or there are no
       blocking findings. execution.recovery.maxReviewFixAttempts is NOT
       enforced here — that cap bounds headless dev retry only.
+  --only <n[,n]…> / --ignore <n[,n]…>
+      With --from-review, keep or drop findings by their 1-based heading
+      position in findings.md (all severities count).
+      Mutually exclusive. Minor findings that are not filtered out still
+      ride along as optional.
 
 A session from an earlier run keeps its identity: dev start reuses it and
 resumes the previous pi conversation. dev detach ends the agent but keeps
@@ -355,7 +361,8 @@ created, the task stays awaiting approval and dev approve can be re-run.`,
   restart: `dev restart — relaunch the agent in the live session, resuming its conversation
 
 Usage:
-  dev restart <slug> [--sandbox=off] [--fresh] [--from-review]
+  dev restart <slug> [--sandbox=off] [--fresh]
+              [--from-review [--only <n,…> | --ignore <n,…>]]
 
 Relaunches the task's agent inside its EXISTING session — this applies
 changes made with dev edit (context dirs). The pi conversation resumes, so
@@ -366,7 +373,12 @@ the agent keeps its memory; --fresh starts a new conversation instead.
       validation and prompt as dev start --from-review). Refuses when no
       review exists, the review is running, or there are no blocking
       findings. The review-fix attempt cap is not enforced for interactive
-      sessions (it bounds headless dev retry only).`,
+      sessions (it bounds headless dev retry only).
+  --only <n[,n]…> / --ignore <n[,n]…>
+      With --from-review, keep or drop findings by their 1-based heading
+      position in findings.md (all severities count).
+      Mutually exclusive. Minor findings that are not filtered out still
+      ride along as optional.`,
 
   edit: `dev edit — edit a task's inputs (read-only context directories)
 
@@ -386,7 +398,7 @@ dev restart <slug> to apply them now.`,
 
 Usage:
   dev retry <slug> [--fresh] [--model <id>] [--thinking <level>] [--sandbox=off]
-            [--from-review | --from-challenge]
+            [--from-review [--only <n,…> | --ignore <n,…>] | --from-challenge]
 
 Re-runs the task's last headless run with the SAME prompt, recomposed with
 the current conventions, context and model — intended for failed or
@@ -407,6 +419,12 @@ Options:
       execution.recovery.maxReviewFixAttempts in ~/.dev/config.json
       (default 2) — so the review → fix → re-review loop cannot spin
       forever.
+
+  --only <n[,n]…> / --ignore <n[,n]…>
+      With --from-review, keep or drop findings by their 1-based heading
+      position in findings.md (all severities count).
+      Mutually exclusive. Minor findings that are not filtered out still
+      ride along as optional.
 
   --from-challenge
       Re-enter the worker with the LATEST challenge artifacts instead of
@@ -628,9 +646,10 @@ Keys:
   s                     start the selected task; stop it when running
   r                     dev retry <slug>
   v                     dev review <slug> --force; show the Review tab
-  f                     fix blocking review findings: dev restart
-                        --from-review (interactive) or dev retry
-                        --from-review (headless)
+  f                     fix review findings with a checklist (blocking +
+                        minor): space toggle · a all · enter dispatch ·
+                        esc cancel; then dev restart/retry --from-review
+                        (with --ignore for unchecked findings)
   c                     dev clean <slug>
   w                     generate/refresh the walkthrough in the preview
   d, d<N>               toggle all / one numbered walkthrough diff
@@ -641,10 +660,12 @@ Keys:
 
 Mouse wheel scrolling works in the preview pane. Clicking a task card
 selects it (clicks never dispatch actions). f shows a status message
-instead of dispatching when the latest review has no blocking findings.
-Command dispatches (attach, merge, clean, answer, v, f) temporarily leave
-the dashboard, run with the terminal attached, and restore it when the
-child exits.`,
+instead of opening the checklist when the latest review has no blocking
+findings. The checklist lists blocking and minor findings; unchecked
+findings are passed as --ignore, and at least one blocking finding must
+stay checked. Command dispatches (attach, merge, clean, answer, v, f)
+temporarily leave the dashboard, run with the terminal attached, and
+restore it when the child exits.`,
 
   answer: `dev answer — answer a waiting worker's question and resume it
 

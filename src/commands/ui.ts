@@ -7,6 +7,15 @@ import { fail } from "../lib/ui.ts";
 import { actionArgs, askArgs, fixArgs, previewArgs, reviewArgs } from "../lib/dashboard/commands.ts";
 import { loadDashboardEntries } from "../lib/dashboard/data.ts";
 import {
+  fixPickerFromFindings,
+  ignoredFixPickerIndexes,
+  moveFixPickerCursor,
+  selectedBlockingFixPickerCount,
+  toggleAllFixPickerItems,
+  toggleFixPickerItem,
+  type FixPickerState,
+} from "../lib/dashboard/fix-picker.ts";
+import {
   keyToAction,
   MouseKeypressFilter,
   parseSgrMouseEvents,
@@ -28,6 +37,7 @@ import {
   walkthroughRunPresentation,
 } from "../lib/dashboard/walkthrough.ts";
 import { diffIndexForLine } from "../lib/walkthrough/render.ts";
+import { latestReviewFindings } from "../lib/review/findings.ts";
 import {
   clampViewport,
   ensureSelectionVisible,
@@ -128,6 +138,9 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     tab: "logs" as PreviewTab,
     lastRefreshed: null as Date | null,
   };
+  // `f` checklist: blocking findings with independent toggles.
+  let fixPicker: FixPickerState | null = null;
+  let fixPickerEntryKey: string | null = null;
 
   function dimensions(): { columns: number; rows: number } {
     return {
@@ -147,6 +160,40 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     return Math.max(0, dimensions().rows - 4);
   }
 
+  function closeFixPicker(): void {
+    fixPicker = null;
+    fixPickerEntryKey = null;
+  }
+
+  /** Open the `f` checklist; no blocking findings still means no dispatch. */
+  function openFixPicker(entry: DashboardEntry): void {
+    const doc = latestReviewFindings(entry.task);
+    const picker = doc ? fixPickerFromFindings(doc) : null;
+    if (!picker) {
+      showNotice("No blocking review findings — nothing to fix.");
+      return;
+    }
+    fixPicker = picker;
+    fixPickerEntryKey = entryKey(entry);
+    view.previewOffset = 0;
+    draw();
+  }
+
+  /** Preview body after tab-specific wrapping, for scrolling and clicks. */
+  function currentPreviewBody(): string[] {
+    const selected = entries[view.selectedIndex];
+    return previewBodyLines(
+      {
+        tab: view.tab,
+        lines: previewLines,
+        error: previewError,
+        loading: previewLoading,
+      },
+      selected?.task.id ?? null,
+      dashboardLayout(dimensions()).right,
+    );
+  }
+
   function draw(): void {
     if (suspended || closed) return;
     const lines = renderDashboard(
@@ -159,6 +206,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
           error: previewError,
           loading: previewLoading,
         },
+        fixPicker,
       },
       view,
       dimensions(),
@@ -355,7 +403,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     previewLoading = false;
     previewLines = result.lines;
     previewError = result.error;
-    view.previewOffset = clampViewport(view.previewOffset, previewLines.length, previewHeight());
+    view.previewOffset = clampViewport(view.previewOffset, currentPreviewBody().length, previewHeight());
     view.lastRefreshed = new Date();
     draw();
   }
@@ -382,6 +430,13 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
       let index = selectedKey === null ? -1 : entries.findIndex((entry) => entryKey(entry) === selectedKey);
       if (index < 0) index = entries.length === 0 ? 0 : Math.min(view.selectedIndex, entries.length - 1);
       view.selectedIndex = index;
+      const pickerEntry = entries[view.selectedIndex];
+      if (
+        fixPicker !== null &&
+        (pickerEntry === undefined || entryKey(pickerEntry) !== fixPickerEntryKey)
+      ) {
+        closeFixPicker();
+      }
       view.listOffset = ensureSelectionVisible(
         view.listOffset,
         view.selectedIndex,
@@ -471,7 +526,12 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   }
 
   function scrollPreview(delta: number): void {
-    view.previewOffset = scrollViewport(view.previewOffset, delta, previewLines.length, previewHeight());
+    view.previewOffset = scrollViewport(
+      view.previewOffset,
+      delta,
+      currentPreviewBody().length,
+      previewHeight(),
+    );
     draw();
   }
 
@@ -583,11 +643,26 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     await runDispatched("review", reviewArgs(entry.task.id), "review");
   }
 
-  /** `f`: fix blocking findings (restart interactive / retry headless). */
-  async function runFix(interactive: boolean): Promise<void> {
+  /** Enter in the checklist: dispatch the selected blocking findings. */
+  async function commitFixPicker(): Promise<void> {
+    if (!fixPicker) return;
     const entry = entries[view.selectedIndex];
-    if (!entry) return;
-    await runDispatched(interactive ? "restart" : "retry", fixArgs(entry.task.id, interactive));
+    if (!entry || entryKey(entry) !== fixPickerEntryKey) {
+      closeFixPicker();
+      draw();
+      return;
+    }
+    if (selectedBlockingFixPickerCount(fixPicker) === 0) {
+      fixPicker = { ...fixPicker, notice: "Select at least one blocking finding to fix." };
+      draw();
+      return;
+    }
+    const interactive = isTaskInteractive(entry.task);
+    const ignore = ignoredFixPickerIndexes(fixPicker);
+    const args = fixArgs(entry.task.id, interactive, ignore);
+    closeFixPicker();
+    draw();
+    await runDispatched(interactive ? "restart" : "retry", args);
   }
 
   /** Non-error status message (e.g. `f` with no blocking findings). */
@@ -811,16 +886,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     if (x < layout.left + 3 || x > layout.columns - 1) return false;
     if (y < 4 || y > layout.contentRows + 1) return false;
     const bodyHeight = Math.max(0, layout.contentRows - 2);
-    const selected = entries[view.selectedIndex];
-    const body = previewBodyLines(
-      {
-        tab: view.tab,
-        lines: previewLines,
-        error: previewError,
-        loading: previewLoading,
-      },
-      selected?.task.id ?? null,
-    );
+    const body = currentPreviewBody();
     const offset = clampViewport(view.previewOffset, body.length, bodyHeight);
     const line = body[offset + (y - 4)];
     if (line === undefined) return false;
@@ -855,8 +921,37 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
       case "review":
         void runReview();
         break;
-      case "fix":
-        void runFix(action.interactive);
+      case "fix": {
+        const entry = entries[view.selectedIndex];
+        if (entry) openFixPicker(entry);
+        break;
+      }
+      case "fix-move":
+        if (fixPicker) {
+          fixPicker = moveFixPickerCursor(fixPicker, action.delta);
+          draw();
+        }
+        break;
+      case "fix-toggle":
+        if (fixPicker) {
+          fixPicker = toggleFixPickerItem(fixPicker);
+          draw();
+        }
+        break;
+      case "fix-toggle-all":
+        if (fixPicker) {
+          fixPicker = toggleAllFixPickerItems(fixPicker);
+          draw();
+        }
+        break;
+      case "fix-commit":
+        void commitFixPicker();
+        break;
+      case "fix-cancel":
+        if (fixPicker) {
+          closeFixPicker();
+          draw();
+        }
         break;
       case "notice":
         showNotice(action.message);
@@ -893,6 +988,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
         taskNeedsInput: selected ? isTaskAwaitingInput(selected.task) : false,
         taskInteractive: selected ? isTaskInteractive(selected.task) : false,
         taskHasBlockingFindings: (selected?.blockingFindings ?? 0) > 0,
+        fixPicker: fixPicker !== null,
         diffPrefix: diffPrefix !== null,
       }),
     );
@@ -900,6 +996,9 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
 
   function onMouseData(chunk: Buffer | string): void {
     if (suspended || closed) return;
+    // The checklist owns the keyboard and the preview body; mouse actions
+    // would move the hidden task selection or a stale preview viewport.
+    if (fixPicker !== null) return;
     const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
     if (mouseBuffer === "" && !text.includes("\x1b")) return;
     mouseBuffer += text;
@@ -914,7 +1013,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
       view.previewOffset = scrollViewport(
         view.previewOffset,
         event.type === "wheel-up" ? -WHEEL_SCROLL_LINES : WHEEL_SCROLL_LINES,
-        previewLines.length,
+        currentPreviewBody().length,
         previewHeight(),
       );
       changed = true;

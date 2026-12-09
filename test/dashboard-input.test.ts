@@ -141,6 +141,13 @@ test("dashboard keys: f dispatches the right fix pass and guards no-blocking-fin
     { type: "fix", interactive: true },
   );
   assert.deepEqual(fixArgs("task-1", true), ["restart", "task-1", "--from-review"]);
+  assert.deepEqual(fixArgs("task-1", true, [2, 4]), [
+    "restart",
+    "task-1",
+    "--from-review",
+    "--ignore",
+    "2,4",
+  ]);
 
   // Headless task → retry --from-review (the capped headless loop).
   assert.deepEqual(
@@ -148,7 +155,41 @@ test("dashboard keys: f dispatches the right fix pass and guards no-blocking-fin
     { type: "fix", interactive: false },
   );
   assert.deepEqual(fixArgs("task-1", false), ["retry", "task-1", "--from-review"]);
+  assert.deepEqual(fixArgs("task-1", false, [1]), [
+    "retry",
+    "task-1",
+    "--from-review",
+    "--ignore",
+    "1",
+  ]);
   assert.deepEqual(keyToAction({ sequence: "F" }, "logs"), { type: "none" });
+});
+
+test("dashboard keys: the fix checklist owns movement, toggles and dispatch", () => {
+  const context = { fixPicker: true, taskHasBlockingFindings: true } as const;
+  assert.deepEqual(keyToAction({ sequence: "j" }, "review", context), {
+    type: "fix-move",
+    delta: 1,
+  });
+  assert.deepEqual(keyToAction({ name: "down" }, "review", context), {
+    type: "fix-move",
+    delta: 1,
+  });
+  assert.deepEqual(keyToAction({ sequence: "k" }, "review", context), {
+    type: "fix-move",
+    delta: -1,
+  });
+  assert.deepEqual(keyToAction({ sequence: " " }, "review", context), { type: "fix-toggle" });
+  assert.deepEqual(keyToAction({ name: "space" }, "review", context), { type: "fix-toggle" });
+  assert.deepEqual(keyToAction({ sequence: "a" }, "review", context), { type: "fix-toggle-all" });
+  assert.deepEqual(keyToAction({ sequence: "\r" }, "review", context), { type: "fix-commit" });
+  assert.deepEqual(keyToAction({ sequence: "\x1b" }, "review", context), { type: "fix-cancel" });
+  assert.deepEqual(keyToAction({ sequence: "q" }, "review", context), { type: "fix-cancel" });
+  // Unrelated dashboard actions are inert while the checklist is open.
+  assert.deepEqual(keyToAction({ sequence: "f" }, "review", context), { type: "none" });
+  assert.deepEqual(keyToAction({ sequence: "m" }, "review", context), { type: "none" });
+  // Ctrl-C still quits rather than silently cancelling the checklist.
+  assert.deepEqual(keyToAction({ sequence: "\u0003" }, "review", context), { type: "quit" });
 });
 
 test("dashboard model: interactive sessions are detected from the latest impl run", () => {

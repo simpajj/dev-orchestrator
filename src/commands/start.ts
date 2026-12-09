@@ -36,6 +36,10 @@ export interface StartOptions {
   fresh?: boolean;
   /** Seed the latest review's blocking findings as the first turn. */
   fromReview?: boolean;
+  /** 1-based findings to keep (requires --from-review). */
+  only?: string;
+  /** 1-based findings to drop (requires --from-review). */
+  ignore?: string;
 }
 
 /**
@@ -62,12 +66,20 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   const { repoRoot, task } = resolution;
   if (!existsSync(task.worktree)) fail(`worktree missing: ${task.worktree} (dev clean to reset)`);
 
+  if (!opts.fromReview && (opts.only !== undefined || opts.ignore !== undefined)) {
+    fail("--only/--ignore require --from-review");
+  }
+
   // Interactive --from-review: same latest-review validation and prompt
   // composition as `dev retry --from-review`, but the attempt cap is NOT
   // enforced — that cap bounds the headless retry loop only.
   let reviewPrompt: string | undefined;
   if (opts.fromReview) {
-    const plan = latestReviewFixPlan(task, Number.POSITIVE_INFINITY, { allowActive: true });
+    const plan = latestReviewFixPlan(task, Number.POSITIVE_INFINITY, {
+      allowActive: true,
+      ...(opts.only !== undefined ? { only: opts.only } : {}),
+      ...(opts.ignore !== undefined ? { ignore: opts.ignore } : {}),
+    });
     if (!plan.ok) fail(plan.reason);
     reviewPrompt = plan.prompt;
     info(`Seeding the latest review findings for ${task.id} as the next turn (interactive; attempt cap not enforced).`);

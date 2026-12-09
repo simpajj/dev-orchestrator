@@ -394,6 +394,17 @@ dev restart fix-login --from-review     # seed the blocking findings as
 dev review fix-login --force --wait
 ```
 
+To leave part of the review for later, select findings by their 1-based
+position in `findings.md`:
+
+```sh
+dev restart fix-login --from-review --ignore 2,4   # fix everything except 2 and 4
+dev retry fix-login --from-review --only 1,3       # fix only 1 and 3
+```
+
+`--only` and `--ignore` are mutually exclusive and require `--from-review`.
+Minor findings that are not filtered out still ride along as optional.
+
 `dev start --from-review` is the same seed for a task whose session is not
 live yet. Both interactive forms resume the pi conversation by default
 (`--fresh` starts a new one) and do NOT enforce
@@ -413,9 +424,14 @@ The fix run is reviewed again, and the loop is bounded by
 `execution.recovery.maxReviewFixAttempts` (default 2).
 
 In `dev ui`, press `v` to force a review of the selected task (the Review
-tab opens) and `f` to dispatch the fix pass: `dev restart --from-review`
-for an interactive task, `dev retry --from-review` for a headless one. `f`
-shows a status message when the latest review has no blocking findings.
+tab opens) and `f` to open the review-findings checklist. It lists blocking
+and minor findings, all checked initially. Use `space` to toggle a finding,
+`a` to select/deselect all, `enter` to dispatch, and `esc` to cancel. The
+same fix pass runs (`dev restart --from-review` for an interactive task,
+`dev retry --from-review` for a headless one), with unchecked findings
+passed as `--ignore`, so minor findings can be excluded individually. At
+least one blocking finding must stay checked. `f` shows a status message
+when the latest review has no blocking findings.
 
 Set `requireReview: true` in `~/.dev/policy.json` to prevent merges without a completed review workflow.
 
