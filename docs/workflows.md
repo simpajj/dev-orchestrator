@@ -6,7 +6,7 @@ Delegate work to background workers, turn Linear issues into pull requests, run 
 
 `dev spawn` runs Pi in JSON mode, streams events into the pane, and exits when the run finishes. The default closing instruction asks the worker to commit with `git add -A && git commit` and stop; a profile's `closing: "pr"` pushes and opens draft pull requests instead. Whether a worker can push at all depends on the `gh` tool grant and the token's write access — workers never see credentials; pushes authenticate orchestrator-side.
 
-Workers branch from the default merge target, or from `--base` when supplied.
+Workers branch from the default merge target, or from `--base` when supplied. New task worktrees are created after a best-effort fetch of each repo's remotes: a local base branch that is behind its remote-tracking counterpart forks from the remote ref instead (for example `main` → `origin/main`), while unpushed local commits still win. A failed fetch (offline) warns and falls back to local refs.
 
 ```sh
 dev spawn fix-login --prompt-file prompts/login.md
@@ -353,7 +353,7 @@ dev new acme-1234-move-totals-to-sql \
   --base core:dev/acme-1200-update-dashboard-values
 ```
 
-Comma-separate entries to scope several repos (`--base core:dev/x,web-app:dev/y`). Every repo's resolved base is validated before any worktree is created — an invalid ref fails atomically with a per-repo report instead of leaving earlier worktrees half-created with no task record for `dev clean` to find.
+Comma-separate entries to scope several repos (`--base core:dev/x,web-app:dev/y`). Every repo's resolved base is validated before any worktree is created — an invalid ref fails atomically with a per-repo report instead of leaving earlier worktrees half-created with no task record for `dev clean` to find. Each repo is fetched first (best-effort); scoped local branches that are behind their remote counterparts resolve to `<remote>/<ref>`.
 
 ### Empty (no-commit) repos
 

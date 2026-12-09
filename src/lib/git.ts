@@ -20,6 +20,69 @@ async function gitOk(cwd: string, args: string[]): Promise<boolean> {
   }
 }
 
+/** Configured remote names, in git's (`git remote`) order. */
+export async function listRemotes(repoRoot: string): Promise<string[]> {
+  const out = await git(repoRoot, ["remote"]).catch(() => "");
+  return out
+    .split("\n")
+    .map((r) => r.trim())
+    .filter(Boolean);
+}
+
+/** Best-effort fetch deadline per remote (a slow network must not hang a task). */
+const FETCH_TIMEOUT_MS = 30_000;
+
+export interface FetchOutcome {
+  /** Remotes fetched successfully. Empty when none are configured. */
+  fetched: string[];
+  /** Per-remote failures; task creation continues from local refs. */
+  failed: Array<{ remote: string; reason: string }>;
+}
+
+function fetchFailureReason(err: unknown, timeoutMs: number): string {
+  const e = err as { stderr?: string; message?: string; killed?: boolean };
+  if (e?.killed) return `timed out after ${Math.round(timeoutMs / 1000)}s`;
+  const text = (e?.stderr || e?.message || String(err)).trim();
+  return text.split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? "unknown error";
+}
+
+/**
+ * Fetch every configured remote (quiet, best-effort) so remote-tracking refs
+ * are current before a new task's base is resolved. Each remote gets its own
+ * deadline and GIT_TERMINAL_PROMPT=0; failures are reported to the caller, and
+ * task creation continues from whatever refs are already local — offline work
+ * is never blocked. No-op when the repo has no remotes.
+ */
+export async function fetchRemotes(repoRoot: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<FetchOutcome> {
+  const remotes = await listRemotes(repoRoot);
+  const results = await Promise.all(
+    remotes.map(async (remote) => {
+      try {
+        await run("git", ["fetch", "--quiet", remote], {
+          cwd: repoRoot,
+          maxBuffer: 64 * 1024 * 1024,
+          timeout: timeoutMs,
+          env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+        });
+        return { remote, ok: true as const };
+      } catch (err) {
+        return { remote, ok: false as const, reason: fetchFailureReason(err, timeoutMs) };
+      }
+    }),
+  );
+  const outcome: FetchOutcome = { fetched: [], failed: [] };
+  for (const r of results) {
+    if (r.ok) outcome.fetched.push(r.remote);
+    else outcome.failed.push({ remote: r.remote, reason: r.reason });
+  }
+  return outcome;
+}
+
+/** Is `ancestor` reachable from `descendant`? (false when either is missing) */
+export async function isAncestor(repoRoot: string, ancestor: string, descendant: string): Promise<boolean> {
+  return gitOk(repoRoot, ["merge-base", "--is-ancestor", ancestor, descendant]);
+}
+
 /** Resolve the enclosing repository root, or null if cwd is not inside one. */
 export async function repoRootFrom(cwd: string): Promise<string | null> {
   try {
@@ -47,9 +110,8 @@ export async function refExists(repoRoot: string, ref: string): Promise<boolean>
  */
 export async function resolveBaseRef(repoRoot: string, ref: string): Promise<string | null> {
   if (await refExists(repoRoot, ref)) return ref;
-  const remotes = (await git(repoRoot, ["remote"]).catch(() => "")).split("\n").filter(Boolean);
   const matches: string[] = [];
-  for (const remote of remotes) {
+  for (const remote of await listRemotes(repoRoot)) {
     const candidate = `${remote}/${ref}`;
     if (await refExists(repoRoot, candidate)) matches.push(candidate);
   }
@@ -58,6 +120,45 @@ export async function resolveBaseRef(repoRoot: string, ref: string): Promise<str
     throw new Error(`base ref "${ref}" is ambiguous across remotes: ${matches.join(", ")}`);
   }
   return null;
+}
+
+/**
+ * Creation-time base resolution: after fetchRemotes, a local branch that is
+ * strictly behind a remote-tracking counterpart resolves to
+ * `<remote>/<ref>` instead, so a new task never forks from a stale local
+ * branch. Unpushed local commits still win (local ahead or diverged), and
+ * remote-tracking refs, tags and SHAs resolve unchanged. Callers that skip
+ * the fetch still get the last-known remote state.
+ */
+export async function resolveFreshBaseRef(repoRoot: string, ref: string): Promise<string | null> {
+  const remoteTracking =
+    ref.startsWith("refs/remotes/") ||
+    (await gitOk(repoRoot, ["show-ref", "--verify", "--quiet", `refs/remotes/${ref}`]));
+  if (remoteTracking) return ref;
+  const localBranch = await gitOk(repoRoot, ["show-ref", "--verify", "--quiet", `refs/heads/${ref}`]);
+  if (!localBranch) return resolveBaseRef(repoRoot, ref);
+  const local = await revParse(repoRoot, ref);
+  if (!local) return resolveBaseRef(repoRoot, ref);
+
+  // Upstream first, then the same-named branch on each remote (a local
+  // stacked branch often has no upstream set).
+  const candidates: string[] = [];
+  const upstream = await git(repoRoot, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", `${ref}@{upstream}`]).catch(
+    () => "",
+  );
+  if (upstream) candidates.push(upstream);
+  for (const remote of await listRemotes(repoRoot)) {
+    const candidate = `${remote}/${ref}`;
+    if (!candidates.includes(candidate)) candidates.push(candidate);
+  }
+
+  for (const candidate of candidates) {
+    if (!(await refExists(repoRoot, candidate))) continue;
+    const tip = await revParse(repoRoot, candidate);
+    if (!tip || tip === local) continue;
+    if (await isAncestor(repoRoot, local, candidate)) return candidate;
+  }
+  return ref;
 }
 
 export async function worktreePathExists(repoRoot: string, worktree: string): Promise<boolean> {

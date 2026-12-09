@@ -27,6 +27,16 @@ dev new <slug> [--base <ref>[,<repo>:<ref>…]] [--repos <path>[:<path>…]]
     existing task instead of failing. An existing dev/<slug> branch is
     adopted rather than recreated.
 
+    Base freshness: before a new branch is created, dev new fetches every
+    configured remote of that repo (best-effort, 30s per remote). If the
+    local base branch is behind its remote-tracking counterpart, the
+    worktree forks from the remote ref instead (main → origin/main) and
+    the task records that as its base. Unpushed local commits still win
+    (local ahead or diverged). A failed fetch warns and falls back to the
+    local refs, so offline work keeps going. --dry-run does not fetch; it
+    resolves against the refs currently on disk. dev spawn creates
+    worktrees the same way.
+
     When a worktree is created, directories listed in worktree.cloneDirs
     (~/.dev/config.json; per-profile override profiles.<name>.cloneDirs) are
     cloned from the main repo into it with `cp -c -R` — macOS APFS
@@ -45,7 +55,9 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
           [--backend auto|rex|tmux]
           [--fallback-model <id>] [--fallback-thinking <level>] [--monitor=off]
           [--dry-run]
-    Create the task if needed and start a headless worker. The run streams
+    Create the task if needed and start a headless worker. New tasks fetch
+    their repos' remotes first and fork from current upstreams (see dev
+    new); existing tasks are reused as-is. The run streams
     into the session pane and is captured on disk. The default closing has
     the agent commit and stop; a profile's closing: "pr" pushes and opens
     draft pull requests instead — and whether a push is possible at all
@@ -105,6 +117,9 @@ dev spawn [slug] --prompt "..." | --prompt-file <path> [--issue <linear-id>]
         implies closing: "none". Cannot be combined with --plan.
     --base <ref>[,<repo>:<ref>…]
         Branch from this ref instead of the repo's default merge target.
+        Remotes are fetched first (best-effort); a local branch behind its
+        remote-tracking counterpart is replaced by <remote>/<ref> (see dev
+        new).
     --repos <path>[:<path>…]
         Multi-repo task: colon-separated repo paths, primary first (two or
         more via this flag; a profile may also set a single repo).

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { repoRootFrom, siblingWorktreePath, defaultMergeTarget, branchExists, hasCommits, headBranch, worktreePathExists, parseRepoPaths, refExists, resolveBaseRef } from "../lib/git.ts";
+import { repoRootFrom, siblingWorktreePath, defaultMergeTarget, branchExists, hasCommits, headBranch, worktreePathExists, parseRepoPaths, refExists, resolveFreshBaseRef } from "../lib/git.ts";
 import { createMultiRepoTask, createTask, parseBaseEntries, baseForRepo, type BaseEntries } from "../lib/tasks.ts";
 import { findTask } from "../lib/state.ts";
 import { loadConfig, resolveCloneDirs } from "../lib/config.ts";
@@ -40,13 +40,14 @@ export async function cmdNew(opts: NewOptions): Promise<void> {
         } else {
           const raw = opts.base ?? (await defaultMergeTarget(repoRoot));
           try {
-            shownBase = (await resolveBaseRef(repoRoot, raw)) ?? raw;
+            shownBase = (await resolveFreshBaseRef(repoRoot, raw)) ?? raw;
           } catch (err) {
             fail(err instanceof Error ? err.message : String(err));
           }
         }
       }
       info("Would run:");
+      info("# remotes: not fetched in --dry-run — the real run fetches first and may fork from a newer <remote>/<ref>");
       if (unborn) {
         info(`  git worktree add --orphan -b ${branch} ${worktree}   # no commits yet — branch starts empty`);
       } else {
@@ -132,6 +133,7 @@ async function multiRepoDryRun(opts: NewOptions, cloneDirs: string[]): Promise<v
   const branch = `dev/${opts.slug}`;
   const resolvedNames: string[] = [];
   info(`Would run (multi-repo, ${repoPaths.length} repos, primary first):`);
+  info("# remotes: not fetched in --dry-run — the real run fetches first and may fork from a newer <remote>/<ref>");
   for (const p of repoPaths) {
     const root = await repoRootFrom(p);
     if (!root) {
@@ -148,7 +150,7 @@ async function multiRepoDryRun(opts: NewOptions, cloneDirs: string[]): Promise<v
       target = (await headBranch(root)) ?? "main";
     } else {
       raw = scoped ?? (await defaultMergeTarget(root).catch(() => "<default merge target>"));
-      target = raw === "<default merge target>" ? raw : ((await resolveBaseRef(root, raw).catch(() => null)) ?? raw);
+      target = raw === "<default merge target>" ? raw : ((await resolveFreshBaseRef(root, raw).catch(() => null)) ?? raw);
     }
     const conflicts: string[] = [];
     if (await branchExists(root, branch)) conflicts.push(`branch ${branch} already exists`);

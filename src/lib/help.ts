@@ -143,6 +143,15 @@ Options:
 Re-running for an already-registered task is idempotent — it reports the
 existing task instead of failing.
 
+Base freshness: before a new branch is created, dev new fetches every
+configured remote of that repo (best-effort, 30s per remote). When the
+local base branch is behind its remote-tracking counterpart, the worktree
+forks from the remote ref instead (e.g. main → origin/main) and the task
+records that as its base. Unpushed local commits still win (local ahead or
+diverged). A failed fetch warns and falls back to local refs, so offline
+work keeps going. --dry-run does not fetch — it resolves against the refs
+currently on disk.
+
 Worktree cloning: when the task's worktree is created, directories listed
 in worktree.cloneDirs (~/.dev/config.json; a profile may override with
 profiles.<name>.cloneDirs) are cloned from the main repo into the worktree
@@ -211,7 +220,9 @@ Usage:
             [--param <key>=<value> ...]
 
 Creates the task if needed, then runs Pi headlessly in the task's session.
-The run streams into the session pane and is captured on disk. The default
+New tasks fetch their repos' remotes first and fork from current upstreams
+(see dev help new); existing tasks are reused as-is. The run streams into
+the session pane and is captured on disk. The default
 closing has the agent commit and stop; a profile's closing: "pr" pushes
 and opens draft pull requests instead — and whether a push is possible at
 all depends on the gh tool grant. Workers never see credentials: pushes

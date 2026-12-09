@@ -2,18 +2,20 @@ import { basename } from "node:path";
 import {
   branchExists,
   defaultMergeTarget,
+  fetchRemotes,
   hasCommits,
   headBranch,
   mergeBase,
   refExists,
   repoRootFrom,
-  resolveBaseRef,
+  resolveFreshBaseRef,
   siblingWorktreePath,
   worktreeAdd,
   worktreeAddOrphan,
   worktreeBranchAt,
   worktreeCheckout,
   worktreePathExists,
+  type FetchOutcome,
 } from "./git.ts";
 import { backendForTask } from "./backends/index.ts";
 import { cloneDirsIntoWorktree, logCloneOutcome } from "./clone-dirs.ts";
@@ -87,6 +89,16 @@ async function adoptedBase(repoRoot: string, branch: string, base: string | unde
   return await mergeBase(repoRoot, branch, target).catch(() => target);
 }
 
+/** Fetch failures are warnings: creation continues from local refs. */
+function reportFetchOutcome(repoRoot: string, outcome: FetchOutcome): void {
+  for (const f of outcome.failed) {
+    // eslint-disable-next-line no-console
+    console.error(
+      `[fetch] WARNING: ${f.remote} fetch failed (${f.reason}) — using local refs in ${basename(repoRoot)}`,
+    );
+  }
+}
+
 /**
  * Validate, create the worktree + branch, and persist a new task.
  *
@@ -124,15 +136,20 @@ export async function createTask(
     }
     from = (await headBranch(repoRoot)) ?? "main";
   } else {
+    // New branches fork from up-to-date remote refs; adopted branches
+    // already have a HEAD, so they need no network round-trip.
+    if (!adopt) reportFetchOutcome(repoRoot, await fetchRemotes(repoRoot));
     from = adopt
       ? await adoptedBase(repoRoot, branch, base)
       : base ?? (await defaultMergeTarget(repoRoot));
   }
-  // Local ref wins; fall back to <remote>/<ref> (branch deleted locally but
-  // alive on the remote). Unresolvable refs keep their name so the validation
-  // error below shows the user's original spelling. Unborn repos have no refs
-  // to resolve — their base names the (unborn) default branch.
-  const baseRef = unborn ? from : ((await resolveBaseRef(repoRoot, from)) ?? from);
+  // Local ref wins, unless it is behind its remote-tracking counterpart
+  // (post-fetch) — then the remote ref is the current base. Falls back to
+  // <remote>/<ref> when no local ref exists. Unresolvable refs keep their
+  // name so the validation error below shows the user's original spelling.
+  // Unborn repos have no refs to resolve — their base names the (unborn)
+  // default branch.
+  const baseRef = unborn ? from : ((await resolveFreshBaseRef(repoRoot, from)) ?? from);
 
   // Mutations only after every check (atomic failure). Unborn repos have no
   // refs to validate — their base names the unborn default branch.
@@ -165,7 +182,7 @@ export async function createTask(
     createdAt: new Date().toISOString(),
     // Normalized: single-repo tasks carry repos[0] too, so every consumer
     // (supervisor, watch, doctor) can persist via repos[0].repoRoot.
-    repos: [{ repoRoot, worktree, branch, base: from, ...(unborn ? { unborn: true } : {}) }],
+    repos: [{ repoRoot, worktree, branch, base: baseRef, ...(unborn ? { unborn: true } : {}) }],
   };
   upsertTask(repoRoot, task);
   if (envCopied.length > 0) {
@@ -197,6 +214,17 @@ interface RepoPlan {
   unborn: boolean;
 }
 
+/** One repo before its base is resolved (after classification, before fetch). */
+interface RepoSlot {
+  root: string;
+  worktree: string;
+  adopt: boolean;
+  worktreeTaken: boolean;
+  unborn: boolean;
+  /** Scoped --base entry for this repo, if any. */
+  scoped?: string;
+}
+
 export async function createMultiRepoTask(
   repoPaths: string[],
   slug: string,
@@ -207,12 +235,14 @@ export async function createMultiRepoTask(
   const branch = `dev/${slug}`;
   const baseSpecs = parseBaseEntries(base);
 
-  // Resolve and validate every repo first — no mutations until all checks pass.
-  const plans: RepoPlan[] = [];
+  // Resolve and classify every repo first — no mutations until all checks
+  // pass. Fetching is deferred: adopted repos need no fresh base, and unborn
+  // repos have no refs at all.
+  const slots: RepoSlot[] = [];
   for (const p of repoPaths) {
     const root = await repoRootFrom(p);
     if (!root) throw new Error(`not a git repository: ${p}`);
-    if (plans.some((pl) => pl.repo.repoRoot === root)) continue; // dedupe
+    if (slots.some((s) => s.root === root)) continue; // dedupe
     const worktree = siblingWorktreePath(root, slug);
     const branchTaken = await branchExists(root, branch);
     let worktreeTaken = false;
@@ -227,31 +257,44 @@ export async function createMultiRepoTask(
     // A repo with no commits (freshly `git init`-ed) has no refs at all:
     // no base can exist, so the task branch starts empty (orphan worktree).
     const unborn = !(await hasCommits(root));
-    let raw: string;
-    if (unborn) {
-      if (scoped) {
-        throw new Error(
-          `--base ${scoped} (${basename(root)}): repo has no commits yet — omit --base for it; the task branch starts empty`,
-        );
-      }
-      raw = (await headBranch(root)) ?? "main";
-    } else {
-      raw = adopt
-        ? await adoptedBase(root, branch, scoped)
-        : scoped ?? (await defaultMergeTarget(root));
+    if (unborn && scoped) {
+      throw new Error(
+        `--base ${scoped} (${basename(root)}): repo has no commits yet — omit --base for it; the task branch starts empty`,
+      );
     }
-    // Fall back to <remote>/<ref> when the local ref is missing. Unborn
+    slots.push({ root, worktree, adopt, worktreeTaken, unborn, ...(scoped ? { scoped } : {}) });
+  }
+  if (slots.length === 0) throw new Error("no repositories resolved");
+
+  // Refresh remote-tracking refs in parallel for repos that will get a new
+  // branch, then resolve every base afterwards. Fetch is best-effort: a
+  // failure warns and falls back to the local refs.
+  const fetchSlots = slots.filter((s) => !s.adopt && !s.unborn);
+  const fetchOutcomes = await Promise.all(fetchSlots.map((s) => fetchRemotes(s.root)));
+  fetchOutcomes.forEach((outcome, i) => reportFetchOutcome(fetchSlots[i]!.root, outcome));
+
+  const plans: RepoPlan[] = [];
+  for (const s of slots) {
+    let raw: string;
+    if (s.unborn) {
+      raw = (await headBranch(s.root)) ?? "main";
+    } else {
+      raw = s.adopt
+        ? await adoptedBase(s.root, branch, s.scoped)
+        : s.scoped ?? (await defaultMergeTarget(s.root));
+    }
+    // Local ref wins unless it is behind its remote-tracking counterpart
+    // (post-fetch); missing local refs fall back to <remote>/<ref>. Unborn
     // repos have nothing to resolve — their base names the (unborn) default
     // branch the task branch starts empty on.
-    const from = unborn ? raw : ((await resolveBaseRef(root, raw)) ?? raw);
+    const from = s.unborn ? raw : ((await resolveFreshBaseRef(s.root, raw)) ?? raw);
     plans.push({
-      repo: { repoRoot: root, worktree, branch, base: from, ...(unborn ? { unborn: true } : {}) },
-      adopt,
-      worktreeTaken,
-      unborn,
+      repo: { repoRoot: s.root, worktree: s.worktree, branch, base: from, ...(s.unborn ? { unborn: true } : {}) },
+      adopt: s.adopt,
+      worktreeTaken: s.worktreeTaken,
+      unborn: s.unborn,
     });
   }
-  if (plans.length === 0) throw new Error("no repositories resolved");
   const repos = plans.map((pl) => pl.repo);
 
   // A scoped entry naming no repo is a typo — fail before creating anything.

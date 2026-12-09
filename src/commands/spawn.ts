@@ -9,7 +9,7 @@ import {
   parseRepoPaths,
   refExists,
   repoRootFrom,
-  resolveBaseRef,
+  resolveFreshBaseRef,
   siblingWorktreePath,
   worktreeBranchAt,
   worktreePathExists,
@@ -914,6 +914,7 @@ async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
   field("backend:", opts.backend ?? configuredBackend());
   field("context:", contextDirs.length > 0 ? contextDirs.join(", ") : "(none)");
   field("cloneDirs:", cloneDirs.length > 0 ? cloneDirs.join(", ") : "(none)");
+  field("fetch:", "remotes would be fetched before creation (best-effort; this dry run does not fetch)");
 
   info("");
   info("  repos:");
@@ -1003,7 +1004,7 @@ async function plannedRepos(
       target = raw;
     } else {
       raw = scoped ?? (await defaultMergeTarget(root).catch(() => "<default merge target>"));
-      target = raw === "<default merge target>" ? raw : ((await resolveBaseRef(root, raw).catch(() => null)) ?? raw);
+      target = raw === "<default merge target>" ? raw : ((await resolveFreshBaseRef(root, raw).catch(() => null)) ?? raw);
     }
     const notes: string[] = [];
     if (await branchExists(root, branch)) {
