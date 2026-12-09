@@ -22,7 +22,7 @@ import {
   upsertTask,
   type Task,
 } from "../src/lib/state.ts";
-import { forceReviewClaim } from "../src/lib/review/workflow.ts";
+import { forceReviewClaim, restartReviewClaim } from "../src/lib/review/workflow.ts";
 
 /** The real state dir for a fake repo root inside the test state root. */
 function projDir(root: string, repo: string): string {
@@ -359,6 +359,76 @@ test("resolveTask: cwd repo scopes first, global fallback, ambiguity surfaced", 
     // Nowhere: missing, inside a repo or not.
     assert.equal(resolveTask("nope", null).kind, "missing");
     assert.equal(resolveTask("nope", repoA).kind, "missing");
+  } finally {
+    delete process.env.DEV_STATE_ROOT;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("restartReviewClaim: replaces any review state and preserves run history", () => {
+  const root = newStateRoot();
+  try {
+    const repo = join(root, "repo");
+    mkdirSync(repo, { recursive: true });
+    const mk = (id: string, wf: Task["workflow"], runOutcome?: "completed" | "failed"): Task => ({
+      ...makeTask(id),
+      repos: [{ repoRoot: repo, worktree: `/tmp/wt-${id}`, branch: `dev/${id}` }],
+      workflow: wf,
+      workers: [
+        {
+          dir: join(root, "reviews", id, "run-1"),
+          startedAt: new Date().toISOString(),
+          role: "review",
+          ...(runOutcome ? { outcome: runOutcome } : {}),
+        },
+      ],
+    });
+
+    // A stuck "running" review is claimable; its unfinished run is interrupted.
+    const runningWf: Task["workflow"] = {
+      review: true,
+      stage: "review",
+      reviewStatus: "running",
+      reviewGeneration: 3,
+    };
+    upsertTask(repo, mk("running", runningWf));
+    const running = restartReviewClaim(mk("running", runningWf));
+    assert.ok(running.ok, "running review is restartable");
+    if (running.ok) {
+      assert.equal(running.created, false);
+      assert.equal(running.generation, 4, "generation is bumped");
+      assert.equal(running.previousReviewStatus, "running");
+      assert.ok(running.previousReviewRun, "previous run is returned for cleanup");
+    }
+    const runningFresh = loadTasks(repo).find((t) => t.id === "running")!;
+    assert.equal(runningFresh.workflow?.stage, "review");
+    assert.equal(runningFresh.workflow?.reviewStatus, "starting");
+    assert.equal(runningFresh.workflow?.reviewGeneration, 4);
+    assert.equal(runningFresh.workers?.[0]?.outcome, "interrupted");
+    assert.ok(runningFresh.workers?.[0]?.endedAt);
+
+    // A completed review is restartable too; its terminal outcome is preserved.
+    const doneWf: Task["workflow"] = { review: true, stage: "done", reviewStatus: "done", reviewGeneration: 1 };
+    upsertTask(repo, mk("done", doneWf, "completed"));
+    const done = restartReviewClaim(mk("done", doneWf, "completed"));
+    assert.ok(done.ok, "done review is restartable");
+    if (done.ok) assert.equal(done.generation, 2);
+    const doneFresh = loadTasks(repo).find((t) => t.id === "done")!;
+    assert.equal(doneFresh.workflow?.stage, "review");
+    assert.equal(doneFresh.workflow?.reviewStatus, "starting");
+    assert.equal(doneFresh.workers?.[0]?.outcome, "completed", "history is preserved");
+
+    // No workflow record: restart also creates one.
+    upsertTask(repo, mk("plain", undefined));
+    const plain = restartReviewClaim(mk("plain", undefined));
+    assert.ok(plain.ok);
+    if (plain.ok) {
+      assert.equal(plain.created, true);
+      assert.equal(plain.generation, 1);
+      assert.equal(plain.previousReviewStatus, undefined);
+    }
+    const plainFresh = loadTasks(repo).find((t) => t.id === "plain")!;
+    assert.equal(plainFresh.workflow?.reviewStatus, "starting");
   } finally {
     delete process.env.DEV_STATE_ROOT;
     rmSync(root, { recursive: true, force: true });

@@ -407,6 +407,7 @@ async function main(): Promise<void> {
         slug,
         retry: bool(flags, "retry"),
         force: bool(flags, "force"),
+        restart: bool(flags, "restart"),
         wait: bool(flags, "wait"),
         timeoutSeconds,
       } satisfies ReviewOptions);

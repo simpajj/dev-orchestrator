@@ -376,7 +376,8 @@ Use `--review` with `dev spawn` or `dev start` to run implementation followed by
 - Findings use one section per issue: `### [blocking | minor | info] <title>`. Cross-repo inconsistencies are blocking.
 - Findings are stored at `~/.dev/reviews/<task-id>/<run-start>/findings.md`. `dev review <slug>` shows the stage, status, and severity counts.
 - Review workers use the sandbox but receive no tool grants, gateway MITM, broker access, or tokens.
-- Failed reviews stay failed. Use `dev review <slug> --retry` to retry, or `--force` to start a review regardless of implementation state.
+- Failed reviews stay failed. Use `dev review <slug> --retry` to retry, `--force` to start a review regardless of implementation state, or `--restart` to replace a review that is running, stuck, finished, or failed.
+- A review stuck in `running` is replaced with `dev review <slug> --restart`. The old run is marked interrupted, its pane/process tree is stopped, and a new review generation is claimed so the old supervisor cannot record over the new run.
 - `dev wait` waits for both implementation and review unless `--impl-only` is supplied.
 
 ### Interactive pre-PR loop
@@ -423,8 +424,9 @@ dev retry fix-login --from-review
 The fix run is reviewed again, and the loop is bounded by
 `execution.recovery.maxReviewFixAttempts` (default 2).
 
-In `dev ui`, press `v` to force a review of the selected task (the Review
-tab opens) and `f` to open the review-findings checklist. It lists blocking
+In `dev ui`, press `v` to restart the selected task's review (the Review
+tab opens; this also works for a stuck review) and `f` to open the
+review-findings checklist. It lists blocking
 and minor findings with their suggested remediation, all checked initially.
 Use `j/k` to move, `J/K` to scroll long suggestions, `space` to toggle a
 finding, `a` to select/deselect all, `enter` to dispatch, and `esc` to

@@ -3,7 +3,13 @@ import { strict as assert } from "node:assert";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runWorkflow, type WorkflowDeps, type WorkflowResult, type WorkerExitResult } from "../src/lib/review/workflow.ts";
+import {
+  restartReviewClaim,
+  runWorkflow,
+  type WorkflowDeps,
+  type WorkflowResult,
+  type WorkerExitResult,
+} from "../src/lib/review/workflow.ts";
 import { findTask, upsertTask } from "../src/lib/state.ts";
 import type { Task } from "../src/lib/state.ts";
 
@@ -246,6 +252,30 @@ test("9. review completes with no findings", async () => {
   const r = await runWorkflow("t9", fix.deps());
   assert.equal(r.stage, "done");
   assert.equal(r.reviewOutcome, "completed");
+});
+
+test("11. a superseded supervisor cannot record over a restarted review", async () => {
+  const t = reviewTask({ id: "t11", stage: "review", reviewStatus: "running", implOutcome: "completed" });
+  t.workflow!.reviewGeneration = 1;
+  const fix = new WorkflowFixture([t]);
+  fix.giveEvents("t11", "review", "completed");
+
+  const deps = fix.deps();
+  // While the old supervisor waits on its worker, a restart claims a newer
+  // generation (as `dev review --restart` / `v` does).
+  deps.awaitWorkerExit = async () => {
+    const claimed = restartReviewClaim(fix.task("t11"));
+    assert.ok(claimed.ok);
+    return { ok: true, exitCode: 0 };
+  };
+
+  const r = await runWorkflow("t11", deps);
+  const fresh = fix.task("t11");
+  assert.equal(fresh.workflow!.reviewStatus, "starting", "restart state survives the old outcome");
+  assert.equal(fresh.workflow!.reviewGeneration, 2);
+  assert.equal(r.stopped, true);
+  assert.equal(r.reviewOutcome, null, "stale outcome is discarded");
+  assert.equal(fresh.workers!.find((w) => w.role === "review")!.outcome, "interrupted");
 });
 
 test("10. wait timeout mid-workflow: surfaced, workflow still in progress", async () => {

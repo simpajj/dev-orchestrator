@@ -656,7 +656,8 @@ Keys:
   m                     dev merge <slug>
   s                     start the selected task; stop it when running
   r                     dev retry <slug>
-  v                     dev review <slug> --force; show the Review tab
+  v                     dev review <slug> --restart; show the Review tab
+                        (restarts a running/stuck/finished review)
   f                     fix review findings with a checklist (blocking +
                         minor): j/k move · J/K scroll · space toggle ·
                         a all · enter dispatch · esc cancel; then dev
@@ -765,13 +766,15 @@ Next after broken/weak_tests: dev retry <slug> --from-challenge
   review: `dev review — show review status and findings; --wait blocks on it
 
 Usage:
-  dev review <slug> [--retry] [--force] [--wait] [--timeout <s>]
+  dev review <slug> [--retry | --force | --restart] [--wait] [--timeout <s>]
 
 Shows the implementation → review workflow's status and any findings
 (blocking/minor) from the last review run.
 
   --retry       relaunch a failed review
   --force       launch a review now, bypassing implementation state
+  --restart     stop any current review (including one stuck in "running")
+                and launch a fresh one from any workflow state
   --wait        block until the review worker exits, then print its
                 status, severity counts and findings.md to stdout
   --timeout <s> wait budget for --wait (default 1800, same as dev wait)

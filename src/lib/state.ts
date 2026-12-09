@@ -103,6 +103,13 @@ export interface TaskWorkflow {
   stage: "implementation" | "review" | "done";
   /** Review execution status — distinct from the review's assessment. */
   reviewStatus: "pending" | "starting" | "running" | "done" | "failed" | "skipped";
+  /**
+   * Review launch generation. Incremented whenever a new review is claimed
+   * (auto, force, restart). A supervisor may only record/flip the outcome of
+   * the generation it was driving, so a restarted review cannot be
+   * clobbered by a stale supervisor from the previous run.
+   */
+  reviewGeneration?: number;
 }
 
 export interface Task {

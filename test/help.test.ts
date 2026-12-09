@@ -113,6 +113,9 @@ test("command help: lifecycle distinctions are explicit", () => {
   // retry is for failed/interrupted runs; completed runs belong to spawn
   assert.match(commandHelp("retry")!, /failed or\s*\n?interrupted runs/);
   assert.match(commandHelp("retry")!, /Completed runs\s*\n?belong to the task/);
+  // review --restart replaces a running/stuck review from any state
+  assert.match(commandHelp("review")!, /--restart\s+stop any current review/);
+  assert.match(commandHelp("review")!, /stuck in "running"/);
   // start resumes the previous conversation unless --fresh
   assert.match(commandHelp("start")!, /Resumes the previous pi conversation unless --fresh/);
 });

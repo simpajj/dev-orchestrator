@@ -1,7 +1,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { latestWorkerDir, readWorkerOutcome } from "../workers/store.ts";
-import { mutateTaskIf, stateRoot, type Task, type TaskRepo } from "../state.ts";
+import {
+  latestWorkerRun,
+  mutateTaskIf,
+  stateRoot,
+  workerRunsOf,
+  type Task,
+  type TaskRepo,
+} from "../state.ts";
 
 /**
  * Implementation → review workflow driver.
@@ -142,13 +149,19 @@ export async function awaitWorkerOutcome(
   }
 }
 
-/** Record a terminal outcome on the latest run of the given role and persist. */
+/**
+ * Record a terminal outcome on the given run (or the latest run of the role
+ * when `runDir` is omitted) and persist. The run identity matters when a
+ * restart appended a newer run while this supervisor was waiting: the old
+ * supervisor must never write its outcome onto the new run.
+ */
 function recordRunOutcome(
   task: Task,
   role: "implementation" | "review",
   status: string,
   reason: string | undefined,
   deps: WorkflowDeps,
+  runDir?: string,
 ): void {
   // Re-read before writing: the supervisor may have marked needs_input (or
   // performed a recovery) while this driver held an older snapshot. Saving
@@ -157,13 +170,13 @@ function recordRunOutcome(
   const runs = task.workers ?? [];
   for (let i = runs.length - 1; i >= 0; i--) {
     const w = runs[i]!;
-    if ((w.role ?? "implementation") === role) {
-      if (status === "completed" || status === "failed" || status === "interrupted") {
-        w.outcome = status;
-        w.endedAt = new Date().toISOString();
-      }
-      break;
+    if ((w.role ?? "implementation") !== role) continue;
+    if (runDir !== undefined && w.dir !== runDir) continue;
+    if (status === "completed" || status === "failed" || status === "interrupted") {
+      w.outcome = status;
+      w.endedAt = new Date().toISOString();
     }
+    break;
   }
   task.workers = runs;
   if (task.status === "needs_input") {
@@ -181,6 +194,23 @@ export function latestOutcomeOf(task: Task, role: "implementation" | "review"): 
 /** Result of the manual review-override claim (dev review --force). */
 export type ForceClaimResult =
   | { ok: true; /** true: the task had no workflow record — one was created. */ created: boolean }
+  | { ok: false; reason: string };
+
+/** A worker run entry as persisted on the task record. */
+export type TaskWorkerRun = NonNullable<Task["workers"]>[number];
+
+/** Result of the manual review restart claim (`dev review --restart`). */
+export type RestartClaimResult =
+  | {
+      ok: true;
+      /** true: the task had no workflow record — one was created. */
+      created: boolean;
+      /** New generation guarding this launch against stale supervisors. */
+      generation: number;
+      /** Review run that was current before the restart (if any). */
+      previousReviewRun?: TaskWorkerRun;
+      previousReviewStatus?: string;
+    }
   | { ok: false; reason: string };
 
 /**
@@ -207,26 +237,89 @@ export function forceReviewClaim(task: Task): ForceClaimResult {
       task.id,
       (fresh) => fresh.workflow === undefined,
       (fresh) => {
-        fresh.workflow = { review: true, stage: "review", reviewStatus: "starting" };
+        fresh.workflow = {
+          review: true,
+          stage: "review",
+          reviewStatus: "starting",
+          reviewGeneration: (fresh.workflow?.reviewGeneration ?? 0) + 1,
+        };
       },
     );
     return created ? { ok: true, created: true } : { ok: false, reason: "workflow state changed concurrently; check dev status" };
   }
   const wf = task.workflow;
-  if (wf.stage === "done") return { ok: false, reason: "workflow already done" };
-  if (wf.reviewStatus === "running") return { ok: false, reason: "review already running" };
-  if (wf.reviewStatus === "starting") return { ok: false, reason: "review launch already in progress" };
+  if (wf.stage === "done") return { ok: false, reason: 'workflow already done — use "dev review <slug> --restart"' };
+  if (wf.reviewStatus === "running") return { ok: false, reason: 'review already running — use "dev review <slug> --restart" to replace it' };
+  if (wf.reviewStatus === "starting") return { ok: false, reason: 'review launch already in progress — use "dev review <slug> --restart" to replace it' };
   if (wf.reviewStatus === "failed") return { ok: false, reason: 'review failed — use "dev review <slug> --retry"' };
-  if (wf.reviewStatus === "skipped") return { ok: false, reason: "review skipped" };
+  if (wf.reviewStatus === "skipped") return { ok: false, reason: 'review skipped — use "dev review <slug> --restart"' };
   const mutated = mutateTaskIf(
     root,
     task.id,
     (fresh) => fresh.workflow?.stage === "implementation" && fresh.workflow.reviewStatus === "pending",
     (fresh) => {
-      fresh.workflow = { ...fresh.workflow!, stage: "review", reviewStatus: "starting" };
+      fresh.workflow = {
+        ...fresh.workflow!,
+        stage: "review",
+        reviewStatus: "starting",
+        reviewGeneration: (fresh.workflow?.reviewGeneration ?? 0) + 1,
+      };
     },
   );
   return mutated ? { ok: true, created: false } : { ok: false, reason: "workflow state changed concurrently; check dev status" };
+}
+
+/**
+ * Manual restart: replace the current review from ANY workflow state.
+ *
+ * Unlike force (which deliberately refuses a live/failed/done review), this
+ * is the escape hatch for a stuck review: it atomically claims a new
+ * generation in review/starting, marks an unfinished previous review run as
+ * interrupted, and returns that run so the caller can stop its pane/process
+ * tree before the new reviewer launches. The generation bump makes any stale
+ * supervisor from the old run a no-op when it tries to record/flip later.
+ */
+export function restartReviewClaim(task: Task): RestartClaimResult {
+  const root = owningRootOf(task);
+  let created = false;
+  let previousReviewRun: TaskWorkerRun | undefined;
+  let previousReviewStatus: string | undefined;
+  let generation = 0;
+
+  const mutated = mutateTaskIf(
+    root,
+    task.id,
+    () => true,
+    (fresh) => {
+      created = fresh.workflow === undefined;
+      previousReviewRun = workerRunsOf(fresh, "review").at(-1);
+      previousReviewStatus = fresh.workflow?.reviewStatus;
+      // Preserve history: an unfinished run superseded by the restart is
+      // interrupted, not silently left "in progress" forever. This also
+      // repairs inconsistent records (e.g. reviewStatus failed while the
+      // latest run never got an outcome).
+      if (previousReviewRun && previousReviewRun.outcome === undefined) {
+        previousReviewRun.outcome = "interrupted";
+        previousReviewRun.endedAt = new Date().toISOString();
+      }
+      generation = (fresh.workflow?.reviewGeneration ?? 0) + 1;
+      fresh.workflow = {
+        ...(fresh.workflow ?? { review: true }),
+        review: true,
+        stage: "review",
+        reviewStatus: "starting",
+        reviewGeneration: generation,
+      };
+    },
+  );
+  if (!mutated) return { ok: false, reason: `task "${task.id}" disappeared; check dev status` };
+  return {
+    ok: true,
+    created,
+    generation,
+    ...(previousReviewRun ? { previousReviewRun } : {}),
+    ...(previousReviewStatus ? { previousReviewStatus } : {}),
+  };
 }
 
 /** Run the workflow to a terminal state (supervisor / dev wait). */
@@ -248,6 +341,7 @@ export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<W
     }
 
     if (wf.stage === "implementation") {
+      const implRunDir = latestWorkerRun(task, "implementation")?.dir;
       const outcome = deps.monitorImpl
         ? await deps.monitorImpl(taskId)
         : await awaitWorkerOutcome(task, "implementation", deps);
@@ -265,10 +359,10 @@ export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<W
       }
       if (outcome.status !== "completed") {
         deps.log(`[workflow] ${taskId}: implementation ${outcome.status}${outcome.reason ? ` — ${outcome.reason}` : ""} — review NOT launched`);
-        recordRunOutcome(task, "implementation", outcome.status, outcome.reason, deps);
+        recordRunOutcome(task, "implementation", outcome.status, outcome.reason, deps, implRunDir);
         return { stage: "implementation", implOutcome: outcome.status, reviewOutcome: null, stopped: true };
       }
-      recordRunOutcome(task, "implementation", outcome.status, outcome.reason, deps);
+      recordRunOutcome(task, "implementation", outcome.status, outcome.reason, deps, implRunDir);
       if (deps.runAdversarial) {
         await deps.runAdversarial(taskId, task);
       }
@@ -284,7 +378,12 @@ export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<W
           (fresh) =>
             fresh.workflow?.stage === "implementation" && fresh.workflow.reviewStatus === "pending",
           (fresh) => {
-            fresh.workflow = { ...fresh.workflow!, stage: "review", reviewStatus: "starting" };
+            fresh.workflow = {
+              ...fresh.workflow!,
+              stage: "review",
+              reviewStatus: "starting",
+              reviewGeneration: (fresh.workflow?.reviewGeneration ?? 0) + 1,
+            };
           },
         );
         if (won) break;
@@ -298,10 +397,11 @@ export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<W
         return { stage: "implementation", implOutcome: "completed", reviewOutcome: null, stopped: true };
       }
 
+      const launchGeneration = won.workflow?.reviewGeneration;
       try {
         await deps.launchReview(won);
       } catch (err) {
-        failReviewLaunch(taskId, deps, err);
+        failReviewLaunch(taskId, deps, err, launchGeneration);
         return { stage: "review", implOutcome: "completed", reviewOutcome: "failed", stopped: true };
       }
       // Ensure starting → running even if launchReview didn't flip it
@@ -309,7 +409,9 @@ export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<W
       mutateTaskIf(
         owningRootOf(task),
         taskId,
-        (fresh) => fresh.workflow?.reviewStatus === "starting",
+        (fresh) =>
+          fresh.workflow?.reviewStatus === "starting" &&
+          fresh.workflow.reviewGeneration === launchGeneration,
         (fresh) => {
           fresh.workflow = { ...fresh.workflow!, reviewStatus: "running" };
         },
@@ -321,19 +423,22 @@ export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<W
     if (wf.reviewStatus === "starting") {
       // Crash during review creation (this or another process) — launch
       // here; the CAS gate keeps concurrent drivers single.
+      const launchGeneration = wf.reviewGeneration;
       try {
         await deps.launchReview(task);
         mutateTaskIf(
           owningRootOf(task),
           taskId,
-          (fresh) => fresh.workflow?.reviewStatus === "starting",
+          (fresh) =>
+            fresh.workflow?.reviewStatus === "starting" &&
+            fresh.workflow.reviewGeneration === launchGeneration,
           (fresh) => {
             fresh.workflow = { ...fresh.workflow!, reviewStatus: "running" };
           },
         );
         continue;
       } catch (err) {
-        failReviewLaunch(taskId, deps, err);
+        failReviewLaunch(taskId, deps, err, launchGeneration);
         return { stage: "review", implOutcome: latestOutcomeOf(task, "implementation"), reviewOutcome: "failed", stopped: true };
       }
     }
@@ -346,6 +451,8 @@ export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<W
         stopped: true,
       };
     }
+    const reviewGeneration = wf.reviewGeneration;
+    const reviewRunDir = latestWorkerRun(task, "review")?.dir;
     const outcome = await awaitWorkerOutcome(task, "review", deps);
     if (outcome?.status === "timeout") {
       deps.log(`[workflow] ${taskId}: wait timed out; review still running`);
@@ -355,13 +462,32 @@ export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<W
       deps.log(`[workflow] ${taskId}: review outcome unknown — workflow left in review stage`);
       return { stage: "review", implOutcome: latestOutcomeOf(task, "implementation"), reviewOutcome: "unknown", stopped: true };
     }
-    // Record the review run's terminal outcome before flipping the stage.
+    // A restart/replacement may have claimed a newer generation while this
+    // supervisor waited on the old worker. Its outcome must not be written
+    // onto the new run or flip the fresh workflow.
     const beforeFlip = deps.loadTask(taskId) ?? task;
-    recordRunOutcome(beforeFlip, "review", outcome.status, outcome.reason, deps);
+    if (
+      beforeFlip.workflow?.stage !== "review" ||
+      beforeFlip.workflow.reviewStatus !== "running" ||
+      beforeFlip.workflow.reviewGeneration !== reviewGeneration
+    ) {
+      deps.log(`[workflow] ${taskId}: review superseded by a newer launch — old outcome discarded`);
+      return {
+        stage: beforeFlip.workflow?.stage ?? "review",
+        implOutcome: latestOutcomeOf(beforeFlip, "implementation"),
+        reviewOutcome: null,
+        stopped: true,
+      };
+    }
+    // Record the review run's terminal outcome before flipping the stage.
+    recordRunOutcome(beforeFlip, "review", outcome.status, outcome.reason, deps, reviewRunDir);
     const t2 = mutateTaskIf(
       owningRootOf(task),
       taskId,
-      (fresh) => fresh.workflow?.stage === "review" && fresh.workflow.reviewStatus === "running",
+      (fresh) =>
+        fresh.workflow?.stage === "review" &&
+        fresh.workflow.reviewStatus === "running" &&
+        fresh.workflow.reviewGeneration === reviewGeneration,
       (fresh) => {
         fresh.workflow = {
           ...fresh.workflow!,
@@ -387,7 +513,7 @@ export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<W
   }
 }
 
-function failReviewLaunch(taskId: string, deps: WorkflowDeps, err: unknown): void {
+function failReviewLaunch(taskId: string, deps: WorkflowDeps, err: unknown, generation?: number): void {
   mutateTaskIf(
     // root resolved from a fresh read inside; pass current task's root via
     // loadTask to avoid drift
@@ -396,7 +522,9 @@ function failReviewLaunch(taskId: string, deps: WorkflowDeps, err: unknown): voi
       return t ? owningRootOf(t) : "";
     })(),
     taskId,
-    (fresh) => fresh.workflow?.reviewStatus === "starting",
+    (fresh) =>
+      fresh.workflow?.reviewStatus === "starting" &&
+      fresh.workflow.reviewGeneration === generation,
     (fresh) => {
       fresh.workflow = { ...fresh.workflow!, reviewStatus: "failed" };
     },

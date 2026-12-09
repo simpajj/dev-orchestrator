@@ -48,9 +48,12 @@ export function actionArgs(command: DashboardCommand, slug: string): string[] {
   return [command, slug];
 }
 
-/** Arguments for `v`: force a fresh review of the selected task. */
+/**
+ * Arguments for `v`: replace any current/stuck review with a fresh one. This
+ * also launches a review for tasks without one, so it works from any state.
+ */
 export function reviewArgs(slug: string): string[] {
-  return ["review", slug, "--force"];
+  return ["review", slug, "--restart"];
 }
 
 /**

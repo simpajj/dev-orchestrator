@@ -2,7 +2,8 @@ import { join } from "node:path";
 import { backendForTask } from "../lib/backends/index.ts";
 import { findTask, findTaskAnywhere, latestWorkerRun, mutateTaskIf, workerRunsOf, type Task } from "../lib/state.ts";
 import { spawnSupervisorDetached } from "../lib/review/supervise.ts";
-import { forceReviewClaim, owningRootOf, type WorkflowDeps } from "../lib/review/workflow.ts";
+import { forceReviewClaim, owningRootOf, restartReviewClaim, type WorkflowDeps } from "../lib/review/workflow.ts";
+import { stopReviewRun } from "../lib/review/stop.ts";
 import { parseFindings } from "../lib/review/findings.ts";
 import { DEFAULT_REVIEW_WAIT_TIMEOUT_SECONDS, waitForReview } from "../lib/review/wait.ts";
 import { fail, info } from "../lib/ui.ts";
@@ -13,6 +14,8 @@ export interface ReviewOptions {
   retry?: boolean;
   /** Manual override: launch review regardless of implementation state. */
   force?: boolean;
+  /** Replace any current/stuck review and launch a fresh one. */
+  restart?: boolean;
   /** Block until the review worker exits, then print its assessment. */
   wait?: boolean;
   /** Seconds for --wait (default: same as dev wait). */
@@ -106,6 +109,32 @@ export async function cmdReview(opts: ReviewOptions): Promise<void> {
   // remember how many review runs were present so --wait ignores the old one.
   const baselineReviewRuns = workerRunsOf(task, "review").length;
 
+  if (opts.restart) {
+    if (opts.retry || opts.force) fail("--restart cannot be combined with --retry or --force");
+    const claimed = restartReviewClaim(task);
+    if (!claimed.ok) fail(claimed.reason);
+    if (claimed.previousReviewRun) {
+      // Only touch a pane for a review that was still meant to be live; a
+      // terminal run's pane id may have been recycled by the backend.
+      const active =
+        claimed.previousReviewStatus === "running" || claimed.previousReviewStatus === "starting";
+      const stopped = await stopReviewRun(task, claimed.previousReviewRun, { closePane: active });
+      if (stopped.survivors > 0) {
+        info(`Warning: ${stopped.survivors} old review process(es) survived termination — check dev doctor --kill-runners.`);
+      } else if (stopped.sweepFailed) {
+        info("Warning: old review process sweep could not be verified — check for orphaned processes.");
+      }
+    }
+    spawnSupervisorDetached(task.id);
+    info(
+      claimed.created
+        ? `Workflow created; review launching for ${task.id}.`
+        : `Review restarted for ${task.id} (replaced ${claimed.previousReviewStatus ?? "previous"}).`,
+    );
+    if (opts.wait) await waitAndReportReview(task.id, timeoutSeconds, baselineReviewRuns);
+    return;
+  }
+
   if (opts.force) {
     if (opts.retry) fail("--force and --retry are mutually exclusive");
     const claimed = forceReviewClaim(task);
@@ -120,7 +149,7 @@ export async function cmdReview(opts: ReviewOptions): Promise<void> {
     return;
   }
 
-  if (!task.workflow) fail(`review not enabled for "${opts.slug}" (relaunch with --review, or force with dev review ${opts.slug} --force)`);
+  if (!task.workflow) fail(`review not enabled for "${opts.slug}" (relaunch with --review, or launch one with dev review ${opts.slug} --force)`);
 
   if (opts.retry) {
     const gate = task.workflow.stage === "review" && ["failed"].includes(task.workflow.reviewStatus);
@@ -151,6 +180,9 @@ export async function cmdReview(opts: ReviewOptions): Promise<void> {
 
   const wf = task.workflow;
   info(`Task ${task.id} — workflow ${wf.stage} (review: ${wf.reviewStatus})`);
+  if (wf.reviewStatus === "running" || wf.reviewStatus === "starting") {
+    info(`To replace a stuck review: dev review ${task.id} --restart`);
+  }
 
   const implRun = latestWorkerRun(task, "implementation");
   if (implRun?.outcome) info(`Implementation: ${implRun.outcome}`);

@@ -114,11 +114,11 @@ test("dashboard keys: action keys dispatch existing dev commands", () => {
   ]);
 });
 
-test("dashboard keys: v launches a forced review and switches to the Review tab", () => {
+test("dashboard keys: v restarts the review and switches to the Review tab", () => {
   assert.deepEqual(keyToAction({ sequence: "v" }, "logs"), { type: "review" });
   assert.deepEqual(keyToAction({ name: "v" }, "diff"), { type: "review" });
   assert.deepEqual(keyToAction({ sequence: "V" }, "logs"), { type: "none" });
-  assert.deepEqual(reviewArgs("task-1"), ["review", "task-1", "--force"]);
+  assert.deepEqual(reviewArgs("task-1"), ["review", "task-1", "--restart"]);
 });
 
 test("dashboard keys: f dispatches the right fix pass and guards no-blocking-findings", () => {

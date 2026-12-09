@@ -7,6 +7,7 @@ import type { BackendKind } from "../backends/types.ts";
 import { findTaskAnywhere, mutateTaskIf, reposOf, type Task, type TaskRepo } from "../state.ts";
 import { buildReviewSnapshot, type ReviewSnapshot } from "./snapshot.ts";
 import { latestOutcomeOf, reviewFindingsDir, reviewPrompt } from "./workflow.ts";
+import { stopReviewRun } from "./stop.ts";
 import { prepareSandbox } from "../sandbox/launch.ts";
 import { writeRunSh } from "../workers/store.ts";
 import {
@@ -110,10 +111,13 @@ export async function launchReviewWorker(task: Task): Promise<void> {
     ?? (await backend.run(sessionId, { cwd: primary.worktree, label: "Review", keepOpen: true, args: workerArgs }));
   if (!paneId) throw new Error("backend returned no pane id");
 
+  const launchGeneration = task.workflow?.reviewGeneration;
   const mutated = mutateTaskIf(
     owningRoot(task),
     task.id,
-    (fresh) => fresh.workflow?.reviewStatus === "starting",
+    (fresh) =>
+      fresh.workflow?.reviewStatus === "starting" &&
+      fresh.workflow.reviewGeneration === launchGeneration,
     (fresh) => {
       fresh.backend = task.backend ?? ("rex" as BackendKind);
       fresh.workflow = { ...fresh.workflow!, reviewStatus: "running" };
@@ -130,9 +134,20 @@ export async function launchReviewWorker(task: Task): Promise<void> {
     },
   );
   if (!mutated) {
-    // Another process won the gate — kill our duplicate pane? We cannot
-    // safely distinguish; leave it (it will exit on its own after doing
-    // nothing harmful — it writes only to its own private run dir).
+    // A newer generation (restart/force) superseded this launch while the
+    // snapshot/pane was being prepared. Stop our duplicate before it reviews
+    // in parallel; the persisted workflow now belongs to the newer launch.
+    await stopReviewRun(
+      task,
+      {
+        dir: runDir,
+        startedAt: runStartedAt,
+        role: "review",
+        sessionId,
+        agentPaneId: paneId,
+      },
+      { closePane: true },
+    );
   }
 }
 

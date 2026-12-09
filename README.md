@@ -129,6 +129,7 @@ The reviewer receives a frozen snapshot of the implementation. It can inspect ch
 ```sh
 dev review fix-login
 dev review fix-login --retry
+dev review fix-login --restart   # replace a running/stuck review
 ```
 
 For a faster read, `dev walkthrough fix-login` groups the same diff into a

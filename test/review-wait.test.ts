@@ -140,6 +140,10 @@ test("dev review --wait parsing: --wait, --timeout, --force and --retry coexist"
   assert.equal(bool(retry.flags, "retry"), true);
   assert.equal(bool(retry.flags, "wait"), true);
   assert.equal(str(retry.flags, "timeout"), "90");
+
+  const restart = parseArgs(["review", "rwait-1", "--restart", "--wait"]);
+  assert.equal(bool(restart.flags, "restart"), true);
+  assert.equal(bool(restart.flags, "wait"), true);
 });
 
 test("dev start/restart --from-review parsing", () => {
