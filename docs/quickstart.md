@@ -46,6 +46,12 @@ zsh -l -c 'test -n "$OPENROUTER_API_KEY" && echo ok'
 cd dev-orchestrator
 npm install
 npm link
+
+# Volta: npm link puts the bin inside the Node image, which isn't on PATH.
+# Mirror the launcher into Volta's bin directory too.
+if command -v volta >/dev/null 2>&1; then
+  ln -sf "$PWD/bin/dev" "$(dirname "$(command -v volta)")/dev"
+fi
 ```
 
 Optional: enable Zsh tab completion with `source ~/dev-orchestrator/completions/dev.zsh` ([details](reference.md#shell-completion)).

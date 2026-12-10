@@ -1,0 +1,13 @@
+#!/bin/sh
+# Launcher: Node 26 runs TypeScript natively (type stripping), no build step.
+# Resolves symlinks (npm link / volta shims) so DIR always points here.
+SRC="$0"
+while [ -L "$SRC" ]; do
+  TARGET=$(readlink "$SRC")
+  case "$TARGET" in
+    /*) SRC="$TARGET" ;;
+    *) SRC="$(dirname -- "$SRC")/$TARGET" ;;
+  esac
+done
+DIR=$(CDPATH= cd -- "$(dirname -- "$SRC")" && pwd)
+exec node "$DIR/../src/cli.ts" "$@"

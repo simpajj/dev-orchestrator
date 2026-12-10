@@ -254,6 +254,12 @@ The default policy is permissive. Add `~/.dev/policy.json` to require automated 
 npm install
 npm link
 npm run typecheck
+
+# Volta: npm link puts the bin inside the Node image, which isn't on PATH.
+# Mirror the launcher into Volta's bin directory too.
+if command -v volta >/dev/null 2>&1; then
+  ln -sf "$PWD/bin/dev" "$(dirname "$(command -v volta)")/dev"
+fi
 ```
 
 See the [testing instructions](docs/architecture.md#testing) for running manual lifecycle tests in a scratch repository.
