@@ -301,16 +301,25 @@ function sessionStore(): string {
 
 /**
  * Seed the worker's private pi agent dir: OpenRouter credential copied from
- * the user's auth store (or env). The sandbox denies read of the real agent
- * dir; everything pi needs (trust, settings, sessions, credentials) lives
- * inside the run dir instead.
+ * the user's auth store (or env) plus the host's cached model catalog. The
+ * sandbox denies read of the real agent dir; everything pi needs (trust,
+ * settings, sessions, credentials, model catalog) lives inside the run dir
+ * instead.
  */
-function seedWorkerAgentDir(runDir: string): void {
+export function seedWorkerAgentDir(
+  runDir: string,
+  hostAgentDir: string = join(homedir(), ".pi", "agent"),
+): void {
   const agentDir = join(runDir, "pi-agent");
   mkdirSync(agentDir, { recursive: true });
+  seedWorkerAuth(agentDir, hostAgentDir);
+  seedWorkerModelCatalog(agentDir, hostAgentDir);
+}
+
+function seedWorkerAuth(agentDir: string, hostAgentDir: string): void {
   const target = join(agentDir, "auth.json");
   if (existsSync(target)) return;
-  const userAuth = join(homedir(), ".pi", "agent", "auth.json");
+  const userAuth = join(hostAgentDir, "auth.json");
   try {
     if (existsSync(userAuth)) {
       writeFileSync(target, readFileSync(userAuth, "utf8"), { mode: 0o600 });
@@ -328,4 +337,29 @@ function seedWorkerAgentDir(runDir: string): void {
   }
   // No credential found: pi will fail with a clear auth error (fail closed
   // on capability, not silently).
+}
+
+/**
+ * Copy the host's cached pi.dev model catalog into the worker's agent dir.
+ *
+ * PI_OFFLINE=1 stops pi from refreshing that catalog (pi.dev is not an
+ * allowed sandbox host), and the host models-store.json is read-denied, so
+ * without this copy the worker only sees the catalog bundled with the
+ * installed pi release. Models newer than that release (e.g.
+ * deepseek/deepseek-v4.1-flash-1214) then resolve to pi's "custom model id"
+ * fallback, which borrows another model's context window, token limit, cost
+ * and thinking/compat metadata. Best effort: pi still works from its bundled
+ * catalog if the copy fails.
+ */
+function seedWorkerModelCatalog(agentDir: string, hostAgentDir: string): void {
+  const source = join(hostAgentDir, "models-store.json");
+  const target = join(agentDir, "models-store.json");
+  try {
+    if (!existsSync(source)) return;
+    const content = readFileSync(source, "utf8");
+    if (existsSync(target) && readFileSync(target, "utf8") === content) return;
+    writeFileSync(target, content, { mode: 0o600 });
+  } catch {
+    // Best effort — the worker falls back to the bundled catalog.
+  }
 }

@@ -233,24 +233,47 @@ function subagentId(now: Date): string {
 
 function seedSubagentAgentDir(parentEnv: NodeJS.ProcessEnv, agentDir: string): void {
   mkdirSync(agentDir, { recursive: true });
-  const target = join(agentDir, "auth.json");
-  if (existsSync(target)) return;
   const parentAgentDir = parentEnv.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
-  for (const source of [
-    join(parentAgentDir, "auth.json"),
-    join(homedir(), ".pi", "agent", "auth.json"),
-  ]) {
-    const content = safeReadFile(source);
-    if (content === null) continue;
-    writeFileSync(target, content, { mode: 0o600 });
-    return;
+  seedAuth();
+  seedModelCatalog();
+
+  function seedAuth(): void {
+    const target = join(agentDir, "auth.json");
+    if (existsSync(target)) return;
+    for (const source of [
+      join(parentAgentDir, "auth.json"),
+      join(homedir(), ".pi", "agent", "auth.json"),
+    ]) {
+      const content = safeReadFile(source);
+      if (content === null) continue;
+      writeFileSync(target, content, { mode: 0o600 });
+      return;
+    }
+    if (parentEnv.OPENROUTER_API_KEY) {
+      writeFileSync(
+        target,
+        JSON.stringify({ openrouter: { type: "api_key", key: parentEnv.OPENROUTER_API_KEY } }, null, 2),
+        { mode: 0o600 },
+      );
+    }
   }
-  if (parentEnv.OPENROUTER_API_KEY) {
-    writeFileSync(
-      target,
-      JSON.stringify({ openrouter: { type: "api_key", key: parentEnv.OPENROUTER_API_KEY } }, null, 2),
-      { mode: 0o600 },
-    );
+
+  // The child runs offline (PI_OFFLINE inherited) and cannot read the host's
+  // agent dir, so copy the cached model catalog alongside the credential —
+  // otherwise models newer than the bundled release resolve to pi's custom
+  // model id fallback. Prefer the parent worker's copy (already seeded).
+  function seedModelCatalog(): void {
+    const target = join(agentDir, "models-store.json");
+    for (const source of [
+      join(parentAgentDir, "models-store.json"),
+      join(homedir(), ".pi", "agent", "models-store.json"),
+    ]) {
+      const content = safeReadFile(source);
+      if (content === null) continue;
+      if (existsSync(target) && safeReadFile(target) === content) return;
+      writeFileSync(target, content, { mode: 0o600 });
+      return;
+    }
   }
 }
 

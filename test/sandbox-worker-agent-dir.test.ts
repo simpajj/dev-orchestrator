@@ -1,0 +1,69 @@
+import { test } from "node:test";
+import { strict as assert } from "node:assert";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { seedWorkerAgentDir } from "../src/lib/sandbox/launch.ts";
+
+function withFixture(fn: (host: string, runDir: string) => void): void {
+  const root = mkdtempSync(join(tmpdir(), "dev-seed-"));
+  try {
+    const host = join(root, "host");
+    mkdirSync(host, { recursive: true });
+    fn(host, join(root, "run"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("worker agent dir: copies the host credential and model catalog", () => {
+  withFixture((host, runDir) => {
+    writeFileSync(join(host, "auth.json"), '{"openrouter":{"type":"api_key","key":"k"}}');
+    writeFileSync(
+      join(host, "models-store.json"),
+      '{"openrouter":{"models":[{"id":"deepseek/deepseek-v4.1-flash-1214"}]}}',
+    );
+
+    seedWorkerAgentDir(runDir, host);
+
+    const agent = join(runDir, "pi-agent");
+    assert.equal(readFileSync(join(agent, "auth.json"), "utf8"), readFileSync(join(host, "auth.json"), "utf8"));
+    assert.equal(
+      readFileSync(join(agent, "models-store.json"), "utf8"),
+      readFileSync(join(host, "models-store.json"), "utf8"),
+    );
+    // Both hold credentials/account state: worker-private.
+    assert.equal(statSync(join(agent, "auth.json")).mode & 0o777, 0o600);
+    assert.equal(statSync(join(agent, "models-store.json")).mode & 0o777, 0o600);
+  });
+});
+
+test("worker agent dir: keeps its credential but refreshes the catalog", () => {
+  withFixture((host, runDir) => {
+    const agent = join(runDir, "pi-agent");
+    mkdirSync(agent, { recursive: true });
+    writeFileSync(join(agent, "auth.json"), "run-key");
+    writeFileSync(join(host, "auth.json"), "host-key");
+    writeFileSync(join(host, "models-store.json"), "old");
+
+    seedWorkerAgentDir(runDir, host);
+    assert.equal(readFileSync(join(agent, "auth.json"), "utf8"), "run-key");
+    assert.equal(readFileSync(join(agent, "models-store.json"), "utf8"), "old");
+
+    writeFileSync(join(host, "models-store.json"), "new");
+    seedWorkerAgentDir(runDir, host);
+    assert.equal(readFileSync(join(agent, "models-store.json"), "utf8"), "new");
+  });
+});
+
+test("worker agent dir: no host catalog falls back to the bundled catalog", () => {
+  withFixture((host, runDir) => {
+    writeFileSync(join(host, "auth.json"), "host-key");
+
+    seedWorkerAgentDir(runDir, host);
+
+    const agent = join(runDir, "pi-agent");
+    assert.equal(readFileSync(join(agent, "auth.json"), "utf8"), "host-key");
+    assert.throws(() => readFileSync(join(agent, "models-store.json"), "utf8"));
+  });
+});
