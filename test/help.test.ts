@@ -114,6 +114,17 @@ test("init help: onboarding steps, --yes and non-interactive rule", () => {
   assert.match(t, /dev ui/);
 });
 
+test("ui help: launcher, filter, challenge and sync-pr keys are documented", () => {
+  const t = commandHelp("ui")!;
+  assert.match(t, /n\s+guided launcher/);
+  assert.match(t, /Start a new\s+task \(Linear issue or prompt\)/);
+  assert.match(t, /live filter on the task slug or repo name/);
+  assert.match(t, /x\s+dev challenge <slug>/);
+  assert.match(t, /S\s+dev sync-pr <slug>/);
+  assert.match(t, /dev retry <slug>\s+--from-challenge/);
+  assert.match(t, /\[f\] Fix challenge/);
+});
+
 test("spawn help: common options separate from advanced options — nothing lost", () => {
   const t = commandHelp("spawn")!;
   assert.match(t, /Common options:/);

@@ -56,7 +56,41 @@ fi
 
 Optional: enable Zsh tab completion with `source ~/dev-orchestrator/completions/dev.zsh` ([details](reference.md#shell-completion)).
 
-## 2. Run a 3-minute smoke test
+## 2. Your daily homebase: `dev ui`
+
+Once `dev` is installed, start from the dashboard rather than memorizing flags:
+
+```sh
+dev ui
+```
+
+`dev ui` is the recommended homebase for Linear-first work. It is a zero-dependency
+view/dispatcher over the normal `dev` commands. On an empty install it shows a
+centered home panel; press `n` to start your first task. The guided launcher
+opens in the dashboard and asks for (headless flow shown; interactive mode asks
+for a task slug):
+
+1. **Mode** — headless worker (`dev spawn`, the default) or an interactive session
+   (`dev new` + `dev start`).
+2. **Linear issue or slug** — paste a Linear issue ID/URL (`--issue`) or enter a
+   manual task slug (the slug stays optional in headless mode when an issue is given).
+3. **Profile** — profiles from `~/.dev/config.json` are listed by number (`0` = none);
+   each profile's params are prompted with their description and default.
+4. **Prompt and options** — inline instructions unless the profile supplies a prompt,
+   plus quick `--plan`, `--review` and `--adversarial` toggles for headless runs.
+
+Use Enter to advance and Esc to cancel; j/k selects a profile. The wizard,
+merge/clean confirmations, `?`/`A` input prompts and command output all stay
+inside the alternate screen; commands stream into an in-UI Activity panel. Only
+`attach`, `plan --edit` and a merge blocked by `policy.forbidYes` hand the
+terminal to the session/editor/confirmation.
+
+Everyday keys after your first task: `/` filters by task slug or repo name (`Enter`
+keeps it, `Esc` clears it), `x` runs an adversarial `dev challenge`, `S` syncs PR
+feedback with `dev sync-pr`, and `h` shows all shortcuts. When a challenge verdict
+is `broken` or `weak_tests`, the CTA strip recommends `[f] Fix challenge`.
+
+## 3. Run a 3-minute smoke test
 
 Create a scratch repo and start a sandboxed interactive session:
 
@@ -92,7 +126,7 @@ If anything looks off, run `dev doctor` to diagnose lifecycle or backend issues 
 - **No `.env` access:** Workers cannot read `.env` files in worktrees or top-level environment files in read-only context directories.
 - **Cost tracking:** Every headless run records token and cost usage. Run `dev cost` to view totals across projects.
 
-## 3. Connect GitHub, Linear, and 1Password (for PR workflows)
+## 4. Connect GitHub, Linear, and 1Password (for PR workflows)
 
 You only need this section when you want workers to read Linear issues, push branches, or open draft PRs.
 

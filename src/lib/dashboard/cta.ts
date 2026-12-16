@@ -1,7 +1,7 @@
 import type { Task } from "../state.ts";
 import type { LiveSignals } from "../workers/live.ts";
 import type { WorkerStatus } from "../workers/classify.ts";
-import type { DashboardEntry } from "./model.ts";
+import { isChallengeFixable, type DashboardEntry } from "./model.ts";
 import {
   accentText,
   bold,
@@ -22,6 +22,7 @@ export type CtaId =
   | "needs_input"
   | "awaiting_approval"
   | "blocking_findings"
+  | "challenge_fix"
   | "recover"
   | "running"
   | "completed"
@@ -70,6 +71,8 @@ export interface CtaTaskInput {
   live?: Pick<LiveSignals, "stalled" | "runaway"> | null;
   blockingFindings?: number;
   execution?: Pick<NonNullable<Task["execution"]>, "interventionRequired"> | null;
+  /** Latest adversarial challenge verdict (`broken`/`weak_tests` need fixing). */
+  challenge?: Pick<NonNullable<Task["challenge"]>, "verdict"> | null;
 }
 
 /** Dashboard-entry-shaped input, accepted for caller convenience. */
@@ -78,6 +81,8 @@ export interface CtaEntryInput {
   outcome?: WorkerStatus | null;
   live?: Pick<LiveSignals, "stalled" | "runaway"> | null;
   blockingFindings?: number;
+  /** Latest challenge evidence, overriding the task record when supplied. */
+  challenge?: Pick<NonNullable<Task["challenge"]>, "verdict"> | null;
 }
 
 function normalizeInput(input: CtaTaskInput | CtaEntryInput): CtaTaskInput {
@@ -87,6 +92,7 @@ function normalizeInput(input: CtaTaskInput | CtaEntryInput): CtaTaskInput {
       outcome: input.outcome ?? input.task.outcome,
       live: input.live ?? input.task.live,
       blockingFindings: input.blockingFindings ?? input.task.blockingFindings,
+      challenge: input.challenge ?? input.task.challenge,
     };
   }
   return input as CtaTaskInput;
@@ -133,9 +139,12 @@ function cta(
  * Resolve the single highest-priority next state for a task.
  *
  * Priority (highest first): needs input → plan approval → merged → blocking
- * findings → stalled/failed/interrupted/unhealthy → running → cleanly
- * completed → new/stopped. Blocking findings deliberately outrank a plain
- * completed state: merging would ship known blockers.
+ * findings → stalled/failed/interrupted/unhealthy → running → challenge fix
+ * → cleanly completed → new/stopped. Blocking findings deliberately outrank
+ * a plain completed state: merging would ship known blockers. A broken/weak
+ * challenge outranks a clean completed state for the same reason — the
+ * adversarial run proved the tests do not protect the change — while an
+ * active or failed worker still owns the next action.
  */
 export function resolveTaskCta(source: CtaTaskInput | CtaEntryInput): TaskCta {
   const task = normalizeInput(source);
@@ -223,20 +232,6 @@ export function resolveTaskCta(source: CtaTaskInput | CtaEntryInput): TaskCta {
       ],
       0,
       directStatus,
-    );
-  }
-  if (directStatus === "completed") {
-    return cta(
-      "completed",
-      "READY TO MERGE",
-      "green",
-      [
-        { key: "m", label: "Merge" },
-        { key: "w", label: "Walkthrough" },
-        { key: "c", label: "Clean" },
-      ],
-      0,
-      "completed",
     );
   }
   if (directStatus === "unhealthy") {
@@ -351,6 +346,33 @@ export function resolveTaskCta(source: CtaTaskInput | CtaEntryInput): TaskCta {
       ],
       0,
       "unknown",
+    );
+  }
+
+  if (isChallengeFixable(task.challenge ?? null)) {
+    const verdict = task.challenge!.verdict;
+    return cta(
+      "challenge_fix",
+      verdict === "broken" ? "CHALLENGE BROKEN" : "WEAK TESTS",
+      verdict === "broken" ? "red" : "amber",
+      [{ key: "f", label: "Fix challenge" }],
+      blocking,
+      "challenge",
+    );
+  }
+
+  if (directStatus === "completed") {
+    return cta(
+      "completed",
+      "READY TO MERGE",
+      "green",
+      [
+        { key: "m", label: "Merge" },
+        { key: "w", label: "Walkthrough" },
+        { key: "c", label: "Clean" },
+      ],
+      0,
+      "completed",
     );
   }
 

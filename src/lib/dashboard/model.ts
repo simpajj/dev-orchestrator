@@ -54,6 +54,18 @@ export function isTaskAwaitingInput(task: Pick<Task, "status">): boolean {
   return task.status === "needs_input";
 }
 
+/**
+ * True when the latest adversarial challenge produced something actionable.
+ * A `survived` verdict is a clean bill of health; broken/weak tests should
+ * drive the next action (`dev retry <slug> --from-challenge`).
+ */
+export function isChallengeFixable(
+  challenge: Pick<NonNullable<Task["challenge"]>, "verdict"> | null | undefined,
+): boolean {
+  const verdict = challenge?.verdict;
+  return verdict === "broken" || verdict === "weak_tests";
+}
+
 /** True when the latest implementation run was an interactive session. */
 export function isTaskInteractive(task: Pick<Task, "workers">): boolean {
   const run = (task.workers ?? [])

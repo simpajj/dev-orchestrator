@@ -14,7 +14,17 @@ import {
 import { ctaForEntry, formatCtaBanner, type TaskCta } from "./cta.ts";
 import { selectedFixPickerCount, type FixPickerState } from "./fix-picker.ts";
 import { formatTimestamp, renderFooterBar, type FooterOptions } from "./footer.ts";
+import { applyActivityOverlay, type CommandActivity } from "./activity.ts";
+import {
+  emptyStateContent,
+  emptyStateFooter,
+  emptyStateKind,
+} from "./empty-state.ts";
+import { filterEntries, taskPaneTitle } from "./filter.ts";
 import { applyHelpOverlay } from "./help-overlay.ts";
+import { applyLauncherOverlay } from "./launcher-overlay.ts";
+import type { LauncherFormState } from "./launcher-form.ts";
+import { applyModalOverlay, type ModalContent } from "./modal.ts";
 import { formatTaskCard, type DashboardEntry } from "./model.ts";
 import { spinnerFrame } from "./spinner.ts";
 import {
@@ -38,7 +48,18 @@ export interface DashboardPreview {
 }
 
 export interface DashboardSnapshot {
+  /** Task list. May be full (filter is applied here) or pre-filtered. */
   entries: DashboardEntry[];
+  /** Unfiltered task count; defaults to `entries.length`. */
+  totalEntries?: number;
+  /** Active live-filter query; shown as a badge in the task-list header. */
+  filter?: string;
+  /** In-dashboard `n` launcher wizard; replaces the normal frame while open. */
+  launcher?: LauncherFormState | null;
+  /** In-dashboard command output modal. Takes precedence over other modals. */
+  activity?: CommandActivity | null;
+  /** Confirmation or one-line input modal (lower priority than activity). */
+  modal?: ModalContent | null;
   error?: string | null;
   preview: DashboardPreview;
   /** Open `f` checklist; replaces the preview body while selecting. */
@@ -470,6 +491,66 @@ export function dashboardLayout(dimensions: DashboardDimensions): DashboardLayou
   return { columns, rows, inner, left, right, contentRows: Math.max(0, rows - 2) };
 }
 
+/** Activity > launcher wizard > help; each modal is opaque over the frame. */
+function composeOverlays(
+  out: string[],
+  columns: number,
+  rows: number,
+  snapshot: DashboardSnapshot,
+  view: DashboardViewState,
+): string[] {
+  let composed = out;
+  const activity = snapshot.activity ?? null;
+  const launcher = snapshot.launcher ?? null;
+  if (activity !== null) {
+    composed = applyActivityOverlay(out, columns, rows, activity);
+  } else if (launcher !== null) {
+    composed = applyLauncherOverlay(out, columns, rows, launcher);
+  } else if (snapshot.modal !== undefined && snapshot.modal !== null) {
+    composed = applyModalOverlay(out, columns, rows, snapshot.modal);
+  } else if (snapshot.helpOpen === true || view.helpOpen === true) {
+    composed = applyHelpOverlay(out, columns, rows);
+  }
+  return composed.slice(0, rows).map((line) =>
+    visibleLength(line) > columns ? fitAnsi(line, columns) : padAnsi(line, columns),
+  );
+}
+
+/**
+ * Full-width first-run / no-match frame. There is no selected task, so the
+ * normal two-pane chrome (and its contextual CTA) would only show blanks.
+ */
+function renderEmptyDashboard(
+  snapshot: DashboardSnapshot,
+  view: DashboardViewState,
+  dimensions: DashboardDimensions,
+  kind: "home" | "filter",
+): string[] {
+  const columns = Math.max(1, Math.floor(dimensions.columns));
+  const rows = Math.max(1, Math.floor(dimensions.rows));
+  const inner = Math.max(0, columns - 2);
+  const total = snapshot.totalEntries ?? snapshot.entries.length;
+  const title =
+    kind === "home" ? "dev ui" : taskPaneTitle(0, total, snapshot.filter);
+  const content = emptyStateContent({
+    width: inner,
+    height: Math.max(0, rows - 2),
+    totalTasks: kind === "home" ? 0 : total,
+    filter: snapshot.filter ?? "",
+  });
+  const out: string[] = [primaryBorder(`╭${borderSegment(inner, title)}╮`)];
+  for (const line of content) {
+    out.push(`${secondaryBorder("│")}${fitAnsi(line, inner)}${secondaryBorder("│")}`);
+  }
+  if (rows >= 2) {
+    out.push(
+      primaryBorder(`╰${fitAnsi(emptyStateFooter(inner, view.lastRefreshed, kind), inner)}╯`),
+    );
+  }
+  while (out.length < rows) out.push(fitAnsi("", columns));
+  return composeOverlays(out, columns, rows, snapshot, view);
+}
+
 /**
  * Render one complete dashboard frame as exactly `rows` lines of exactly
  * `columns` visible cells. Pure: the TTY layer owns cursor movement,
@@ -483,20 +564,40 @@ export function renderDashboard(
   const { columns, rows, inner, left, right, contentRows } = dashboardLayout(dimensions);
   if (rows < 2 || columns < 10) return renderTooSmall(columns, rows);
 
-  const selected = snapshot.entries[view.selectedIndex];
+  const total = snapshot.totalEntries ?? snapshot.entries.length;
+  // Accept either an already-filtered list (the TTY layer keeps one for
+  // selection) or the full list plus `filter`; filtering twice is idempotent.
+  const effective: DashboardSnapshot = {
+    ...snapshot,
+    entries: filterEntries(snapshot.entries, snapshot.filter ?? ""),
+    totalEntries: total,
+  };
+  const emptyKind = emptyStateKind({
+    totalTasks: total,
+    filter: effective.entries.length === 0 ? effective.filter : "",
+  });
+  if (emptyKind !== null && (total === 0 || effective.entries.length === 0)) {
+    return renderEmptyDashboard(effective, view, dimensions, emptyKind);
+  }
+
+  const selected = effective.entries[view.selectedIndex];
   const cta = selected === undefined ? null : ctaForEntry(selected);
-  const leftLines = renderTaskPane(snapshot, view, left, contentRows);
+  const leftLines = renderTaskPane(effective, view, left, contentRows);
   const rightLines = renderPreviewPane(
-    snapshot.preview,
+    effective.preview,
     view,
     selected?.task.id ?? null,
     right,
     contentRows,
-    snapshot.fixPicker ?? null,
+    effective.fixPicker ?? null,
     cta,
   );
 
-  const leftTitle = `Tasks (${snapshot.entries.length})${snapshot.error ? " !" : ""}`;
+  const leftTitle = `${taskPaneTitle(
+    effective.entries.length,
+    total,
+    effective.filter,
+  )}${effective.error ? " !" : ""}`;
   const rightTitle = `Preview: ${snapshot.fixPicker ? "Fix findings" : tabLabel(view.tab)}`;
   const out: string[] = [
     primaryBorder(`╭${borderSegment(left, leftTitle)}┬${borderSegment(right, rightTitle)}╮`),
@@ -510,15 +611,11 @@ export function renderDashboard(
     // The bottom edge has no pane junction, so its interior is one cell
     // wider than the top edge's left+right segments.
     const footerWidth = inner + 1;
-    const footer = snapshot.fixPicker
+    const footer = effective.fixPicker
       ? renderFixPickerFooter(footerWidth)
       : renderFooterBar(footerWidth, view.lastRefreshed, cta);
     out.push(primaryBorder(`╰${fitAnsi(footer, footerWidth)}╯`));
   }
   while (out.length < rows) out.push(fitAnsi("", columns));
-  const helpOpen = snapshot.helpOpen === true || view.helpOpen === true;
-  const composed = helpOpen ? applyHelpOverlay(out, columns, rows) : out;
-  return composed.slice(0, rows).map((line) =>
-    visibleLength(line) > columns ? fitAnsi(line, columns) : padAnsi(line, columns),
-  );
+  return composeOverlays(out, columns, rows, effective, view);
 }

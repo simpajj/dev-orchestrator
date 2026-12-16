@@ -198,3 +198,94 @@ test("dashboard CTA: accepts direct derived statuses and dashboard-entry shape",
   });
   assert.equal(fromEntry.label, "READY TO MERGE");
 });
+
+test("dashboard CTA: broken or weak challenge outranks a clean completed state", () => {
+  const broken = resolveTaskCta(
+    input({
+      status: "stopped",
+      outcome: "completed",
+      challenge: { verdict: "broken" },
+    }),
+  );
+  assert.equal(broken.id, "challenge_fix");
+  assert.equal(broken.label, "CHALLENGE BROKEN");
+  assert.equal(broken.accent, "red");
+  assert.deepEqual(broken.actions.map((action) => action.key), ["f"]);
+  assert.equal(broken.actions[0]!.label, "Fix challenge");
+  assert.equal(broken.status, "challenge");
+  assert.deepEqual(primaryCtaKeys(broken), ["f"]);
+  assert.match(stripVTControlCharacters(formatCtaBanner(broken, 80)), /\[f\] Fix challenge/);
+
+  const weak = resolveTaskCta(
+    input({
+      status: "stopped",
+      outcome: "completed",
+      challenge: { verdict: "weak_tests" },
+    }),
+  );
+  assert.equal(weak.id, "challenge_fix");
+  assert.equal(weak.label, "WEAK TESTS");
+  assert.equal(weak.accent, "amber");
+  assert.deepEqual(weak.actions.map((action) => action.key), ["f"]);
+
+  // A survived challenge is clean: the normal completed state remains.
+  const survived = resolveTaskCta(
+    input({
+      status: "stopped",
+      outcome: "completed",
+      challenge: { verdict: "survived" },
+    }),
+  );
+  assert.equal(survived.id, "completed");
+});
+
+test("dashboard CTA: needs input, approval, merged and blocking findings outrank a challenge", () => {
+  const challenge = { verdict: "broken" } as const;
+  assert.equal(
+    resolveTaskCta(input({ status: "needs_input", challenge })).id,
+    "needs_input",
+  );
+  assert.equal(
+    resolveTaskCta(input({ status: "awaiting_approval", challenge })).id,
+    "awaiting_approval",
+  );
+  assert.equal(resolveTaskCta(input({ status: "merged", challenge })).id, "merged");
+
+  const blocking = resolveTaskCta(
+    input({
+      status: "stopped",
+      outcome: "completed",
+      blockingFindings: 2,
+      challenge,
+    }),
+  );
+  assert.equal(blocking.id, "blocking_findings");
+  assert.equal(blocking.label, "2 BLOCKING FINDINGS");
+  assert.deepEqual(blocking.actions.map((action) => action.key), ["f", "3"]);
+});
+
+test("dashboard CTA: ctaForEntry forwards the challenge verdict from the task", () => {
+  const task: Task = {
+    id: "challenged",
+    branch: "dev/challenged",
+    worktree: "/tmp/challenged",
+    base: "main",
+    status: "stopped",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    challenge: {
+      verdict: "weak_tests",
+      finishedAt: "2026-01-01T00:00:00.000Z",
+      report: "/tmp/challenge.md",
+    },
+  };
+  const entry: DashboardEntry = {
+    task,
+    repoRoot: "/repo",
+    projectDir: "/state/project",
+    usage: null,
+    outcome: "completed",
+    live: null,
+    blockingFindings: 0,
+  };
+  assert.equal(ctaForEntry(entry).id, "challenge_fix");
+});

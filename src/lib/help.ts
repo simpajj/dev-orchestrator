@@ -32,7 +32,7 @@ export interface HelpSection {
 export const CORE_COMMANDS: HelpCommand[] = [
   { name: "init", summary: "detect dependencies, write ~/.dev/config.json" },
   { name: "spawn", args: "[slug]", summary: "launch a background agent (no terminal)" },
-  { name: "ui", summary: "interactive dashboard for tasks and diffs" },
+  { name: "ui", summary: "daily dashboard: tasks, previews, guided launch" },
   { name: "diff", args: "<slug>", summary: "show commits and uncommitted changes" },
   { name: "merge", args: "<slug>", summary: "merge the task locally; nothing is ever pushed" },
 ];
@@ -655,11 +655,18 @@ Optional substring filter on the task id.`,
 Usage:
   dev ui [--repo <path>]
 
-A thin, zero-dependency terminal dashboard. By default it scans all
-projects like dev list; --repo scopes it to one project. The task list
-refreshes every 2 seconds and the selected task's preview refreshes with
-it. The dashboard is a pure view/dispatcher: actions invoke the existing
-dev commands and never write tasks.json directly.
+A thin, zero-dependency terminal dashboard and the recommended daily
+homebase for Linear-first work. By default it scans all projects like dev
+list; --repo scopes it to one project. The task list refreshes every 2
+seconds and the selected task's preview refreshes with it. The dashboard
+is a pure view/dispatcher: actions invoke the existing dev commands and
+never write tasks.json directly.
+
+First run (0 tasks) shows a centered home panel with [n] Start a new
+task (Linear issue or prompt) and [h] View all shortcuts. A filter
+started with / and matching nothing shows No tasks matching
+"<filter>" with [Esc] Clear filter. An active filter is badged in the
+task-list header.
 
 Task cards are two lines: a color-coded state pill (RUNNING, PLAN,
 BLOCKING, READY, MERGED, ...), then secondary metadata (review status,
@@ -671,23 +678,34 @@ divider:
   NEEDS INPUT        [A] Answer
   PLAN READY         [p] Edit plan  [P] Approve & run
   <N> BLOCKING FINDINGS  [f] Fix findings  [3] Review
+  CHALLENGE BROKEN   [f] Fix challenge
+  WEAK TESTS         [f] Fix challenge
   STALLED/FAILED     [r] Retry  [a] Attach  [c] Clean
   RUNNING            [a] Attach  [s] Stop
   READY TO MERGE     [m] Merge  [w] Walkthrough  [c] Clean
   NEW/STOPPED        [s] Start  [a] Attach  [c] Clean
 
-The footer keeps the scannable core: j/k select, 1-4 tab, a/m/s/r/f/c
-actions, h help and q quit. CTA-only recommendations (A, p/P, 3, w)
-join the bar so the accent highlight is always visible; unavailable
-keys are dimmed and the updated HH:MM:SS timestamp stays on the right.
+The footer keeps the scannable core: j/k select, 1-4 tab, n new,
+/ filter, a/m/s/r/f/c actions, x challenge, S sync PR, h help and q
+quit. CTA-only recommendations (A, p/P, 3, w) join the bar so the accent
+highlight is always visible; unavailable keys are dimmed and the updated
+HH:MM:SS timestamp stays on the right.
 
 Keys:
   j/k, Up/Down          move task selection
   J/K, PageUp/PageDown  scroll the preview pane
   1/2/3/4, Tab          switch preview tab
                         (Logs, Diff, Review, Walkthrough)
+  n                     guided launcher: headless dev spawn (default) or
+                        an interactive dev new + dev start; asks for a
+                        Linear issue ID/URL or manual slug, profiles from
+                        ~/.dev/config.json (with params/descriptions and
+                        defaults), inline instructions, and --plan /
+                        --review / --adversarial toggles; Esc/Ctrl-C cancels
+  /                     live filter on the task slug or repo name;
+                        Enter keeps it, Esc clears it
   a                     dev attach <slug>
-  m                     dev merge <slug>
+  m                     dev merge <slug> (confirm in the dashboard)
   s                     start the selected task; stop it when running
   r                     dev retry <slug>
   v                     dev review <slug> --restart; show the Review tab
@@ -696,12 +714,17 @@ Keys:
                         minor): j/k move · J/K scroll · space toggle ·
                         a all · enter dispatch · esc cancel; then dev
                         restart/retry --from-review (with --ignore for
-                        unchecked findings)
-  c                     dev clean <slug>
+                        unchecked findings). When there are no blocking
+                        findings but the challenge verdict is broken or
+                        weak_tests, f runs dev retry <slug>
+                        --from-challenge instead.
+  x                     dev challenge <slug>
+  S                     dev sync-pr <slug>
+  c                     dev clean <slug> (confirm in the dashboard)
   w                     generate/refresh the walkthrough in the preview
   d, d<N>               toggle all / one numbered walkthrough diff
-  ?                     ask a cited question about the selected task
-  A                     dev answer <slug> (only when the task needs input)
+  ?                     ask a cited question (inline prompt)
+  A                     dev answer <slug> (inline prompt; needs input)
   p                     dev plan <slug> --edit (awaiting approval only)
   P                     dev approve <slug> (awaiting approval only)
   h                     toggle the centered help overlay (grouped by
@@ -713,12 +736,15 @@ Mouse wheel scrolling works in the preview pane. Clicking a task card
 selects it (clicks never dispatch actions). p/P outside awaiting
 approval show a status message instead of dispatching. f shows a status
 message instead of opening the checklist when the latest review has no
-blocking findings. The checklist lists blocking and minor findings with
-their suggested remediation; j/k moves, J/K scrolls long suggestions,
-and unchecked findings are passed as --ignore. At least one blocking
-finding must stay checked. Command dispatches (attach, merge, clean,
-answer, p, P, v, f) temporarily leave the alternate screen, run with the
-terminal attached, and restore the dashboard when the child exits.`,
+blocking findings and the challenge is not fixable. The checklist lists
+blocking and minor findings with their suggested remediation; j/k moves,
+J/K scrolls long suggestions, and unchecked findings are passed as
+--ignore. At least one blocking finding must stay checked. The launcher,
+confirmations and command output all stay inside the dashboard: commands
+stream into an in-UI Activity panel (Esc cancels a running command;
+Enter or Esc closes a finished one). attach and plan --edit are the
+exceptions — they hand the terminal to the session or $EDITOR. A merge
+whose policy sets forbidYes also uses the terminal confirmation.`,
 
   answer: `dev answer — answer a waiting worker's question and resume it
 

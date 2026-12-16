@@ -8,7 +8,14 @@ import {
   keyToAction,
   parseSgrMouseEvents,
 } from "../src/lib/dashboard/input.ts";
-import { actionArgs, askArgs, fixArgs, previewArgs, reviewArgs } from "../src/lib/dashboard/commands.ts";
+import {
+  actionArgs,
+  askArgs,
+  challengeFixArgs,
+  fixArgs,
+  previewArgs,
+  reviewArgs,
+} from "../src/lib/dashboard/commands.ts";
 import { isTaskInteractive } from "../src/lib/dashboard/model.ts";
 
 test("dashboard keys: navigation and scrolling map to pure actions", () => {
@@ -81,7 +88,20 @@ test("dashboard keys: action keys dispatch existing dev commands", () => {
   assert.deepEqual(keyToAction({ sequence: "q" }, "logs"), { type: "quit" });
   assert.deepEqual(keyToAction({ sequence: "\u0003" }, "logs"), { type: "quit" });
   assert.deepEqual(keyToAction({ name: "c", ctrl: true }, "logs"), { type: "quit" });
-  assert.deepEqual(keyToAction({ sequence: "x" }, "logs"), { type: "none" });
+  assert.deepEqual(keyToAction({ sequence: "x" }, "logs"), {
+    type: "command",
+    command: "challenge",
+  });
+  assert.deepEqual(actionArgs("challenge", "task-1"), ["challenge", "task-1"]);
+  assert.deepEqual(keyToAction({ sequence: "S" }, "logs"), {
+    type: "command",
+    command: "sync-pr",
+  });
+  assert.deepEqual(keyToAction({ name: "s", shift: true }, "logs"), {
+    type: "command",
+    command: "sync-pr",
+  });
+  assert.deepEqual(actionArgs("sync-pr", "task-1"), ["sync-pr", "task-1"]);
   assert.deepEqual(keyToAction({ sequence: "w" }, "logs"), {
     type: "command",
     command: "walkthrough",
@@ -114,6 +134,31 @@ test("dashboard keys: action keys dispatch existing dev commands", () => {
     "--ask",
     "why this order?",
   ]);
+});
+
+test("dashboard keys: x challenges the task and S syncs PR feedback", () => {
+  assert.deepEqual(keyToAction({ sequence: "x" }, "logs"), {
+    type: "command",
+    command: "challenge",
+  });
+  assert.deepEqual(actionArgs("challenge", "task-1"), ["challenge", "task-1"]);
+
+  assert.deepEqual(keyToAction({ sequence: "S" }, "logs"), {
+    type: "command",
+    command: "sync-pr",
+  });
+  assert.deepEqual(keyToAction({ name: "s", shift: true }, "logs"), {
+    type: "command",
+    command: "sync-pr",
+  });
+  assert.deepEqual(actionArgs("sync-pr", "task-1"), ["sync-pr", "task-1"]);
+
+  // Lowercase s remains start/stop; uppercase X is not a binding.
+  assert.deepEqual(keyToAction({ sequence: "s" }, "logs"), {
+    type: "command",
+    command: "start",
+  });
+  assert.deepEqual(keyToAction({ sequence: "X" }, "logs"), { type: "none" });
 });
 
 test("dashboard keys: p/P edit and approve the plan only while awaiting approval", () => {
@@ -198,6 +243,37 @@ test("dashboard keys: f dispatches the right fix pass and guards no-blocking-fin
     "1",
   ]);
   assert.deepEqual(keyToAction({ sequence: "F" }, "logs"), { type: "none" });
+});
+
+test("dashboard keys: f fixes a broken/weak challenge unless blocking findings win", () => {
+  assert.deepEqual(
+    keyToAction({ sequence: "f" }, "logs", { taskChallengeFixable: true }),
+    { type: "challenge-fix" },
+  );
+  assert.deepEqual(challengeFixArgs("task-1"), ["retry", "task-1", "--from-challenge"]);
+
+  // Blocking review findings take precedence over the challenge verdict.
+  assert.deepEqual(
+    keyToAction({ sequence: "f" }, "logs", {
+      taskHasBlockingFindings: true,
+      taskChallengeFixable: true,
+      taskInteractive: true,
+    }),
+    { type: "fix", interactive: true },
+  );
+  assert.deepEqual(
+    keyToAction({ sequence: "f" }, "logs", {
+      taskHasBlockingFindings: true,
+      taskChallengeFixable: true,
+    }),
+    { type: "fix", interactive: false },
+  );
+
+  // A survived challenge is not fixable.
+  assert.deepEqual(keyToAction({ sequence: "f" }, "logs", { taskChallengeFixable: false }), {
+    type: "notice",
+    message: "No blocking review findings — nothing to fix.",
+  });
 });
 
 test("dashboard keys: the fix checklist owns movement, toggles and dispatch", () => {

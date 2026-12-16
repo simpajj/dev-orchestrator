@@ -37,10 +37,14 @@ test("dashboard footer: scannable bar keeps core nav, primary actions, help and 
   const bindings = footerBindings(cta({ status: "running" }));
   assert.deepEqual(
     bindings.map((entry) => entry.key),
-    ["j/k", "1-4", "a", "m", "s", "r", "f", "c", "h", "q"],
+    ["j/k", "1-4", "n", "/", "a", "m", "s", "r", "f", "c", "x", "S", "h", "q"],
   );
   assert.equal(binding(bindings, "j/k").label, "select");
   assert.equal(binding(bindings, "1-4").label, "tab");
+  assert.equal(binding(bindings, "n").label, "new");
+  assert.equal(binding(bindings, "/").label, "filter");
+  assert.equal(binding(bindings, "x").label, "challenge");
+  assert.equal(binding(bindings, "S").label, "sync");
   assert.equal(binding(bindings, "s").label, "stop");
   assert.equal(binding(bindings, "h").label, "help");
   assert.equal(binding(bindings, "q").label, "quit");
@@ -63,6 +67,15 @@ test("dashboard footer: the CTA's 1-2 primary keys are recommended in its accent
   );
   assert.equal(binding(blocking, "f").state, "recommended");
   assert.equal(binding(blocking, "m").state, "unavailable");
+
+  const challenge = footerBindings(
+    cta({
+      status: "stopped",
+      outcome: "completed",
+      challenge: { verdict: "broken" },
+    }),
+  );
+  assert.equal(binding(challenge, "f").state, "recommended");
 
   const recover = footerBindings(cta({ status: "stopped", outcome: "failed" }));
   assert.equal(binding(recover, "r").state, "recommended");
@@ -135,9 +148,10 @@ test("dashboard footer: responsive layouts and exact width in narrow panes", () 
   assert.deepEqual(candidates.map((candidate) => candidate.layout), ["full", "medium", "compact", "minimal"]);
   assert.equal(candidates[0]!.bindings[0]!.label, "select");
   assert.equal(candidates[1]!.bindings[0]!.label, undefined);
-  assert.equal(candidates[1]!.bindings[2]!.label, "attach");
+  assert.equal(candidates[1]!.bindings.find((entry) => entry.key === "n")!.label, "new");
+  assert.equal(candidates[1]!.bindings.find((entry) => entry.key === "a")!.label, "attach");
   assert.equal(candidates[2]!.bindings[0]!.label, undefined);
-  assert.equal(candidates[2]!.bindings[2]!.label, undefined);
+  assert.equal(candidates[2]!.bindings.find((entry) => entry.key === "n")!.label, undefined);
   assert.equal(candidates[3]!.bindings[0]!.label, undefined);
 
   for (const width of [1, 20, 40, 77, 100, 140]) {

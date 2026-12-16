@@ -437,9 +437,16 @@ dev list [pattern]
     (alias: dev ls).
 
 dev ui [--repo <path>]
-    Interactive, zero-dependency terminal dashboard. By default it scans
-    every project like dev list. --repo scopes it to one project from
-    anywhere.
+    Interactive, zero-dependency terminal dashboard and the recommended
+    daily homebase for Linear-first work. By default it scans every project
+    like dev list. --repo scopes it to one project from anywhere.
+
+    On first run (0 tasks) the dashboard shows a centered home panel with
+    [n] Start a new task (Linear issue or prompt) and [h] View all
+    shortcuts instead of blank panes. When a live filter matches nothing it
+    shows No tasks matching "<filter>" with [Esc] Clear filter. An active
+    filter is badged in the task-list header (for example
+    Tasks (2/9) [filter: checkout]).
 
     The left pane renders two-line task cards: a compact color-coded pill
     (RUNNING, PLAN, BLOCKING, READY, MERGED, ...) followed by secondary
@@ -459,26 +466,52 @@ dev ui [--repo <path>]
       NEEDS INPUT        [A] Answer
       PLAN READY         [p] Edit plan  [P] Approve & run
       <N> BLOCKING FINDINGS  [f] Fix findings  [3] Review
+      CHALLENGE BROKEN   [f] Fix challenge
+      WEAK TESTS         [f] Fix challenge
       STALLED/FAILED     [r] Retry  [a] Attach  [c] Clean
       RUNNING            [a] Attach  [s] Stop
       READY TO MERGE     [m] Merge  [w] Walkthrough  [c] Clean
       NEW/STOPPED        [s] Start  [a] Attach  [c] Clean
 
+    A broken or weak_tests challenge verdict outranks a clean completed
+    state: merging would ship code the adversarial run already broke.
+    Needs-input, plan-approval and blocking review findings still take
+    precedence.
+
     The footer is a scannable bar rather than a wall of shortcuts: core
-    navigation (j/k, 1-4), primary actions (a, m, s, r, f, c), h help and
-    q quit, with the dimmed updated HH:MM:SS timestamp on the right.
-    CTA-only recommendations (A, p/P, 3, w) join the bar so the accent
-    highlight is always visible. Recommended keys use the CTA's accent
-    color and keys unavailable for the selected state are dimmed (for
-    example f without blocking findings, m while running/stalled, r while
-    running or cleanly completed).
+    navigation (j/k, 1-4), start and triage keys (n, /), primary actions
+    (a, m, s, r, f, c), PR/adversarial tools (x, S), h help and q quit,
+    with the dimmed updated HH:MM:SS timestamp on the right. CTA-only
+    recommendations (A, p/P, 3, w) join the bar so the accent highlight is
+    always visible. Recommended keys use the CTA's accent color and keys
+    unavailable for the selected state are dimmed (for example f without
+    blocking findings or a fixable challenge, m while running/stalled, r
+    while running or cleanly completed).
 
     Keys:
       j/k, Up/Down          move task selection
       J/K, PageUp/PageDown  scroll the preview pane
       1/2/3/4, Tab          switch preview tab
+      n                     guided launcher: headless dev spawn (default)
+                            or an interactive dev new + dev start. Asks
+                            for a Linear issue ID/URL (--issue) or manual
+                            task slug (slug is optional in headless mode
+                            when an issue is given), lists profiles from
+                            ~/.dev/config.json (0 = none) with each
+                            profile param's description and default,
+                            collects inline instructions unless the
+                            profile supplies a prompt, and offers --plan,
+                            --review and --adversarial toggles for
+                            headless launches. Esc or Ctrl-C cancels the
+                            wizard. After a successful launch the newly
+                            created task is selected.
+      /                     live filter on task slug or repo name. Type to
+                            filter immediately; Enter keeps the filter
+                            active (badged in the task-list header), Esc
+                            clears it. When nothing matches, the panel
+                            shows [Esc] Clear filter.
       a                     dev attach <slug>
-      m                     dev merge <slug>
+      m                     dev merge <slug> (confirm in the dashboard)
       s                     start the selected task; stop it when running
       r                     dev retry <slug>
       v                     dev review <slug> --restart; show the Review tab
@@ -487,12 +520,19 @@ dev ui [--repo <path>]
                             + minor): j/k move · J/K scroll · space
                             toggle · a all · enter dispatch · esc cancel;
                             dispatches dev restart/retry --from-review
-                            (with --ignore for unchecked findings)
-      c                     dev clean <slug>
+                            (with --ignore for unchecked findings). When
+                            there are no blocking findings but the latest
+                            challenge verdict is broken or weak_tests, f
+                            runs dev retry <slug> --from-challenge.
+      x                     dev challenge <slug> (adversarial attack and
+                            mutation testing in disposable worktrees)
+      S                     dev sync-pr <slug> (pull unresolved PR review
+                            comments and failed CI into the worker)
+      c                     dev clean <slug> (confirm in the dashboard)
       w                     generate/refresh the walkthrough preview
       d, d<N>               toggle all / one numbered walkthrough diff
-      ?                     ask a cited question about the selected task
-      A                     dev answer <slug> (only when the task needs input)
+      ?                     ask a cited question (inline prompt)
+      A                     dev answer <slug> (inline prompt; needs input)
       p                     dev plan <slug> --edit (awaiting approval only)
       P                     dev approve <slug> (awaiting approval only)
       h                     toggle a centered help overlay grouped into
@@ -501,20 +541,25 @@ dev ui [--repo <path>]
       R                     force refresh
       q, Ctrl-C             quit (with help open, q closes help first)
 
-    p/P dispatch interactively (leaving and restoring the alternate
-    screen); outside awaiting approval they show a clear status message
-    instead of acting. Mouse-wheel scrolling works in the preview pane;
+    P dispatches in the dashboard; p opens $EDITOR and therefore hands
+    the terminal over. Outside awaiting approval they show a clear status
+    message instead of acting. Mouse-wheel scrolling works in the preview pane;
     clicking a task card selects it. Mouse clicks never dispatch actions.
     The dashboard is a pure view/dispatcher: it reads tasks.json and
     invokes existing dev commands, never mutating state directly. `f`
     shows a status message instead of opening the checklist when the
-    latest review has no blocking findings. The checklist lists blocking
-    and minor findings with their suggested remediation; j/k moves, J/K
-    scrolls long suggestions, and unchecked findings are passed as
-    --ignore. At least one blocking finding must stay checked. Command
-    dispatches (attach, merge, clean, answer, p, P, v, f, walkthrough
-    generation and Q&A) temporarily leave the alternate screen, run with
-    the terminal attached, and restore the dashboard when they exit.
+    latest review has no blocking findings and the challenge is not
+    fixable. The checklist lists blocking and minor findings with their
+    suggested remediation; j/k moves, J/K scrolls long suggestions, and
+    unchecked findings are passed as --ignore. At least one blocking
+    finding must stay checked. The dashboard stays self-contained:
+    the launcher, merge/clean confirmations, one-line Q&A/answer prompts
+    and dispatched command output all render inside the alternate screen.
+    Non-interactive commands stream into an Activity panel; Esc cancels a
+    running command and Enter or Esc closes a finished one. attach and
+    plan --edit are the exceptions — they hand the terminal to the
+    session or $EDITOR. A merge with policy.forbidYes also keeps the
+    terminal confirmation path.
 ```
 
 ### Review and merge

@@ -2,10 +2,55 @@ import { spawn, type ChildProcess } from "node:child_process";
 import * as readline from "node:readline";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadConfig } from "../lib/config.ts";
+import { loadPolicy } from "../lib/policy.ts";
 import { repoRootFrom } from "../lib/git.ts";
 import { fail } from "../lib/ui.ts";
-import { actionArgs, askArgs, fixArgs, previewArgs, reviewArgs } from "../lib/dashboard/commands.ts";
+import {
+  actionArgs,
+  askArgs,
+  challengeFixArgs,
+  fixArgs,
+  previewArgs,
+  reviewArgs,
+} from "../lib/dashboard/commands.ts";
+import {
+  appendActivityLine,
+  appendActivityOutput,
+  finishActivity,
+  startActivity,
+  type CommandActivity,
+} from "../lib/dashboard/activity.ts";
 import { loadDashboardEntries } from "../lib/dashboard/data.ts";
+import {
+  appendFilterText,
+  backspaceFilterText,
+  beginFilter,
+  clearFilter,
+  commitFilter,
+  filterEntries,
+  isFilterActive,
+  type FilterState,
+} from "../lib/dashboard/filter.ts";
+import {
+  buildLauncherCommands,
+  findCreatedEntryKey,
+  launcherProfiles,
+  type LauncherAnswers,
+  type LauncherProfileOption,
+} from "../lib/dashboard/launcher.ts";
+import {
+  launcherFormKey,
+  startLauncher,
+  type LauncherFormState,
+} from "../lib/dashboard/launcher-form.ts";
+import type { ModalContent } from "../lib/dashboard/modal.ts";
+import {
+  startTextPrompt,
+  textPromptContent,
+  textPromptKey,
+  type TextPromptState,
+} from "../lib/dashboard/text-prompt.ts";
 import {
   fixPickerFromFindings,
   ignoredFixPickerIndexes,
@@ -26,6 +71,7 @@ import {
 } from "../lib/dashboard/input.ts";
 import {
   entryKey,
+  isChallengeFixable,
   isTaskActive,
   isTaskAwaitingInput,
   isTaskInteractive,
@@ -107,8 +153,12 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     fail("dev ui --repo: not inside a git repository");
   }
 
+  // `entries` is the filtered view; `allEntries` is the unfiltered load used
+  // by the live `/` filter and by the launcher's new-task detection.
+  let allEntries: DashboardEntry[] = [];
   let entries: DashboardEntry[] = [];
   let loadErrors: string[] = [];
+  let filter: FilterState = { query: "", editing: false };
   let previewLines: string[] = [];
   let previewError: string | null = null;
   let previewLoading = false;
@@ -133,6 +183,8 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   // report (its release byte is literally "m" — the merge binding).
   const mouseFilter = new MouseKeypressFilter();
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
+  // A preferred selection queued behind an in-flight refresh (launcher).
+  let pendingSelectionKey: string | null = null;
   let spinnerTimer: ReturnType<typeof setInterval> | undefined;
   let spinnerTick = 0;
   let refreshing = false;
@@ -140,6 +192,28 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   let runningChild = false;
   let currentChild: ChildProcess | null = null;
   let suspended = false;
+  // In-dashboard `n` wizard and command-activity modal. No alternate-screen
+  // handoff: both render inside the dashboard.
+  let launcher: LauncherFormState | null = null;
+  let activity: CommandActivity | null = null;
+  let activityChild: ChildProcess | null = null;
+  let activityToken = 0;
+  let activityCancel: (() => void) | null = null;
+  let activityDrawTimer: ReturnType<typeof setTimeout> | undefined;
+  // Small in-dashboard modals: destructive confirmations and one-line input.
+  let confirmAction: {
+    title: string;
+    message: string[];
+    label: string;
+    args: string[];
+    cwd: string;
+  } | null = null;
+  let textPrompt: {
+    kind: "ask" | "answer";
+    slug: string;
+    cwd: string;
+    state: TextPromptState;
+  } | null = null;
   let closed = false;
   let cleaned = false;
   let finishUi: (() => void) | null = null;
@@ -230,11 +304,35 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     );
   }
 
+  function currentModal(): ModalContent | null {
+    if (confirmAction !== null) {
+      return {
+        title: confirmAction.title,
+        body: confirmAction.message,
+        hint: "Enter confirm · Esc cancel",
+        badge: "CONFIRM",
+        tone: "amber",
+      };
+    }
+    if (textPrompt !== null) {
+      return textPromptContent(
+        textPrompt.state,
+        Math.max(24, dimensions().columns - 12),
+      );
+    }
+    return null;
+  }
+
   function draw(): void {
     if (suspended || closed) return;
     const lines = renderDashboard(
       {
         entries,
+        totalEntries: allEntries.length,
+        filter: filter.query,
+        launcher,
+        activity,
+        modal: currentModal(),
         error: loadErrors.length > 0 ? loadErrors.join("; ") : null,
         preview: {
           tab: view.tab,
@@ -285,6 +383,18 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     closed = true;
     suspended = true;
     clearDiffPrefixTimer();
+    if (activityDrawTimer !== undefined) {
+      clearTimeout(activityDrawTimer);
+      activityDrawTimer = undefined;
+    }
+    if (activityChild !== null) {
+      try {
+        activityChild.kill("SIGTERM");
+      } catch {
+        // Already exited.
+      }
+      activityChild = null;
+    }
     if (generationChild !== null) {
       try {
         generationChild.kill("SIGTERM");
@@ -480,15 +590,27 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     draw();
   }
 
-  async function refresh(): Promise<void> {
+  /**
+   * Reload tasks, re-apply the live filter, and fetch the selected preview.
+   * `preferredKey` is used after the launcher creates a task so the new card
+   * is selected even when the previous selection was elsewhere.
+   */
+  async function refresh(preferredKey?: string | null): Promise<void> {
     if (suspended || closed) return;
     if (refreshing) {
       pendingRefresh = true;
+      if (preferredKey !== undefined && preferredKey !== null) {
+        pendingSelectionKey = preferredKey;
+      }
       return;
     }
     refreshing = true;
+    const requestedKey = preferredKey ?? pendingSelectionKey;
+    pendingSelectionKey = null;
     try {
-      const selectedKey = entries[view.selectedIndex] ? entryKey(entries[view.selectedIndex]!) : previewKey;
+      const selectedKey =
+        requestedKey ??
+        (entries[view.selectedIndex] ? entryKey(entries[view.selectedIndex]!) : previewKey);
       let result: ReturnType<typeof loadDashboardEntries>;
       try {
         result = loadDashboardEntries({ repoRoot });
@@ -496,7 +618,8 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
         result = { entries: [], errors: [errorMessage(err)] };
       }
 
-      entries = result.entries;
+      allEntries = result.entries;
+      entries = filterEntries(allEntries, filter.query);
       loadErrors = result.errors;
       syncSpinner();
 
@@ -541,6 +664,51 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
         void refresh();
       }
     }
+  }
+
+  /** Wait for an in-flight (possibly queued) refresh to settle. */
+  async function waitForRefreshIdle(): Promise<void> {
+    while (refreshing && !closed) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+
+  /**
+   * Apply a `/` filter state to the already-loaded entries. Selection is
+   * preserved by task key when possible; when the selected task no longer
+   * matches, the nearest visible card becomes selected and the preview is
+   * reloaded. Pure filtering lives in lib/dashboard/filter.ts.
+   */
+  function applyFilterState(next: FilterState): void {
+    const previousKey = entries[view.selectedIndex]
+      ? entryKey(entries[view.selectedIndex]!)
+      : null;
+    filter = next;
+    previewHold = false;
+    entries = filterEntries(allEntries, filter.query);
+    let index =
+      previousKey === null
+        ? -1
+        : entries.findIndex((entry) => entryKey(entry) === previousKey);
+    if (index < 0) {
+      index = entries.length === 0 ? 0 : Math.min(view.selectedIndex, entries.length - 1);
+    }
+    view.selectedIndex = index;
+    view.listOffset = ensureSelectionVisible(0, index, listCardHeight(), entries.length);
+    const nextEntry = entries[index];
+    const nextKey = nextEntry ? entryKey(nextEntry) : null;
+    if (nextKey !== previousKey) {
+      previewToken++;
+      previewKey = null;
+      previewLines = [];
+      previewError = null;
+      previewLoading = false;
+      view.previewOffset = 0;
+      draw();
+      if (nextEntry) void fetchPreview(nextEntry, view.tab, true);
+      return;
+    }
+    draw();
   }
 
   function selectIndex(next: number): void {
@@ -622,12 +790,12 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     if (entry) void fetchPreview(entry, tab, false);
   }
 
-  function runInherited(entry: DashboardEntry, args: string[]): Promise<{ error?: string }> {
+  function runInheritedAt(cwd: string, args: string[]): Promise<{ error?: string }> {
     return new Promise((resolve) => {
       let child: ChildProcess;
       try {
         child = spawn(process.execPath, [CLI_PATH, ...args], {
-          cwd: entry.repoRoot || process.cwd(),
+          cwd,
           env: process.env,
           stdio: "inherit",
         });
@@ -652,6 +820,10 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
         });
       });
     });
+  }
+
+  function runInherited(entry: DashboardEntry, args: string[]): Promise<{ error?: string }> {
+    return runInheritedAt(entry.repoRoot || process.cwd(), args);
   }
 
   /**
@@ -707,14 +879,89 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   async function runCommand(command: DashboardCommand): Promise<void> {
     const entry = entries[view.selectedIndex];
     if (!entry) return;
-    await runDispatched(command, actionArgs(command, entry.task.id));
+    const cwd = entry.repoRoot || process.cwd();
+    const args = actionArgs(command, entry.task.id);
+
+    if (command === "answer") {
+      const request = entry.task.needsInput;
+      const detail = [
+        ...(request?.question ? [request.question] : []),
+        ...(request?.options ?? []).map((option, index) => `  ${index + 1}) ${option}`),
+      ];
+      openTextPrompt(
+        "answer",
+        entry.task.id,
+        cwd,
+        `Answer ${entry.task.id}`,
+        "Response",
+        detail,
+      );
+      return;
+    }
+    if (command === "merge" && loadPolicy().forbidYes === true) {
+      // An explicit policy opt-out of --yes must keep the terminal
+      // confirmation path; there is no non-interactive UI equivalent.
+      await runDispatched(command, args);
+      return;
+    }
+    if (command === "merge" || command === "clean") {
+      openConfirm(
+        command === "merge" ? "Merge task" : "Clean task",
+        command === "merge"
+          ? [
+              `Merge ${entry.task.id} into its base branch?`,
+              "Nothing is pushed to a remote.",
+            ]
+          : [
+              `Remove ${entry.task.id}, its worktree and branch?`,
+              "This cannot be undone.",
+            ],
+        command,
+        [...args, "--yes"],
+        cwd,
+      );
+      return;
+    }
+
+    // Non-interactive commands stay inside the dashboard: their output is
+    // streamed into the activity modal. attach and plan --edit still hand the
+    // terminal over because they own the session or open $EDITOR.
+    const captured: ReadonlySet<DashboardCommand> = new Set([
+      "challenge",
+      "sync-pr",
+      "start",
+      "stop",
+      "retry",
+      "approve",
+    ]);
+    if (captured.has(command)) {
+      await dispatchCapturedAction(command, args, cwd);
+      return;
+    }
+    await runDispatched(command, args);
+  }
+
+  /** `f` when the latest challenge was broken/weak_tests and nothing blocks. */
+  async function runChallengeFix(): Promise<void> {
+    const entry = entries[view.selectedIndex];
+    if (!entry) return;
+    await dispatchCapturedAction(
+      "retry --from-challenge",
+      challengeFixArgs(entry.task.id),
+      entry.repoRoot || process.cwd(),
+    );
   }
 
   /** `v`: force a review and show the Review preview tab. */
   async function runReview(): Promise<void> {
     const entry = entries[view.selectedIndex];
     if (!entry) return;
-    await runDispatched("review", reviewArgs(entry.task.id), "review");
+    await dispatchCapturedAction(
+      "review --restart",
+      reviewArgs(entry.task.id),
+      entry.repoRoot || process.cwd(),
+      "review",
+    );
   }
 
   /** Enter in the checklist: dispatch the selected blocking findings. */
@@ -736,7 +983,11 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     const args = fixArgs(entry.task.id, interactive, ignore);
     closeFixPicker();
     draw();
-    await runDispatched(interactive ? "restart" : "retry", args);
+    await dispatchCapturedAction(
+      `${interactive ? "restart" : "retry"} --from-review`,
+      args,
+      entry.repoRoot || process.cwd(),
+    );
   }
 
   /** Non-error status message (e.g. `f` with no blocking findings). */
@@ -811,64 +1062,354 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     draw();
   }
 
-  async function promptLine(label: string): Promise<string | null> {
-    process.stdin.resume();
-    const { createInterface } = await import("node:readline/promises");
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
+
+
+  function launcherProfileOptions(): LauncherProfileOption[] {
     try {
-      return await rl.question(label);
+      return launcherProfiles(loadConfig());
     } catch {
-      return null;
-    } finally {
-      rl.close();
+      // A malformed config is reported by dev init/doctor; the launcher still
+      // works without profile presets.
+      return [];
     }
+  }
+
+  function openLauncher(): void {
+    if (suspended || closed || activity !== null) return;
+    view.helpOpen = false;
+    closeFixPicker();
+    launcher = startLauncher(launcherProfileOptions());
+    draw();
+  }
+
+  function handleLauncherKey(key: DashboardKey): void {
+    if (launcher === null) return;
+    const update = launcherFormKey(launcher, key);
+    if (update.cancel === true) {
+      launcher = null;
+      draw();
+      return;
+    }
+    launcher = update.state;
+    if (update.submit !== undefined) {
+      const answers = update.submit;
+      launcher = null;
+      draw();
+      void dispatchLauncher(answers);
+      return;
+    }
+    draw();
+  }
+
+  function scheduleActivityDraw(): void {
+    if (activityDrawTimer !== undefined) return;
+    activityDrawTimer = setTimeout(() => {
+      activityDrawTimer = undefined;
+      draw();
+    }, 50);
+    activityDrawTimer.unref?.();
+  }
+
+
+
+  interface StreamResult {
+    error?: string;
+    cancelled?: boolean;
+  }
+
+  /** Run one CLI child with piped output streamed into the activity modal. */
+  function runStreamingCommand(
+    cwd: string,
+    args: string[],
+    token: number,
+  ): Promise<StreamResult> {
+    return new Promise((resolve) => {
+      let child: ChildProcess;
+      try {
+        child = spawn(process.execPath, [CLI_PATH, ...args], {
+          cwd,
+          env: process.env,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+      } catch (err) {
+        resolve({ error: errorMessage(err) });
+        return;
+      }
+      activityChild = child;
+      let settled = false;
+      let cancelled = false;
+      let forceKill: ReturnType<typeof setTimeout> | undefined;
+      // CLI commands have their own deadlines; this is only a backstop for a
+      // hung child. Challenge runs can legitimately take a long time.
+      const timer = setTimeout(() => {
+        cancel();
+      }, 2 * 60 * 60_000);
+      timer.unref?.();
+
+      const cancel = (): void => {
+        if (settled || cancelled) return;
+        cancelled = true;
+        child.kill("SIGTERM");
+        forceKill = setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // Already exited.
+          }
+        }, 2_000);
+        forceKill.unref?.();
+      };
+      activityCancel = cancel;
+      const finish = (result: StreamResult): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (forceKill !== undefined) clearTimeout(forceKill);
+        if (activityChild === child) activityChild = null;
+        if (activityCancel === cancel) activityCancel = null;
+        resolve(result);
+      };
+      const append = (chunk: Buffer): void => {
+        if (token !== activityToken || activity === null) return;
+        activity = appendActivityOutput(activity, chunk.toString("utf8"));
+        scheduleActivityDraw();
+      };
+      child.stdout?.on("data", append);
+      child.stderr?.on("data", append);
+      child.on("error", (err) => finish({ error: errorMessage(err) }));
+      child.on("close", (code, signal) => {
+        if (cancelled) {
+          finish({ cancelled: true });
+          return;
+        }
+        finish(
+          code === 0
+            ? {}
+            : {
+                error:
+                  signal !== null
+                    ? `terminated by ${signal}`
+                    : `exit ${code ?? "?"}`,
+              },
+        );
+      });
+    });
   }
 
   /**
-   * `?`: suspend the dashboard, collect a reviewer question in a plain
-   * terminal prompt, run the cited Q&A pass with the terminal attached, and
-   * pause on the answer before restoring the dashboard.
+   * Dispatch one or more existing `dev` commands inside the dashboard.
+   * Output streams into a modal; the alternate screen is never left.
    */
-  async function runAsk(): Promise<void> {
-    if (suspended || closed) return;
-    const entry = entries[view.selectedIndex];
-    if (!entry) return;
-
+  async function runCapturedCommands(
+    title: string,
+    commands: ReadonlyArray<{ args: string[] }>,
+    cwd: string,
+  ): Promise<"done" | "failed" | "cancelled" | "busy"> {
+    if (activity !== null) return "busy";
     stopTimer();
-    detachInput();
-    suspended = true;
-    leaveTui();
-
-    let error: string | undefined;
+    stopSpinner();
+    const token = ++activityToken;
+    activity = startActivity(title);
+    draw();
     try {
-      const question = (await promptLine(`Ask about ${entry.task.id}: `))?.trim() ?? "";
-      if (question !== "") {
-        runningChild = true;
-        try {
-          const result = await runInherited(entry, askArgs(entry.task.id, question));
-          error = result.error;
-        } finally {
-          runningChild = false;
+      for (const command of commands) {
+        if (token !== activityToken || activity === null) return "cancelled";
+        activity = appendActivityLine(activity, `$ dev ${command.args.join(" ")}`);
+        draw();
+        const result = await runStreamingCommand(cwd, command.args, token);
+        if (token !== activityToken || activity === null) return "cancelled";
+        if (result.cancelled === true || activity.status === "cancelled") {
+          activity = finishActivity(activity, "cancelled");
+          draw();
+          return "cancelled";
         }
-        await promptLine("Press Enter to return to dev ui…");
+        if (result.error !== undefined) {
+          activity = finishActivity(activity, "failed", result.error);
+          draw();
+          return "failed";
+        }
       }
-    } catch (err) {
-      error = errorMessage(err);
-    } finally {
-      suspended = false;
-      enterTui();
-      attachInput();
-      startTimer();
-      syncSpinner();
+      activity = finishActivity(activity, "done");
       draw();
+      return "done";
+    } finally {
+      activityCancel = null;
+      activityChild = null;
+      if (!closed) {
+        startTimer();
+        syncSpinner();
+      }
     }
+  }
 
-    await refresh();
-    if (error) {
-      previewError = `walkthrough Q&A: ${error}`;
+  function handleActivityKey(key: DashboardKey): void {
+    if (activity === null) return;
+    const sequence = key.sequence ?? "";
+    const name = key.name ?? "";
+    const cancelKey =
+      sequence === "\u0003" ||
+      (key.ctrl === true && name === "c") ||
+      sequence === "\u001b" ||
+      name === "escape";
+    if (activity.status === "running") {
+      if (cancelKey) {
+        activity = { ...activity, status: "cancelled" };
+        draw();
+        activityCancel?.();
+      }
+      return;
+    }
+    if (
+      cancelKey ||
+      sequence === "\r" ||
+      sequence === "\n" ||
+      name === "return" ||
+      name === "enter"
+    ) {
+      activity = null;
       draw();
     }
   }
+
+  function openConfirm(
+    title: string,
+    message: string[],
+    label: string,
+    args: string[],
+    cwd: string,
+  ): void {
+    if (suspended || closed || activity !== null || launcher !== null) return;
+    confirmAction = { title, message, label, args, cwd };
+    draw();
+  }
+
+  function handleConfirmKey(key: DashboardKey): void {
+    if (confirmAction === null) return;
+    const sequence = key.sequence ?? "";
+    const name = key.name ?? "";
+    if (sequence === "\u0003" || (key.ctrl === true && name === "c")) {
+      confirmAction = null;
+      draw();
+      return;
+    }
+    if (sequence === "\u001b" || name === "escape") {
+      confirmAction = null;
+      draw();
+      return;
+    }
+    if (
+      sequence === "\r" ||
+      sequence === "\n" ||
+      name === "return" ||
+      name === "enter"
+    ) {
+      const pending = confirmAction;
+      confirmAction = null;
+      draw();
+      void dispatchCapturedAction(pending.label, pending.args, pending.cwd);
+    }
+  }
+
+  function openTextPrompt(
+    kind: "ask" | "answer",
+    slug: string,
+    cwd: string,
+    title: string,
+    label: string,
+    detail: string[] = [],
+  ): void {
+    if (suspended || closed || activity !== null || launcher !== null) return;
+    textPrompt = {
+      kind,
+      slug,
+      cwd,
+      state: startTextPrompt(title, label, detail),
+    };
+    draw();
+  }
+
+  function handleTextPromptKey(key: DashboardKey): void {
+    if (textPrompt === null) return;
+    const update = textPromptKey(textPrompt.state, key);
+    if (update.cancel === true) {
+      textPrompt = null;
+      draw();
+      return;
+    }
+    textPrompt = { ...textPrompt, state: update.state };
+    if (update.submit !== undefined) {
+      const pending = textPrompt;
+      textPrompt = null;
+      draw();
+      if (pending.kind === "ask") {
+        void dispatchCapturedAction(
+          "walkthrough --ask",
+          askArgs(pending.slug, update.submit),
+          pending.cwd,
+        );
+      } else {
+        void dispatchCapturedAction(
+          "answer",
+          ["answer", pending.slug, update.submit],
+          pending.cwd,
+        );
+      }
+      return;
+    }
+    draw();
+  }
+
+  async function dispatchCapturedAction(
+    label: string,
+    args: string[],
+    cwd: string,
+    tabAfter?: PreviewTab,
+  ): Promise<void> {
+    const status = await runCapturedCommands(`dev ${label}`, [{ args }], cwd);
+    if (status === "busy" || status === "cancelled") return;
+    if (tabAfter !== undefined) {
+      view.tab = tabAfter;
+      view.previewOffset = 0;
+      previewKey = null;
+      previewLines = [];
+      previewError = null;
+    }
+    await refresh();
+  }
+
+  async function dispatchLauncher(answers: LauncherAnswers): Promise<void> {
+    const commands = buildLauncherCommands(answers);
+    if (commands.length === 0) {
+      activity = startActivity("dev launch");
+      activity = appendActivityLine(activity, "Nothing to launch — check the task slug.");
+      activity = finishActivity(activity, "failed");
+      draw();
+      return;
+    }
+    const beforeKeys = new Set(allEntries.map((entry) => entryKey(entry)));
+    const title = answers.mode === "interactive" ? "dev new + dev start" : "dev spawn";
+    const status = await runCapturedCommands(
+      title,
+      commands.map((args) => ({ args })),
+      repoRoot ?? process.cwd(),
+    );
+    if (status === "busy") return;
+    // Even a cancelled spawn may have created the task before Esc was pressed.
+    if (isFilterActive(filter.query)) filter = clearFilter();
+    await refresh();
+    await waitForRefreshIdle();
+    const createdKey = findCreatedEntryKey(
+      beforeKeys,
+      allEntries.map((entry) => ({ key: entryKey(entry), slug: entry.task.id })),
+      answers.slug ?? null,
+    );
+    if (createdKey !== null) {
+      await refresh(createdKey);
+      await waitForRefreshIdle();
+    }
+  }
+
+
 
   function sortedDiffSet(values: Set<number>): number[] {
     return [...values].sort((a, b) => a - b);
@@ -1034,12 +1575,46 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
           draw();
         }
         break;
+      case "challenge-fix":
+        void runChallengeFix();
+        break;
+      case "launcher":
+        openLauncher();
+        break;
+      case "filter-start":
+        applyFilterState(beginFilter(filter.query));
+        break;
+      case "filter-input":
+        applyFilterState({
+          ...filter,
+          query: appendFilterText(filter.query, action.text),
+        });
+        break;
+      case "filter-backspace":
+        applyFilterState({ ...filter, query: backspaceFilterText(filter.query) });
+        break;
+      case "filter-commit":
+        applyFilterState(commitFilter(filter));
+        break;
+      case "filter-clear":
+        applyFilterState(clearFilter());
+        break;
       case "notice":
         showNotice(action.message);
         break;
-      case "ask":
-        void runAsk();
+      case "ask": {
+        const entry = entries[view.selectedIndex];
+        if (entry) {
+          openTextPrompt(
+            "ask",
+            entry.task.id,
+            entry.repoRoot || process.cwd(),
+            `Ask about ${entry.task.id}`,
+            "Question",
+          );
+        }
         break;
+      }
       case "diff-prefix":
         beginDiffPrefix();
         break;
@@ -1069,6 +1644,22 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     if (suspended || closed) return;
     const sequence = key.sequence ?? "";
     if (mouseFilter.shouldIgnore(sequence)) return;
+    if (launcher !== null) {
+      handleLauncherKey(key);
+      return;
+    }
+    if (activity !== null) {
+      handleActivityKey(key);
+      return;
+    }
+    if (confirmAction !== null) {
+      handleConfirmKey(key);
+      return;
+    }
+    if (textPrompt !== null) {
+      handleTextPromptKey(key);
+      return;
+    }
 
     const selected = entries[view.selectedIndex];
     applyAction(
@@ -1079,14 +1670,26 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
         helpOpen: view.helpOpen === true,
         taskInteractive: selected ? isTaskInteractive(selected.task) : false,
         taskHasBlockingFindings: (selected?.blockingFindings ?? 0) > 0,
+        taskChallengeFixable: selected ? isChallengeFixable(selected.task.challenge) : false,
         fixPicker: fixPicker !== null,
         diffPrefix: diffPrefix !== null,
+        filterEditing: filter.editing,
+        filterActive: isFilterActive(filter.query),
       }),
     );
   }
 
   function onMouseData(chunk: Buffer | string): void {
-    if (suspended || closed) return;
+    if (
+      suspended ||
+      closed ||
+      launcher !== null ||
+      activity !== null ||
+      confirmAction !== null ||
+      textPrompt !== null
+    ) {
+      return;
+    }
     const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
     if (mouseBuffer === "" && !text.includes("\x1b")) return;
     mouseBuffer += text;
@@ -1133,6 +1736,21 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   }
 
   function onSignal(signal: NodeJS.Signals): void {
+    if (signal === "SIGINT" && launcher !== null) {
+      launcher = null;
+      draw();
+      return;
+    }
+    if (signal === "SIGINT" && activity?.status === "running") {
+      activityCancel?.();
+      return;
+    }
+    if (signal === "SIGINT" && (confirmAction !== null || textPrompt !== null)) {
+      confirmAction = null;
+      textPrompt = null;
+      draw();
+      return;
+    }
     // While an interactive child owns the terminal, Ctrl-C belongs to it.
     if (runningChild && signal === "SIGINT") return;
     if (currentChild !== null) {

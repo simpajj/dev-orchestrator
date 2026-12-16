@@ -34,6 +34,18 @@ const CORE_NAV: FooterBinding[] = [
   { key: "1-4", label: "tab", state: "normal" },
 ];
 
+/** Start/triage keys that work even with zero tasks on screen. */
+const CREATE_NAV: FooterBinding[] = [
+  { key: "n", label: "new", state: "normal" },
+  { key: "/", label: "filter", state: "normal" },
+];
+
+/** PR feedback and adversarial verification live next to review actions. */
+const REVIEW_TOOLS: FooterBinding[] = [
+  { key: "x", label: "challenge", state: "normal" },
+  { key: "S", label: "sync", state: "normal" },
+];
+
 /**
  * Availability is intentionally conservative: a dimmed key means the action
  * is not a sensible next step for the selected state, not that the CLI would
@@ -56,7 +68,11 @@ function availability(
         ? "normal"
         : "unavailable";
     case "f":
-      return cta.blockingFindings > 0 ? "normal" : "unavailable";
+      return cta.blockingFindings > 0 || cta.id === "challenge_fix"
+        ? "normal"
+        : "unavailable";
+    case "x":
+      return cta.id === "merged" ? "unavailable" : "normal";
     case "c":
       return "normal";
     default:
@@ -118,25 +134,52 @@ function baseBindings(layout: FooterLayout, cta: TaskCta | null, opts: FooterOpt
   const extras = ctaExtras(layout, cta);
 
   if (layout === "full") {
-    return [...CORE_NAV.map((binding) => ({ ...binding })), ...extras, ...actions, ...tail];
+    return [
+      ...CORE_NAV.map((binding) => ({ ...binding })),
+      ...CREATE_NAV.map((binding) => ({ ...binding })),
+      ...extras,
+      ...actions,
+      ...REVIEW_TOOLS.map((binding) => ({
+        ...binding,
+        state: availability(binding.key, cta),
+      })),
+      ...tail,
+    ];
   }
   const nav = CORE_NAV.map((binding) => ({ key: binding.key, state: binding.state }));
+  const create = CREATE_NAV.map((binding) => ({ key: binding.key, state: binding.state }));
+  const tools = REVIEW_TOOLS.map((binding) => ({
+    key: binding.key,
+    state: availability(binding.key, cta),
+  }));
   if (layout === "medium") {
-    return [...nav, ...extras, ...actions, ...tail];
+    return [
+      ...nav,
+      ...CREATE_NAV.map((binding) => ({ ...binding })),
+      ...extras,
+      ...actions,
+      ...REVIEW_TOOLS.map((binding) => ({ ...binding, state: availability(binding.key, cta) })),
+      ...tail,
+    ];
   }
   if (layout === "compact") {
     return [
       ...nav,
+      ...create,
       ...extras,
       ...actions.map((binding) => ({ key: binding.key, state: binding.state })),
+      ...tools,
       ...tail,
     ];
   }
   return [
     ...nav,
+    ...create,
     ...extras.map((binding) => ({ key: binding.key, state: binding.state })),
     ...actions.map((binding) => ({ key: binding.key, state: binding.state })),
-    ...tail.map((binding) => ({ key: binding.key, state: binding.state })),
+    ...tools,
+    // Keep help/quit readable even when every action is reduced to its key.
+    ...tail,
   ];
 }
 

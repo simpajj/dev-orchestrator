@@ -46,6 +46,8 @@ export function actionArgs(command: DashboardCommand, slug: string): string[] {
   // preview fetches use `--cached` and never launch a model.
   if (command === "walkthrough") return ["walkthrough", slug, "--refresh"];
   if (command === "plan") return ["plan", slug, "--edit"];
+  if (command === "challenge") return ["challenge", slug];
+  if (command === "sync-pr") return ["sync-pr", slug];
   return [command, slug];
 }
 
@@ -72,6 +74,14 @@ export function fixArgs(
     : ["retry", slug, "--from-review"];
   if (ignore.length > 0) args.push("--ignore", ignore.join(","));
   return args;
+}
+
+/**
+ * Arguments for `f` when the latest challenge verdict is broken/weak_tests
+ * and no blocking review findings take precedence.
+ */
+export function challengeFixArgs(slug: string): string[] {
+  return ["retry", slug, "--from-challenge"];
 }
 
 /** Arguments for the `?` reviewer-question key. */

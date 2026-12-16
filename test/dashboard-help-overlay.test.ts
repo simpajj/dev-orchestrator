@@ -41,7 +41,7 @@ test("dashboard help: all four categories and every keybinding are present", () 
   assert.deepEqual(titles, ["Navigation", "Task Actions", "Review & Walkthrough", "Plan & Input"]);
   const body = stripVTControlCharacters(helpBodyLines().join("\n"));
   for (const title of titles) assert.match(body, new RegExp(title.replace("&", "\\&")));
-  for (const key of ["j/k", "J/K", "1/2/3/4", "h, R", "q, Ctrl-C", "a", "m", "s", "r", "c", "v", "f", "w", "d, d<N>", "?", "p, P", "A", "Esc"]) {
+  for (const key of ["j/k", "J/K", "1/2/3/4", "/", "h, R", "q, Ctrl-C", "n", "a", "m", "s", "r", "c", "v", "f", "x, S", "w", "d, d<N>", "?", "p, P", "A", "Esc"]) {
     assert.ok(body.includes(key), `help body must mention ${key}`);
   }
 });

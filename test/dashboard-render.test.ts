@@ -362,7 +362,7 @@ test("dashboard render: footer keys are bold, labels are dim, and timestamp stay
     entries: [entry("alpha")],
     preview: { tab: "logs", lines: ["preview"] },
   };
-  const frame = renderDashboard(snapshot, view(), { columns: 140, rows: 12 });
+  const frame = renderDashboard(snapshot, view(), { columns: 170, rows: 12 });
   const footer = frame[11]!;
   assert.match(footer, /\x1b\[1mj\/k\x1b\[22m/);
   assert.match(footer, /\x1b\[2mselect\x1b\[22m/);
@@ -385,16 +385,42 @@ test("dashboard render: small terminals still produce bounded frames", () => {
   for (const line of frame) assert.equal(visibleLength(line), 30);
 });
 
-test("dashboard render: no tasks shows an actionable empty state", () => {
+test("dashboard render: no tasks shows the first-run home panel", () => {
   const snapshot: DashboardSnapshot = {
     entries: [],
     preview: { tab: "logs", lines: [] },
   };
   const frame = renderDashboard(snapshot, view(), { columns: 90, rows: 16 });
   const text = stripVTControlCharacters(frame.join("\n"));
-  assert.match(text, /No tasks\./);
-  assert.match(text, /Create one: dev new <slug>/);
-  assert.match(text, /No logs captured yet\./);
+  assert.match(text, /Welcome to dev ui/);
+  assert.match(text, /\[n\] Start a new task \(Linear issue or prompt\)/);
+  assert.match(text, /\[h\] View all shortcuts/);
+  assert.doesNotMatch(text, /No logs captured yet/);
+  for (const line of frame) assert.equal(visibleLength(line), 90);
+});
+
+test("dashboard render: an active filter shows a badge and a no-match state", () => {
+  const snapshot: DashboardSnapshot = {
+    entries: [entry("alpha"), entry("beta")],
+    totalEntries: 2,
+    filter: "beta",
+    preview: { tab: "logs", lines: [] },
+  };
+  const filtered = renderDashboard(snapshot, view(), { columns: 100, rows: 16 });
+  const filteredText = stripVTControlCharacters(filtered.join("\n"));
+  assert.match(filteredText, /Tasks \(1\/2\)/);
+  assert.match(filteredText, /\[filter: beta\]/);
+
+  const none = renderDashboard(
+    { ...snapshot, entries: [], filter: "missing" },
+    view(),
+    { columns: 100, rows: 16 },
+  );
+  const noneText = stripVTControlCharacters(none.join("\n"));
+  assert.match(noneText, /No tasks matching "missing"/);
+  assert.match(noneText, /\[Esc\] Clear filter/);
+  assert.match(noneText, /\[filter: missing\]/);
+  for (const line of none) assert.equal(visibleLength(line), 100);
 });
 
 test("dashboard render: Walkthrough is the fourth preview tab", () => {

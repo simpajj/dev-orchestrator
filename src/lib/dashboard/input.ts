@@ -11,7 +11,9 @@ export type DashboardCommand =
   | "answer"
   | "walkthrough"
   | "plan"
-  | "approve";
+  | "approve"
+  | "challenge"
+  | "sync-pr";
 
 export interface DashboardKey {
   sequence?: string | undefined;
@@ -36,6 +38,13 @@ export type DashboardAction =
   | { type: "fix-toggle-all" }
   | { type: "fix-commit" }
   | { type: "fix-cancel" }
+  | { type: "challenge-fix" }
+  | { type: "launcher" }
+  | { type: "filter-start" }
+  | { type: "filter-input"; text: string }
+  | { type: "filter-backspace" }
+  | { type: "filter-commit" }
+  | { type: "filter-clear" }
   | { type: "notice"; message: string }
   | { type: "ask" }
   | { type: "diff-prefix" }
@@ -77,10 +86,16 @@ export interface DashboardKeyContext {
   taskInteractive?: boolean;
   /** Latest review produced blocking findings, so `f` can dispatch a fix. */
   taskHasBlockingFindings?: boolean;
+  /** Latest challenge verdict is broken/weak_tests, so `f` can fix it. */
+  taskChallengeFixable?: boolean;
   /** The review-fix checklist is open; movement/toggle keys belong to it. */
   fixPicker?: boolean;
   /** A `d` prefix is active: digits select a diff, Enter commits. */
   diffPrefix?: boolean;
+  /** `/` owns the keyboard: printable keys edit the live filter. */
+  filterEditing?: boolean;
+  /** A filter is applied; Esc clears it from the normal view. */
+  filterActive?: boolean;
 }
 
 /**
@@ -97,6 +112,24 @@ export function keyToAction(
   const name = key.name ?? "";
 
   if (sequence === "\u0003" || (key.ctrl === true && name === "c")) return { type: "quit" };
+
+  // `/` owns the keyboard until Enter (keep) or Esc (clear). Printable keys
+  // edit the query live; the TTY layer re-filters on every action.
+  if (context.filterEditing === true) {
+    if (sequence === "\u001b" || name === "escape") return { type: "filter-clear" };
+    if (sequence === "\r" || sequence === "\n" || name === "return" || name === "enter") {
+      return { type: "filter-commit" };
+    }
+    if (name === "backspace" || sequence === "\u007f" || sequence === "\b") {
+      return { type: "filter-backspace" };
+    }
+    if (sequence === "\t" || name === "tab") return { type: "none" };
+    if (key.ctrl === true || key.meta === true) return { type: "none" };
+    if (sequence !== "" && !sequence.startsWith("\u001b") && name !== "escape") {
+      return { type: "filter-input", text: sequence };
+    }
+    return { type: "none" };
+  }
 
   // The help overlay owns the keyboard until dismissed. `q` closes the
   // overlay instead of quitting dev ui; Ctrl-C above still exits.
@@ -140,15 +173,23 @@ export function keyToAction(
     return { type: "none" };
   }
 
+  // `/` starts/focuses the live filter. Esc clears an applied filter once
+  // editing has been committed with Enter.
+  if (!key.ctrl && !key.meta && (sequence === "/" || name === "/")) {
+    return { type: "filter-start" };
+  }
+
   if (sequence === "q" || (name === "q" && !key.ctrl && !key.meta)) return { type: "quit" };
   if (sequence === "h" || (name === "h" && !key.ctrl && !key.meta)) {
     return { type: "help-toggle" };
+  }
+  if (!key.ctrl && !key.meta && (sequence === "n" || (name === "n" && !key.shift))) {
+    return { type: "launcher" };
   }
   if (sequence === "R" || (name === "r" && key.shift === true && !key.ctrl && !key.meta)) {
     return { type: "refresh" };
   }
   if (sequence === "?" || name === "?") return { type: "ask" };
-
   // `d` prefix: `d1`, `d12`, … toggle one numbered diff; `d` then Enter (or
   // the UI timeout) toggles all. Escape cancels.
   if (context.diffPrefix === true) {
@@ -159,6 +200,9 @@ export function keyToAction(
       return { type: "diff-commit" };
     }
     return { type: "diff-cancel" };
+  }
+  if ((sequence === "\u001b" || name === "escape") && context.filterActive === true) {
+    return { type: "filter-clear" };
   }
   if (!key.ctrl && !key.meta && (sequence === "d" || (name === "d" && !key.shift))) {
     return { type: "diff-prefix" };
@@ -174,6 +218,10 @@ export function keyToAction(
   if (tab) return { type: "tab", tab };
 
   const char = sequence.length === 1 ? sequence : name.length === 1 ? name : "";
+  // Uppercase S pulls PR feedback; lowercase s starts/stops the task.
+  if (!key.ctrl && !key.meta && (sequence === "S" || (name === "s" && key.shift === true))) {
+    return { type: "command", command: "sync-pr" };
+  }
   if (!key.ctrl && !key.meta && char === "s") {
     return { type: "command", command: context.taskActive === true ? "stop" : "start" };
   }
@@ -191,10 +239,14 @@ export function keyToAction(
     return { type: "review" };
   }
   if (!key.ctrl && !key.meta && char === "f") {
-    if (context.taskHasBlockingFindings !== true) {
-      return { type: "notice", message: "No blocking review findings — nothing to fix." };
+    if (context.taskHasBlockingFindings === true) {
+      return { type: "fix", interactive: context.taskInteractive === true };
     }
-    return { type: "fix", interactive: context.taskInteractive === true };
+    if (context.taskChallengeFixable === true) return { type: "challenge-fix" };
+    return { type: "notice", message: "No blocking review findings — nothing to fix." };
+  }
+  if (!key.ctrl && !key.meta && char === "x") {
+    return { type: "command", command: "challenge" };
   }
   if (!key.ctrl && !key.meta && (sequence === "A" || (name === "a" && key.shift === true))) {
     return context.taskNeedsInput === true

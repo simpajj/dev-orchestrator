@@ -18,16 +18,17 @@ export const HELP_SECTIONS: HelpSection[] = [
   {
     title: "Navigation",
     entries: [
-      { keys: "j/k, ↑/↓", description: "Move task selection" },
-      { keys: "J/K, PgUp/PgDn", description: "Scroll the preview pane" },
+      { keys: "j/k, J/K", description: "Move selection / scroll preview" },
       { keys: "1/2/3/4, Tab", description: "Switch preview tab" },
-      { keys: "h, R", description: "Toggle help / force refresh" },
+      { keys: "/", description: "Filter task slug or repo (Esc clears)" },
+      { keys: "h, R", description: "Help / refresh (Esc or q closes)" },
       { keys: "q, Ctrl-C", description: "Quit dev ui" },
     ],
   },
   {
     title: "Task Actions",
     entries: [
+      { keys: "n", description: "Guided launcher (Linear issue, profile, prompt)" },
       { keys: "a", description: "Attach to the task session" },
       { keys: "m", description: "Merge the completed task" },
       { keys: "s", description: "Start the task, or stop it while running" },
@@ -39,9 +40,9 @@ export const HELP_SECTIONS: HelpSection[] = [
     title: "Review & Walkthrough",
     entries: [
       { keys: "v", description: "Restart the review and open Review" },
-      { keys: "f", description: "Fix blocking/minor review findings" },
-      { keys: "w", description: "Generate or refresh the walkthrough" },
-      { keys: "d, d<N>", description: "Toggle all / one numbered diff" },
+      { keys: "f", description: "Fix review findings, or a broken/weak challenge" },
+      { keys: "x, S", description: "Challenge / sync PR feedback and failed CI" },
+      { keys: "w, d, d<N>", description: "Walkthrough / toggle all or one diff" },
       { keys: "?", description: "Ask a cited question about the task" },
     ],
   },
@@ -50,7 +51,6 @@ export const HELP_SECTIONS: HelpSection[] = [
     entries: [
       { keys: "p, P", description: "Edit / approve plan (awaiting approval)" },
       { keys: "A", description: "Answer a worker waiting for input" },
-      { keys: "Esc", description: "Close help or cancel a checklist" },
     ],
   },
 ];
