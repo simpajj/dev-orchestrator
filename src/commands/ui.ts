@@ -31,6 +31,7 @@ import {
   isTaskInteractive,
   type DashboardEntry,
 } from "../lib/dashboard/model.ts";
+import { hasRunningTask, SPINNER_INTERVAL_MS } from "../lib/dashboard/spinner.ts";
 import {
   dashboardLayout,
   fixPickerBody,
@@ -48,6 +49,8 @@ import {
   clampViewport,
   ensureSelectionVisible,
   moveSelection,
+  previewBodyHeight,
+  previewBodyRows,
   scrollViewport,
   taskCardViewportHeight,
   type PreviewTab,
@@ -67,6 +70,8 @@ const PREVIEW_TIMEOUT_MS = 10_000;
 const WALKTHROUGH_TIMEOUT_MS = 5 * 60_000;
 const REFRESH_MS = 2_000;
 const MAX_CAPTURE_CHARS = 500_000;
+/** The spinner shares a single lightweight timer while any task is running. */
+const SPINNER_MS = SPINNER_INTERVAL_MS;
 
 export interface UiOptions {
   /** True only when --repo was explicitly supplied. */
@@ -128,6 +133,8 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   // report (its release byte is literally "m" — the merge binding).
   const mouseFilter = new MouseKeypressFilter();
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
+  let spinnerTimer: ReturnType<typeof setInterval> | undefined;
+  let spinnerTick = 0;
   let refreshing = false;
   let pendingRefresh = false;
   let runningChild = false;
@@ -143,6 +150,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     previewOffset: 0,
     tab: "logs" as PreviewTab,
     lastRefreshed: null as Date | null,
+    helpOpen: false,
   };
   // `f` checklist: blocking findings with independent toggles.
   let fixPicker: FixPickerState | null = null;
@@ -162,8 +170,9 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   }
 
   function previewHeight(): number {
-    // Content rows minus the tab bar and its divider.
-    return Math.max(0, dimensions().rows - 4);
+    // Borders + tab bar + divider + CTA banner are fixed chrome; only the
+    // remaining rows scroll (kept in sync with renderPreviewPane).
+    return previewBodyRows(dimensions().rows);
   }
 
   function closeFixPicker(): void {
@@ -234,6 +243,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
           loading: previewLoading,
         },
         fixPicker,
+        spinnerTick,
       },
       view,
       dimensions(),
@@ -253,6 +263,9 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   }
 
   function leaveTui(): void {
+    // A suspended dashboard does not need animation ticks; syncSpinner()
+    // restarts them when the alternate screen is restored.
+    stopSpinner();
     try {
       process.stdin.setRawMode(false);
     } catch {
@@ -283,6 +296,10 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     if (refreshTimer !== undefined) {
       clearInterval(refreshTimer);
       refreshTimer = undefined;
+    }
+    if (spinnerTimer !== undefined) {
+      clearInterval(spinnerTimer);
+      spinnerTimer = undefined;
     }
     detachInput();
     process.off("SIGWINCH", onResize);
@@ -320,6 +337,34 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     if (refreshTimer === undefined) return;
     clearInterval(refreshTimer);
     refreshTimer = undefined;
+  }
+
+  /**
+   * The spinner interval exists only while at least one card is running. It
+   * calls draw() alone — never refresh() or a preview capture.
+   */
+  function syncSpinner(): void {
+    if (hasRunningTask(entries) && !closed) {
+      if (spinnerTimer === undefined) {
+        spinnerTimer = setInterval(() => {
+          spinnerTick++;
+          draw();
+        }, SPINNER_MS);
+        spinnerTimer.unref?.();
+      }
+    } else if (spinnerTimer !== undefined) {
+      clearInterval(spinnerTimer);
+      spinnerTimer = undefined;
+      spinnerTick = 0;
+    }
+  }
+
+  function stopSpinner(): void {
+    if (spinnerTimer !== undefined) {
+      clearInterval(spinnerTimer);
+      spinnerTimer = undefined;
+    }
+    spinnerTick = 0;
   }
 
   function attachInput(): void {
@@ -453,6 +498,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
 
       entries = result.entries;
       loadErrors = result.errors;
+      syncSpinner();
 
       let index = selectedKey === null ? -1 : entries.findIndex((entry) => entryKey(entry) === selectedKey);
       if (index < 0) index = entries.length === 0 ? 0 : Math.min(view.selectedIndex, entries.length - 1);
@@ -639,6 +685,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
       enterTui();
       attachInput();
       startTimer();
+      syncSpinner();
       if (tabAfter !== undefined) {
         view.tab = tabAfter;
         view.previewOffset = 0;
@@ -812,6 +859,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
       enterTui();
       attachInput();
       startTimer();
+      syncSpinner();
       draw();
     }
 
@@ -911,11 +959,13 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     const layout = dashboardLayout(dimensions());
     // Right pane content starts after the left border + task pane + divider.
     if (x < layout.left + 3 || x > layout.columns - 1) return false;
-    if (y < 4 || y > layout.contentRows + 1) return false;
-    const bodyHeight = Math.max(0, layout.contentRows - 2);
+    // Content rows: tab bar (1), divider (2), CTA banner (3), body (4+).
+    // Terminal row 1 is the top border, so the body starts at row 5.
+    if (y < 5 || y > layout.contentRows + 1) return false;
+    const bodyHeight = previewBodyHeight(layout.contentRows);
     const body = currentPreviewBody();
     const offset = clampViewport(view.previewOffset, body.length, bodyHeight);
-    const line = body[offset + (y - 4)];
+    const line = body[offset + (y - 5)];
     if (line === undefined) return false;
     const index = diffIndexForLine(line);
     if (index === null) return false;
@@ -1002,6 +1052,14 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
       case "diff-cancel":
         cancelDiffPrefix();
         break;
+      case "help-toggle":
+        view.helpOpen = !view.helpOpen;
+        draw();
+        break;
+      case "help-close":
+        view.helpOpen = false;
+        draw();
+        break;
       case "none":
         break;
     }
@@ -1017,6 +1075,8 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
       keyToAction(key, view.tab, {
         taskActive: selected ? isTaskActive(selected.task) : false,
         taskNeedsInput: selected ? isTaskAwaitingInput(selected.task) : false,
+        taskAwaitingApproval: selected?.task.status === "awaiting_approval",
+        helpOpen: view.helpOpen === true,
         taskInteractive: selected ? isTaskInteractive(selected.task) : false,
         taskHasBlockingFindings: (selected?.blockingFindings ?? 0) > 0,
         fixPicker: fixPicker !== null,

@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import {
+  APPROVE_NOT_READY_NOTICE,
   MouseKeypressFilter,
   PAGE_SCROLL_LINES,
+  PLAN_NOT_READY_NOTICE,
   keyToAction,
   parseSgrMouseEvents,
 } from "../src/lib/dashboard/input.ts";
@@ -112,6 +114,39 @@ test("dashboard keys: action keys dispatch existing dev commands", () => {
     "--ask",
     "why this order?",
   ]);
+});
+
+test("dashboard keys: p/P edit and approve the plan only while awaiting approval", () => {
+  const context = { taskAwaitingApproval: true } as const;
+  assert.deepEqual(keyToAction({ sequence: "p" }, "logs", context), {
+    type: "command",
+    command: "plan",
+  });
+  assert.deepEqual(actionArgs("plan", "task-1"), ["plan", "task-1", "--edit"]);
+
+  assert.deepEqual(keyToAction({ sequence: "P" }, "logs", context), {
+    type: "command",
+    command: "approve",
+  });
+  assert.deepEqual(keyToAction({ name: "p", shift: true }, "logs", context), {
+    type: "command",
+    command: "approve",
+  });
+  assert.deepEqual(actionArgs("approve", "task-1"), ["approve", "task-1"]);
+
+  // Every other state gets a clear status message and dispatches nothing.
+  for (const other of [{}, { taskAwaitingApproval: false }]) {
+    assert.deepEqual(keyToAction({ sequence: "p" }, "logs", other), {
+      type: "notice",
+      message: PLAN_NOT_READY_NOTICE,
+    });
+    assert.deepEqual(keyToAction({ sequence: "P" }, "logs", other), {
+      type: "notice",
+      message: APPROVE_NOT_READY_NOTICE,
+    });
+  }
+  assert.match(PLAN_NOT_READY_NOTICE, /awaiting approval/);
+  assert.match(APPROVE_NOT_READY_NOTICE, /awaiting approval/);
 });
 
 test("dashboard keys: v restarts the review and switches to the Review tab", () => {

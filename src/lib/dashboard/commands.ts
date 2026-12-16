@@ -45,6 +45,7 @@ export function actionArgs(command: DashboardCommand, slug: string): string[] {
   // `w` is the explicit generate/refresh action for the Walkthrough tab;
   // preview fetches use `--cached` and never launch a model.
   if (command === "walkthrough") return ["walkthrough", slug, "--refresh"];
+  if (command === "plan") return ["plan", slug, "--edit"];
   return [command, slug];
 }
 

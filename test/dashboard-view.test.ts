@@ -5,6 +5,8 @@ import {
   ensureSelectionVisible,
   moveSelection,
   nextTab,
+  previewBodyHeight,
+  previewBodyRows,
   scrollViewport,
   tabForKey,
   taskCardViewportHeight,
@@ -31,6 +33,18 @@ test("dashboard viewport: slice returns the visible window", () => {
   assert.deepEqual(viewportSlice(lines, 2, 3), ["line-2", "line-3", "line-4"]);
   assert.deepEqual(viewportSlice(lines, 100, 3), ["line-5", "line-6", "line-7"]);
   assert.deepEqual(viewportSlice(lines, 0, 0), []);
+});
+
+test("dashboard preview: CTA banner + tab/divider chrome reduce the scroll body", () => {
+  // contentRows is already inside the two rounded terminal borders.
+  assert.equal(previewBodyHeight(0), 0);
+  assert.equal(previewBodyHeight(2), 0);
+  assert.equal(previewBodyHeight(3), 0);
+  assert.equal(previewBodyHeight(4), 1);
+  assert.equal(previewBodyHeight(22), 19);
+  assert.equal(previewBodyRows(24), 19);
+  assert.equal(previewBodyRows(24, 2), 20);
+  assert.equal(previewBodyRows(2), 0);
 });
 
 test("dashboard list: 2-line cards halve the visible task count", () => {

@@ -1,16 +1,34 @@
 import { wrapText } from "../wrap.ts";
-import { bold, dim, fitAnsi, inverse, padAnsi, truncateAnsi, underline, visibleLength } from "./ansi.ts";
+import {
+  bold,
+  dim,
+  fitAnsi,
+  inverse,
+  padAnsi,
+  primaryBorder,
+  secondaryBorder,
+  tonePill,
+  truncateAnsi,
+  visibleLength,
+} from "./ansi.ts";
+import { ctaForEntry, formatCtaBanner, type TaskCta } from "./cta.ts";
 import { selectedFixPickerCount, type FixPickerState } from "./fix-picker.ts";
-import { formatTaskCard, isTaskActive, isTaskAwaitingInput, type DashboardEntry } from "./model.ts";
+import { formatTimestamp, renderFooterBar, type FooterOptions } from "./footer.ts";
+import { applyHelpOverlay } from "./help-overlay.ts";
+import { formatTaskCard, type DashboardEntry } from "./model.ts";
+import { spinnerFrame } from "./spinner.ts";
 import {
   PREVIEW_TABS,
   clampViewport,
   ensureSelectionVisible,
+  previewBodyHeight,
   tabLabel,
   taskCardViewportHeight,
   viewportSlice,
   type PreviewTab,
 } from "./view.ts";
+
+export { formatTimestamp };
 
 export interface DashboardPreview {
   tab: PreviewTab;
@@ -25,6 +43,10 @@ export interface DashboardSnapshot {
   preview: DashboardPreview;
   /** Open `f` checklist; replaces the preview body while selecting. */
   fixPicker?: FixPickerState | null;
+  /** Monotonic spinner tick; only running cards consume it. */
+  spinnerTick?: number;
+  /** Alternate spelling for the help overlay; also accepted on the view. */
+  helpOpen?: boolean;
 }
 
 export interface DashboardViewState {
@@ -33,6 +55,8 @@ export interface DashboardViewState {
   previewOffset: number;
   tab: PreviewTab;
   lastRefreshed: Date | string | null;
+  /** Centered `h` help overlay is open. */
+  helpOpen?: boolean;
 }
 
 export interface DashboardDimensions {
@@ -40,78 +64,6 @@ export interface DashboardDimensions {
   rows: number;
 }
 
-export const FOOTER_LEGEND =
-  "j/k select  J/K scroll  1/2/3/4 tab  a attach  m merge  s start/stop  r retry  v review  f fix  c clean  w walk  d diffs  ? ask  R refresh  q quit";
-
-interface FooterBinding {
-  key: string;
-  label?: string;
-}
-
-function answerBinding(show: boolean): FooterBinding[] {
-  return show ? [{ key: "A", label: "answer" }] : [];
-}
-
-function fullFooter(action: string, showAnswer: boolean): FooterBinding[] {
-  return [
-    { key: "j/k", label: "select" },
-    { key: "J/K", label: "scroll" },
-    { key: "1/2/3/4", label: "tab" },
-    { key: "a", label: "attach" },
-    { key: "m", label: "merge" },
-    { key: "s", label: action },
-    { key: "r", label: "retry" },
-    { key: "v", label: "review" },
-    { key: "f", label: "fix" },
-    { key: "c", label: "clean" },
-    { key: "w", label: "walk" },
-    { key: "d", label: "diffs" },
-    { key: "?", label: "ask" },
-    ...answerBinding(showAnswer),
-    { key: "R", label: "refresh" },
-    { key: "q", label: "quit" },
-  ];
-}
-
-function compactFooter(action: string, showAnswer: boolean): FooterBinding[] {
-  return [
-    { key: "j/k", label: "select" },
-    { key: "J/K", label: "scroll" },
-    { key: "1/2/3/4", label: "tab" },
-    { key: "a m s", label: action },
-    { key: showAnswer ? "r v f c A" : "r v f c", label: "actions" },
-    { key: "w d ?", label: "walk/diffs/ask" },
-    { key: "R", label: "refresh" },
-    { key: "q", label: "quit" },
-  ];
-}
-
-function minimalFooter(action: string, showAnswer: boolean): FooterBinding[] {
-  return [
-    { key: "j/k", label: "select" },
-    { key: "J/K" },
-    { key: "1/2/3/4" },
-    { key: "a" },
-    { key: "m" },
-    { key: "s", label: action },
-    { key: "r v f c" },
-    { key: "w" },
-    { key: "d" },
-    { key: "?" },
-    ...answerBinding(showAnswer),
-    { key: "R" },
-    { key: "q", label: "quit" },
-  ];
-}
-
-function bindingText(binding: FooterBinding): string {
-  const key = bold(binding.key);
-  return binding.label === undefined ? key : `${key} ${dim(binding.label)}`;
-}
-
-function legendText(bindings: FooterBinding[], separator: string): string {
-  return bindings.map(bindingText).join(separator);
-}
 
 function joinSides(left: string, right: string, width: number): string {
   if (width <= 0) return "";
@@ -167,9 +119,10 @@ function renderTaskPane(
     snapshot.entries.length,
   );
   const visible = viewportSlice(snapshot.entries, offset, cardHeight);
+  const frame = spinnerFrame(snapshot.spinnerTick ?? 0);
   for (let i = 0; i < visible.length; i++) {
     const index = offset + i;
-    const card = formatTaskCard(visible[i]!, width, index === view.selectedIndex);
+    const card = formatTaskCard(visible[i]!, width, index === view.selectedIndex, frame);
     lines.push(card[0], card[1]);
   }
   return lines.slice(0, height);
@@ -254,37 +207,46 @@ function renderPreviewTabs(
   offset: number,
   height: number,
 ): string {
-  const parts = PREVIEW_TABS.map((candidate, index) => {
-    const text = `${candidate === tab ? "▸" : " "}${index + 1} ${tabLabel(candidate)}`;
-    return candidate === tab ? bold(underline(text)) : dim(text);
-  });
+  const raw = PREVIEW_TABS.map((candidate, index) => ` ${index + 1} ${tabLabel(candidate)} `);
+  const activeIndex = PREVIEW_TABS.indexOf(tab);
   const range =
     lineCount === 0
       ? ""
       : `${Math.min(lineCount, offset + 1)}-${Math.min(lineCount, offset + Math.max(1, height))}/${lineCount}`;
-  // Four full tab labels need most of a narrow preview pane. Tighten the
-  // separators before truncating a label, and drop the scroll range only
-  // when even the tightest full row plus range cannot fit.
-  const activeIndex = PREVIEW_TABS.indexOf(tab);
-  const tightParts = parts.map((part, index) => (index === activeIndex ? ` ${part}` : part));
-  const variants = [parts.join("  "), parts.join(" "), tightParts.join("")];
+  // Keep all four tab names readable on narrow panes: close the separators
+  // first, then shorten/drop the scroll range. Labels are never truncated
+  // unless the pane is narrower than the labels themselves.
+  const variant = (separator: string, trimInactive: boolean): { plain: string; render: () => string } => {
+    const parts = raw.map((text, index) =>
+      index === activeIndex || !trimInactive ? text : text.trimEnd(),
+    );
+    return {
+      plain: parts.join(separator),
+      render: () =>
+        parts
+          .map((text, index) => {
+            const styled = index === activeIndex ? tonePill(text, "neutral") : dim(text);
+            return styled + (separator !== "" && index < parts.length - 1 ? separator : "");
+          })
+          .join(""),
+    };
+  };
+  const variants = [
+    variant(" ", false),
+    variant("", false),
+    variant("", true),
+  ];
+  const fitsWith = (candidate: { plain: string }, marker: string): boolean =>
+    visibleLength(candidate.plain) + (marker === "" ? 0 : 1 + visibleLength(marker)) <= width;
   if (range !== "") {
-    const withRange = variants.find(
-      (labels) => visibleLength(labels) + 1 + visibleLength(range) <= width,
-    );
-    if (withRange !== undefined) return joinSides(withRange, dim(range), width);
-    // On narrow panes keep the full tab names and shorten the range marker
-    // (first visible line / total) rather than truncating a tab label.
+    const withRange = variants.find((candidate) => fitsWith(candidate, range));
+    if (withRange !== undefined) return joinSides(withRange.render(), dim(range), width);
     const compactRange = `${Math.min(lineCount, offset + 1)}/${lineCount}`;
-    const withCompact = variants.find(
-      (labels) => visibleLength(labels) + 1 + compactRange.length <= width,
-    );
-    if (withCompact !== undefined) return joinSides(withCompact, dim(compactRange), width);
-    const labelsOnly = variants.find((labels) => visibleLength(labels) <= width);
-    return fitAnsi(labelsOnly ?? variants[variants.length - 1]!, width);
+    const withCompact = variants.find((candidate) => fitsWith(candidate, compactRange));
+    if (withCompact !== undefined) return joinSides(withCompact.render(), dim(compactRange), width);
   }
-  const labelsOnly = variants.find((labels) => visibleLength(labels) <= width);
-  return fitAnsi(labelsOnly ?? variants[variants.length - 1]!, width);
+  const labelsOnly = variants.find((candidate) => visibleLength(candidate.plain) <= width);
+  return fitAnsi((labelsOnly ?? variants[variants.length - 1]!).render(), width);
 }
 
 function renderPreviewDivider(width: number): string {
@@ -437,10 +399,11 @@ function renderPreviewPane(
   slug: string | null,
   width: number,
   height: number,
-  fixPicker?: FixPickerState | null,
+  fixPicker: FixPickerState | null,
+  cta: TaskCta | null,
 ): string[] {
   if (height <= 0) return [];
-  const bodyHeight = Math.max(0, height - 2);
+  const bodyHeight = previewBodyHeight(height);
   const pickerBody = fixPicker ? fixPickerBody(fixPicker, width) : null;
   const body = pickerBody ? pickerBody.lines : previewBodyLines(preview, slug, width);
   const offset = clampViewport(view.previewOffset, body.length, bodyHeight);
@@ -448,6 +411,7 @@ function renderPreviewPane(
     renderPreviewTabs(preview.tab, width, body.length, offset, bodyHeight),
   ];
   if (height >= 2) lines.push(renderPreviewDivider(width));
+  if (height >= 3) lines.push(formatCtaBanner(cta, width));
 
   for (const line of viewportSlice(body, offset, bodyHeight)) lines.push(line);
   return lines;
@@ -456,45 +420,24 @@ function renderPreviewPane(
 /** Footer while the `f` checklist owns the keyboard. */
 function renderFixPickerFooter(width: number): string {
   const bindings = [
-    { key: "J/K", label: "scroll" },
-    { key: "space", label: "toggle" },
-    { key: "a", label: "all" },
-    { key: "enter", label: "fix" },
+    `${bold("J/K")} ${dim("scroll")}`,
+    `${bold("space")} ${dim("toggle")}`,
+    `${bold("a")} ${dim("all")}`,
+    `${bold("enter")} ${dim("fix")}`,
   ];
-  return joinSides(legendText(bindings, "  "), dim("esc cancel"), width);
+  return joinSides(bindings.join("  "), dim("esc cancel"), width);
 }
 
-/** Local HH:MM:SS timestamp for the footer. */
-export function formatTimestamp(value: Date | string | null): string {
-  if (value === null) return "--:--:--";
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "--:--:--";
-  return date.toTimeString().slice(0, 8);
-}
-
+/** Backwards-compatible footer entry point used by tests and view callers. */
 export function renderFooter(
   width: number,
   lastRefreshed: Date | string | null,
-  taskAction = "start/stop",
-  showAnswer = false,
+  cta: TaskCta | string | null = null,
+  opts: FooterOptions = {},
 ): string {
-  if (width <= 0) return "";
-  const right = dim(`updated ${formatTimestamp(lastRefreshed)}`);
-  const candidates = [
-    { bindings: fullFooter(taskAction, showAnswer), separator: "  " },
-    { bindings: compactFooter(taskAction, showAnswer), separator: "  " },
-    { bindings: minimalFooter(taskAction, showAnswer), separator: " " },
-  ];
-  const chosen =
-    candidates.find(({ bindings, separator }) => {
-      const plainLength = bindings.reduce(
-        (sum, binding) =>
-          sum + visibleLength(binding.key) + (binding.label === undefined ? 0 : 1 + visibleLength(binding.label)),
-        0,
-      ) + separator.length * Math.max(0, bindings.length - 1);
-      return plainLength + visibleLength(right) + 1 <= width;
-    }) ?? candidates[candidates.length - 1]!;
-  return joinSides(legendText(chosen.bindings, chosen.separator), right, width);
+  const resolved = cta !== null && typeof cta === "object" ? cta : null;
+  const options = typeof cta === "string" ? { ...opts, actionLabel: cta } : opts;
+  return renderFooterBar(width, lastRefreshed, resolved, options);
 }
 
 export interface DashboardLayout {
@@ -541,6 +484,7 @@ export function renderDashboard(
   if (rows < 2 || columns < 10) return renderTooSmall(columns, rows);
 
   const selected = snapshot.entries[view.selectedIndex];
+  const cta = selected === undefined ? null : ctaForEntry(selected);
   const leftLines = renderTaskPane(snapshot, view, left, contentRows);
   const rightLines = renderPreviewPane(
     snapshot.preview,
@@ -549,28 +493,32 @@ export function renderDashboard(
     right,
     contentRows,
     snapshot.fixPicker ?? null,
+    cta,
   );
 
   const leftTitle = `Tasks (${snapshot.entries.length})${snapshot.error ? " !" : ""}`;
   const rightTitle = `Preview: ${snapshot.fixPicker ? "Fix findings" : tabLabel(view.tab)}`;
   const out: string[] = [
-    dim(`┌${borderSegment(left, leftTitle)}┬${borderSegment(right, rightTitle)}┐`),
+    primaryBorder(`╭${borderSegment(left, leftTitle)}┬${borderSegment(right, rightTitle)}╮`),
   ];
   for (let i = 0; i < contentRows; i++) {
     out.push(
-      `${dim("│")}${fitAnsi(leftLines[i] ?? "", left)}${dim("│")}${fitAnsi(rightLines[i] ?? "", right)}${dim("│")}`,
+      `${secondaryBorder("│")}${fitAnsi(leftLines[i] ?? "", left)}${secondaryBorder("│")}${fitAnsi(rightLines[i] ?? "", right)}${secondaryBorder("│")}`,
     );
   }
   if (rows >= 2) {
-    const taskAction = selected === undefined ? "start/stop" : isTaskActive(selected.task) ? "stop" : "start";
-    const showAnswer = selected !== undefined && isTaskAwaitingInput(selected.task);
+    // The bottom edge has no pane junction, so its interior is one cell
+    // wider than the top edge's left+right segments.
+    const footerWidth = inner + 1;
     const footer = snapshot.fixPicker
-      ? renderFixPickerFooter(inner)
-      : renderFooter(inner, view.lastRefreshed, taskAction, showAnswer);
-    out.push(`${dim("└")}${fitAnsi(footer, inner)}${dim("┘")}`);
+      ? renderFixPickerFooter(footerWidth)
+      : renderFooterBar(footerWidth, view.lastRefreshed, cta);
+    out.push(primaryBorder(`╰${fitAnsi(footer, footerWidth)}╯`));
   }
   while (out.length < rows) out.push(fitAnsi("", columns));
-  return out.slice(0, rows).map((line) =>
+  const helpOpen = snapshot.helpOpen === true || view.helpOpen === true;
+  const composed = helpOpen ? applyHelpOverlay(out, columns, rows) : out;
+  return composed.slice(0, rows).map((line) =>
     visibleLength(line) > columns ? fitAnsi(line, columns) : padAnsi(line, columns),
   );
 }

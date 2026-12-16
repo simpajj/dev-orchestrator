@@ -70,7 +70,7 @@ test("dashboard card: running task renders two lines with the full slug and meta
   const first = stripVTControlCharacters(card[0]!);
   const second = stripVTControlCharacters(card[1]!);
   assert.ok(first.startsWith("▸ ● alpha"));
-  assert.ok(second.startsWith("    running · review: done · "));
+  assert.ok(second.startsWith("     RUNNING   review: done · "));
   assert.match(second, / · \$0\.4200 · 51\.3k/);
   assert.ok(card[0]!.includes("\x1b[48;5;236m"), "selected card has a full-width highlight");
   assert.ok(card[0]!.includes("\x1b[1m"), "selected slug is bold");
@@ -197,14 +197,14 @@ test("dashboard card: metadata uses duration when available and tokens otherwise
     outcome: "interrupted",
     usage: { ...emptyUsage(), costUsd: 3.42, totalTokens: 87_600_000, turns: 4 },
   });
-  assert.equal(taskMetadata(interrupted), "interrupted · review: – · $3.42 · 87.6m");
+  assert.equal(taskMetadata(interrupted), "review: – · $3.42 · 87.6m");
   assert.equal(formatDuration(87.6 * 60_000), "87.6m");
 
   const tokensOnly = entry({
     task: task({ id: "beta" }),
     usage: { ...emptyUsage(), costUsd: 0.5, totalTokens: 12_300, turns: 2 },
   });
-  assert.equal(taskMetadata(tokensOnly), "running · review: – · $0.5000 · 12.3k");
+  assert.equal(taskMetadata(tokensOnly), "review: – · $0.5000 · 12.3k");
 });
 
 test("dashboard card: newline-joined row and review label stay compatible", () => {

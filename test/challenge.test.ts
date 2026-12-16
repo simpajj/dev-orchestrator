@@ -375,7 +375,7 @@ test("challenge config and dashboard/status labels surface the verdict", () => {
     live: null,
   };
   assert.match(taskMetadata(entry), /challenge: weak_tests/);
-  assert.match(taskMetadata(entry), /^completed · review: – · challenge: weak_tests · – · –$/);
+  assert.match(taskMetadata(entry), /^review: – · challenge: weak_tests · – · –$/);
 });
 
 test("surviving-mutants artifact keeps file:line, snippet and status for retry", () => {

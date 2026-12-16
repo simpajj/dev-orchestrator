@@ -6,6 +6,7 @@ import {
   bold,
   colorEnabled,
   colorizeMarker,
+  colorizeSpinner,
   dim,
   inverse,
   padAnsi,
@@ -13,6 +14,7 @@ import {
   truncateAnsi,
   visibleLength,
 } from "./ansi.ts";
+import { formatPill, taskPill } from "./pill.ts";
 
 /** Every task card occupies exactly two terminal lines. */
 export const TASK_CARD_HEIGHT = 2;
@@ -151,13 +153,13 @@ function usageFields(entry: DashboardEntry): [string, string] {
 }
 
 /**
- * Dimmed second line: status · review state · cost · duration (or tokens).
- * Example: "interrupted · review: – · $3.42 · 87.6m".
+ * Secondary metadata for a card's second line: review state · challenge
+ * verdict (when present) · cost · duration (or tokens). The state itself is
+ * a pill badge, not plain text, so it is deliberately absent here.
  */
 export function taskMetadata(entry: DashboardEntry): string {
-  const status = taskStatusView(entry).label;
   const [cost, measure] = usageFields(entry);
-  const parts = [status, `review: ${reviewStatusLabel(entry.task)}`];
+  const parts = [`review: ${reviewStatusLabel(entry.task)}`];
   if (entry.task.challenge) parts.push(`challenge: ${challengeStatusLabel(entry.task)}`);
   parts.push(cost, measure);
   return parts.join(META_SEPARATOR);
@@ -167,10 +169,19 @@ export function taskMetadata(entry: DashboardEntry): string {
 export const formatTaskMetadata = taskMetadata;
 export const formatTaskMeta = taskMetadata;
 
-function cardLineOne(entry: DashboardEntry, width: number, selected: boolean): string {
+function cardLineOne(
+  entry: DashboardEntry,
+  width: number,
+  selected: boolean,
+  spinner?: string,
+): string {
   const status = taskStatusView(entry);
   const marker = selected ? STATUS_MARKERS.selected : " ";
-  const prefix = `${marker} ${colorizeMarker(status.marker)} `;
+  const statusGlyph =
+    entry.task.status === "running" && spinner !== undefined
+      ? colorizeSpinner(spinner)
+      : colorizeMarker(status.marker);
+  const prefix = `${marker} ${statusGlyph} `;
   if (width < CARD_PREFIX_WIDTH) return padAnsi(truncateAnsi(prefix, width), width);
 
   const slug = truncateAnsi(entry.task.id, width - CARD_PREFIX_WIDTH);
@@ -182,10 +193,13 @@ function cardLineOne(entry: DashboardEntry, width: number, selected: boolean): s
   return padAnsi(prefix + styledSlug, width);
 }
 
-function cardLineTwo(entry: DashboardEntry, width: number): string {
+function cardLineTwo(entry: DashboardEntry, width: number, selected: boolean): string {
   if (width <= META_INDENT.length) return padAnsi(dim(truncateAnsi(META_INDENT, width)), width);
-  const metadata = truncateAnsi(taskMetadata(entry), width - META_INDENT.length);
-  return padAnsi(META_INDENT + dim(metadata), width);
+  const available = width - META_INDENT.length;
+  const pill = formatPill(taskPill(entry), selected);
+  const metadata = dim(taskMetadata(entry));
+  const body = truncateAnsi(`${pill}  ${metadata}`, available);
+  return padAnsi(META_INDENT + body, width);
 }
 
 /** Two-line task card; both lines are exactly `width` visible columns. */
@@ -193,10 +207,11 @@ export function formatTaskCard(
   entry: DashboardEntry,
   width: number,
   selected: boolean,
+  spinnerFrame?: string,
 ): [string, string] {
   const usable = Math.max(0, Math.floor(width));
-  const first = cardLineOne(entry, usable, selected);
-  const second = cardLineTwo(entry, usable);
+  const first = cardLineOne(entry, usable, selected, spinnerFrame);
+  const second = cardLineTwo(entry, usable, selected);
   if (!selected || !colorEnabled()) return [first, second];
   return [selectedBackground(first), selectedBackground(second)];
 }
@@ -205,8 +220,13 @@ export function formatTaskCard(
  * Newline-joined card. Kept as the row-oriented spelling for callers that
  * consume a task as one string.
  */
-export function formatTaskRow(entry: DashboardEntry, width: number, selected: boolean): string {
-  return formatTaskCard(entry, width, selected).join("\n");
+export function formatTaskRow(
+  entry: DashboardEntry,
+  width: number,
+  selected: boolean,
+  spinnerFrame?: string,
+): string {
+  return formatTaskCard(entry, width, selected, spinnerFrame).join("\n");
 }
 
 /** Alias that returns the two lines directly. */

@@ -15,6 +15,7 @@ import {
   type DashboardSnapshot,
   type DashboardViewState,
 } from "../src/lib/dashboard/render.ts";
+import { previewBodyHeight } from "../src/lib/dashboard/view.ts";
 
 function task(id: string, status: Task["status"] = "stopped"): Task {
   return {
@@ -78,8 +79,9 @@ test("dashboard render: every frame line has the terminal width and row count", 
   assert.match(plain[0]!, /Preview: Logs/);
   assert.match(plain[23]!, /updated \d\d:\d\d:\d\d/);
   assert.match(plain[23]!, /q quit/);
-  assert.match(plain[23]!, /s stop/);
-  assert.match(plain[1]!, /6(?:-25)?\/30/);
+  assert.match(plain[23]!, /\bs\b/);
+  assert.match(plain[23]!, /h help/);
+  assert.match(plain[1]!, /6(?:-\d+)?\/30/);
 
   const red = frame.find((line) => stripVTControlCharacters(line).includes("red line"));
   assert.ok(red, "preview content should be visible");
@@ -170,7 +172,7 @@ test("dashboard render: fix picker scrolls to keep the cursor visible", () => {
   const dimensions = { columns: 90, rows: 16 };
   const layout = dashboardLayout(dimensions);
   const body = fixPickerBody(picker, layout.right);
-  const offset = fixPickerViewportOffset(body, 0, layout.contentRows - 2);
+  const offset = fixPickerViewportOffset(body, 0, previewBodyHeight(layout.contentRows));
   const snapshot: DashboardSnapshot = {
     entries: [entry("alpha")],
     preview: { tab: "review", lines: [] },
@@ -196,9 +198,9 @@ test("dashboard render: tasks render as 2-line cards with no table header", () =
   const plain = frame.map(stripVTControlCharacters);
 
   assert.ok(plain[1]!.includes("▸ ✓ alpha"));
-  assert.ok(plain[2]!.includes("    completed · review: – · $0.1000 · 1.2k"));
+  assert.ok(plain[2]!.includes("     READY   review: – · $0.1000 · 1.2k"));
   assert.ok(plain[3]!.includes("  ✓ beta"));
-  assert.ok(plain[4]!.includes("    completed · review: – · $0.1000 · 1.2k"));
+  assert.ok(plain[4]!.includes("     READY   review: – · $0.1000 · 1.2k"));
   const text = plain.join("\n");
   assert.doesNotMatch(text, /TASK\s+STATUS\s+REVIEW\s+USAGE/);
 });
@@ -222,24 +224,24 @@ test("dashboard render: task-list viewport uses complete 2-line cards", () => {
   assert.doesNotMatch(text, /task-1/);
   assert.doesNotMatch(text, /task-6/);
   assert.match(plain[1]!, /task-2/);
-  assert.match(plain[2]!, /completed/);
+  assert.match(plain[2]!, /READY/);
   assert.match(plain[7]!, /task-5/);
-  assert.match(plain[8]!, /completed/);
+  assert.match(plain[8]!, /READY/);
 });
 
-test("dashboard render: active tab is bold+underlined, inactive tabs are dim, and a divider separates content", () => {
+test("dashboard render: active tab is a filled pill, inactive tabs are dim, and a divider separates content", () => {
   const snapshot: DashboardSnapshot = {
     entries: [entry("alpha")],
     preview: { tab: "diff", lines: ["diff --stat output"] },
   };
   const frame = renderDashboard(snapshot, view({ tab: "diff" }), { columns: 70, rows: 12 });
   const tabs = frame[1]!;
-  assert.ok(tabs.includes("\x1b[1m"));
-  assert.ok(tabs.includes("\x1b[4m"));
+  assert.ok(tabs.includes("\x1b[48;5;"), "active tab is a filled pill");
+  assert.ok(tabs.includes("\x1b[1m"), "pill text is bold");
   assert.ok(tabs.includes("\x1b[2m"), "inactive tabs and range are dimmed");
 
   const plainTabs = stripVTControlCharacters(tabs);
-  assert.match(plainTabs, /▸2 Diff/);
+  assert.match(plainTabs, /2 Diff/);
   assert.match(plainTabs, /1 Logs/);
   assert.match(plainTabs, /3 Review/);
 
@@ -247,7 +249,8 @@ test("dashboard render: active tab is bold+underlined, inactive tabs are dim, an
   assert.match(segments[2]!, /^─+$/);
   assert.ok(segments[2]!.length > 10, "divider spans the preview pane");
   assert.match(stripVTControlCharacters(frame[0]!), /Preview: Diff/);
-  assert.match(stripVTControlCharacters(frame[11]!), /s start/);
+  assert.match(stripVTControlCharacters(frame[11]!), /q quit/);
+  assert.match(stripVTControlCharacters(frame[11]!), /h help/);
 });
 
 test("dashboard render: NO_COLOR removes color and selection background but keeps styling", () => {
@@ -349,7 +352,8 @@ test("dashboard render: A answer appears only when the selected task needs input
     preview: { tab: "logs", lines: ["preview"] },
   };
   const waitingFrame = renderDashboard(waiting, view(), { columns: 200, rows: 12 });
-  assert.match(stripVTControlCharacters(waitingFrame[11]!), /A answer/);
+  assert.match(stripVTControlCharacters(waitingFrame[3]!), /NEEDS INPUT/);
+  assert.match(stripVTControlCharacters(waitingFrame[3]!), /\[A\] Answer/);
   assert.match(stripVTControlCharacters(waitingFrame[1]!), /\? blocked/);
 });
 
@@ -366,7 +370,8 @@ test("dashboard render: footer keys are bold, labels are dim, and timestamp stay
   assert.match(stripVTControlCharacters(footer), /q quit/);
 
   const narrow = renderFooter(80, new Date("2026-01-01T12:34:56Z"), "stop");
-  assert.match(narrow, /\x1b\[1mj\/k\x1b\[22m \x1b\[2mselect\x1b\[22m/);
+  assert.match(narrow, /\x1b\[1mj\/k\x1b\[22m/);
+  assert.match(narrow, /\x1b\[1ms\x1b\[22m/);
   assert.match(narrow, /\x1b\[2mupdated \d\d:\d\d:\d\d\x1b\[22m/);
 });
 
@@ -399,7 +404,7 @@ test("dashboard render: Walkthrough is the fourth preview tab", () => {
   };
   const frame = renderDashboard(snapshot, view({ tab: "walkthrough" }), { columns: 96, rows: 14 });
   const tabs = stripVTControlCharacters(frame[1]!);
-  assert.match(tabs, /▸4 Walkthrough/);
+  assert.match(tabs, /4 Walkthrough/);
   assert.match(tabs, /1 Logs/);
   assert.match(tabs, /2 Diff/);
   assert.match(tabs, /3 Review/);
@@ -426,4 +431,55 @@ test("dashboard render: Walkthrough is the fourth preview tab", () => {
   const narrowTabs = stripVTControlCharacters(narrow[1]!);
   assert.match(narrowTabs, /4 Walkthrough/);
   assert.match(narrowTabs, /6\/30/);
+});
+
+test("dashboard chrome: rounded borders, CTA row under the divider, and CTA-aware body math", () => {
+  const previewLines = Array.from({ length: 30 }, (_, i) => `line ${i}`);
+  const snapshot: DashboardSnapshot = {
+    entries: [entry("alpha", "running")],
+    preview: { tab: "logs", lines: previewLines },
+  };
+  const dimensions = { columns: 80, rows: 24 };
+  const frame = renderDashboard(snapshot, view({ previewOffset: 5 }), dimensions);
+  const plain = frame.map(stripVTControlCharacters);
+
+  // Rounded primary chrome with a junction; secondary vertical borders dim.
+  assert.ok(plain[0]!.startsWith("╭─ Tasks (1)"));
+  assert.ok(plain[0]!.endsWith("╮"));
+  assert.match(plain[0]!, /┬/);
+  assert.ok(frame[0]!.includes("\x1b[38;5;39m"), "primary border is subtly accented");
+  assert.ok(frame[1]!.includes("\x1b[2m│"), "pane borders are dim");
+  assert.ok(plain[23]!.startsWith("╰"));
+  assert.ok(plain[23]!.endsWith("╯"));
+
+  // Tab bar, divider, CTA strip, then the scrollable body.
+  assert.match(plain[1]!, /1 Logs/);
+  assert.match(plain[2]!, /│─+│$/);
+  assert.ok(plain[3]!.includes("RUNNING"), "CTA strip sits directly under the divider");
+  assert.ok(plain[3]!.includes("[a] Attach"));
+  assert.ok(plain[3]!.includes("[s] Stop"));
+  assert.match(plain[4]!, /line 5/, "preview offset starts at the first body row");
+  assert.match(plain[22]!, /line 23/, "banner + chrome leave 19 scrollable rows");
+  assert.doesNotMatch(plain[22]!, /line 24/);
+
+  // Every frame line is still exactly the terminal width.
+  for (const line of frame) assert.equal(visibleLength(line), 80);
+});
+
+test("dashboard render: h help overlay replaces the frame with grouped keybindings", () => {
+  const snapshot: DashboardSnapshot = {
+    entries: [entry("alpha", "awaiting_approval")],
+    preview: { tab: "logs", lines: ["preview"] },
+  };
+  const frame = renderDashboard(snapshot, view({ helpOpen: true }), { columns: 80, rows: 24 });
+  assert.equal(frame.length, 24);
+  for (const line of frame) assert.equal(visibleLength(line), 80);
+  const text = frame.map(stripVTControlCharacters).join("\n");
+  for (const title of ["Navigation", "Task Actions", "Review & Walkthrough", "Plan & Input"]) {
+    assert.match(text, new RegExp(title));
+  }
+  assert.match(text, /p, P\s+Edit \/ approve plan \(awaiting approval\)/);
+  assert.match(text, /q, Ctrl-C\s+Quit dev ui/);
+  assert.match(text, /╭─ Help /);
+  assert.match(text, /╰─+╯/);
 });

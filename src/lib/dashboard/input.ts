@@ -9,7 +9,9 @@ export type DashboardCommand =
   | "retry"
   | "clean"
   | "answer"
-  | "walkthrough";
+  | "walkthrough"
+  | "plan"
+  | "approve";
 
 export interface DashboardKey {
   sequence?: string | undefined;
@@ -40,9 +42,16 @@ export type DashboardAction =
   | { type: "diff-digit"; digit: number }
   | { type: "diff-commit" }
   | { type: "diff-cancel" }
+  | { type: "help-toggle" }
+  | { type: "help-close" }
   | { type: "none" };
 
 /** J/K and PageUp/PageDown move a screenful at a time. */
+export const PLAN_NOT_READY_NOTICE =
+  "Plan actions are available when the selected task is awaiting approval.";
+export const APPROVE_NOT_READY_NOTICE =
+  "Plan approval is available when the selected task is awaiting approval.";
+
 export const PAGE_SCROLL_LINES = 10;
 /** Mouse wheel events are finer-grained than a page. */
 export const WHEEL_SCROLL_LINES = 3;
@@ -60,6 +69,10 @@ export interface DashboardKeyContext {
   taskActive?: boolean;
   /** Selected task is blocked on ask_human, so `A` means answer. */
   taskNeedsInput?: boolean;
+  /** Selected task is awaiting plan approval, so `p`/`P` dispatch plan actions. */
+  taskAwaitingApproval?: boolean;
+  /** The `h` help overlay is open: h/Esc/q dismiss it without quitting. */
+  helpOpen?: boolean;
   /** Selected task's latest implementation run is an interactive session. */
   taskInteractive?: boolean;
   /** Latest review produced blocking findings, so `f` can dispatch a fix. */
@@ -84,6 +97,19 @@ export function keyToAction(
   const name = key.name ?? "";
 
   if (sequence === "\u0003" || (key.ctrl === true && name === "c")) return { type: "quit" };
+
+  // The help overlay owns the keyboard until dismissed. `q` closes the
+  // overlay instead of quitting dev ui; Ctrl-C above still exits.
+  if (context.helpOpen === true) {
+    const dismiss =
+      sequence === "\u001b" ||
+      name === "escape" ||
+      sequence === "h" ||
+      (name === "h" && !key.ctrl && !key.meta) ||
+      sequence === "q" ||
+      (name === "q" && !key.ctrl && !key.meta);
+    return dismiss ? { type: "help-close" } : { type: "none" };
+  }
 
   // Review-fix checklist: movement and toggles belong to the picker until
   // Enter (dispatch) or Escape/q (cancel).
@@ -115,6 +141,9 @@ export function keyToAction(
   }
 
   if (sequence === "q" || (name === "q" && !key.ctrl && !key.meta)) return { type: "quit" };
+  if (sequence === "h" || (name === "h" && !key.ctrl && !key.meta)) {
+    return { type: "help-toggle" };
+  }
   if (sequence === "R" || (name === "r" && key.shift === true && !key.ctrl && !key.meta)) {
     return { type: "refresh" };
   }
@@ -147,6 +176,16 @@ export function keyToAction(
   const char = sequence.length === 1 ? sequence : name.length === 1 ? name : "";
   if (!key.ctrl && !key.meta && char === "s") {
     return { type: "command", command: context.taskActive === true ? "stop" : "start" };
+  }
+  if (!key.ctrl && !key.meta && char === "p" && key.shift !== true) {
+    return context.taskAwaitingApproval === true
+      ? { type: "command", command: "plan" }
+      : { type: "notice", message: PLAN_NOT_READY_NOTICE };
+  }
+  if (!key.ctrl && !key.meta && (sequence === "P" || (name === "p" && key.shift === true))) {
+    return context.taskAwaitingApproval === true
+      ? { type: "command", command: "approve" }
+      : { type: "notice", message: APPROVE_NOT_READY_NOTICE };
   }
   if (!key.ctrl && !key.meta && char === "v") {
     return { type: "review" };

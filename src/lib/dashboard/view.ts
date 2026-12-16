@@ -13,6 +13,32 @@ export function isPreviewTab(value: string): value is PreviewTab {
   return (PREVIEW_TABS as readonly string[]).includes(value);
 }
 
+/** Preview chrome rows above the scrollable body: tab bar, divider, CTA strip. */
+export const PREVIEW_TAB_ROWS = 1;
+export const PREVIEW_DIVIDER_ROWS = 1;
+export const CTA_BANNER_ROWS = 1;
+export const PREVIEW_HEADER_ROWS = PREVIEW_TAB_ROWS + PREVIEW_DIVIDER_ROWS + CTA_BANNER_ROWS;
+
+/**
+ * Scrollable preview body height inside the bordered content area. The CTA
+ * banner directly below the tab divider is part of the fixed chrome, so it
+ * must never be counted as a scrollable line.
+ */
+export function previewBodyHeight(
+  contentRows: number,
+  headerRows = PREVIEW_HEADER_ROWS,
+): number {
+  return Math.max(0, Math.floor(contentRows) - Math.max(0, Math.floor(headerRows)));
+}
+
+/** Same math from a full terminal height (`rows - top/bottom borders`). */
+export function previewBodyRows(
+  terminalRows: number,
+  headerRows = PREVIEW_HEADER_ROWS,
+): number {
+  return previewBodyHeight(Math.max(0, Math.floor(terminalRows) - 2), headerRows);
+}
+
 export function tabLabel(tab: PreviewTab): string {
   switch (tab) {
     case "logs":

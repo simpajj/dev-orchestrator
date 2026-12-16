@@ -441,12 +441,37 @@ dev ui [--repo <path>]
     every project like dev list. --repo scopes it to one project from
     anywhere.
 
-    The left pane lists task slug, status marker, review status, challenge
-    verdict (when present) and captured cost/usage. The right pane previews the selected task on one of four
+    The left pane renders two-line task cards: a compact color-coded pill
+    (RUNNING, PLAN, BLOCKING, READY, MERGED, ...) followed by secondary
+    metadata — review status, challenge verdict when present, cost and
+    duration. Running cards animate a single-width braille spinner on a
+    lightweight ~120ms timer that exists only while at least one task is
+    running. The right pane previews the selected task on one of four
     tabs: Logs (dev logs), Diff (dev diff --stat), Review (dev review), or
     Walkthrough (the cached dev walkthrough). The task list and active
     preview refresh every 2 seconds; selection and preview scroll are
     preserved where possible.
+
+    The preview opens with a contextual CTA strip directly under the tab
+    divider. It names the single highest-priority next state and its
+    recommended keys:
+
+      NEEDS INPUT        [A] Answer
+      PLAN READY         [p] Edit plan  [P] Approve & run
+      <N> BLOCKING FINDINGS  [f] Fix findings  [3] Review
+      STALLED/FAILED     [r] Retry  [a] Attach  [c] Clean
+      RUNNING            [a] Attach  [s] Stop
+      READY TO MERGE     [m] Merge  [w] Walkthrough  [c] Clean
+      NEW/STOPPED        [s] Start  [a] Attach  [c] Clean
+
+    The footer is a scannable bar rather than a wall of shortcuts: core
+    navigation (j/k, 1-4), primary actions (a, m, s, r, f, c), h help and
+    q quit, with the dimmed updated HH:MM:SS timestamp on the right.
+    CTA-only recommendations (A, p/P, 3, w) join the bar so the accent
+    highlight is always visible. Recommended keys use the CTA's accent
+    color and keys unavailable for the selected state are dimmed (for
+    example f without blocking findings, m while running/stalled, r while
+    running or cleanly completed).
 
     Keys:
       j/k, Up/Down          move task selection
@@ -468,21 +493,28 @@ dev ui [--repo <path>]
       d, d<N>               toggle all / one numbered walkthrough diff
       ?                     ask a cited question about the selected task
       A                     dev answer <slug> (only when the task needs input)
+      p                     dev plan <slug> --edit (awaiting approval only)
+      P                     dev approve <slug> (awaiting approval only)
+      h                     toggle a centered help overlay grouped into
+                            Navigation, Task Actions, Review & Walkthrough,
+                            and Plan & Input; h, Esc or q closes it
       R                     force refresh
-      q, Ctrl-C             quit
+      q, Ctrl-C             quit (with help open, q closes help first)
 
-    Mouse-wheel scrolling works in the preview pane; clicking a task card
-    selects it. Mouse clicks never dispatch actions. The dashboard is a
-    pure view/dispatcher: it reads tasks.json and invokes existing dev
-    commands, never mutating state directly. `f` shows a status message
-    instead of opening the checklist when the latest review has no blocking
-    findings. The checklist lists blocking and minor findings with their
-    suggested remediation; j/k moves, J/K scrolls long suggestions, and
-    unchecked findings are passed as --ignore. At least one blocking finding
-    must stay checked. Command dispatches (attach, merge, clean, answer, v,
-    f, walkthrough generation and Q&A) temporarily leave the alternate
-    screen, run with the terminal attached, and restore the dashboard when
-    they exit.
+    p/P dispatch interactively (leaving and restoring the alternate
+    screen); outside awaiting approval they show a clear status message
+    instead of acting. Mouse-wheel scrolling works in the preview pane;
+    clicking a task card selects it. Mouse clicks never dispatch actions.
+    The dashboard is a pure view/dispatcher: it reads tasks.json and
+    invokes existing dev commands, never mutating state directly. `f`
+    shows a status message instead of opening the checklist when the
+    latest review has no blocking findings. The checklist lists blocking
+    and minor findings with their suggested remediation; j/k moves, J/K
+    scrolls long suggestions, and unchecked findings are passed as
+    --ignore. At least one blocking finding must stay checked. Command
+    dispatches (attach, merge, clean, answer, p, P, v, f, walkthrough
+    generation and Q&A) temporarily leave the alternate screen, run with
+    the terminal attached, and restore the dashboard when they exit.
 ```
 
 ### Review and merge

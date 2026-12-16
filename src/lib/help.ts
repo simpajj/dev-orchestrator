@@ -647,6 +647,26 @@ refreshes every 2 seconds and the selected task's preview refreshes with
 it. The dashboard is a pure view/dispatcher: actions invoke the existing
 dev commands and never write tasks.json directly.
 
+Task cards are two lines: a color-coded state pill (RUNNING, PLAN,
+BLOCKING, READY, MERGED, ...), then secondary metadata (review status,
+challenge verdict when present, cost and duration). Running cards animate
+a braille spinner while at least one running task exists.
+
+The preview opens with a contextual CTA strip directly under the tab
+divider:
+  NEEDS INPUT        [A] Answer
+  PLAN READY         [p] Edit plan  [P] Approve & run
+  <N> BLOCKING FINDINGS  [f] Fix findings  [3] Review
+  STALLED/FAILED     [r] Retry  [a] Attach  [c] Clean
+  RUNNING            [a] Attach  [s] Stop
+  READY TO MERGE     [m] Merge  [w] Walkthrough  [c] Clean
+  NEW/STOPPED        [s] Start  [a] Attach  [c] Clean
+
+The footer keeps the scannable core: j/k select, 1-4 tab, a/m/s/r/f/c
+actions, h help and q quit. CTA-only recommendations (A, p/P, 3, w)
+join the bar so the accent highlight is always visible; unavailable
+keys are dimmed and the updated HH:MM:SS timestamp stays on the right.
+
 Keys:
   j/k, Up/Down          move task selection
   J/K, PageUp/PageDown  scroll the preview pane
@@ -668,18 +688,23 @@ Keys:
   d, d<N>               toggle all / one numbered walkthrough diff
   ?                     ask a cited question about the selected task
   A                     dev answer <slug> (only when the task needs input)
+  p                     dev plan <slug> --edit (awaiting approval only)
+  P                     dev approve <slug> (awaiting approval only)
+  h                     toggle the centered help overlay (grouped by
+                        category); h, Esc or q closes it
   R                     force refresh
-  q, Ctrl-C             quit
+  q, Ctrl-C             quit (with help open, q closes help first)
 
 Mouse wheel scrolling works in the preview pane. Clicking a task card
-selects it (clicks never dispatch actions). f shows a status message
-instead of opening the checklist when the latest review has no blocking
-findings. The checklist lists blocking and minor findings with their
-suggested remediation; j/k moves, J/K scrolls long suggestions, and
-unchecked findings are passed as --ignore. At least one blocking finding
-must stay checked. Command dispatches (attach, merge, clean, answer, v, f)
-temporarily leave the dashboard, run with the terminal attached, and
-restore it when the child exits.`,
+selects it (clicks never dispatch actions). p/P outside awaiting
+approval show a status message instead of dispatching. f shows a status
+message instead of opening the checklist when the latest review has no
+blocking findings. The checklist lists blocking and minor findings with
+their suggested remediation; j/k moves, J/K scrolls long suggestions,
+and unchecked findings are passed as --ignore. At least one blocking
+finding must stay checked. Command dispatches (attach, merge, clean,
+answer, p, P, v, f) temporarily leave the alternate screen, run with the
+terminal attached, and restore the dashboard when the child exits.`,
 
   answer: `dev answer — answer a waiting worker's question and resume it
 
