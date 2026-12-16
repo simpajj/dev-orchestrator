@@ -27,8 +27,11 @@ test("default commit conventions: the rules that keep runs consistent", () => {
   assert.match(t, /blank line/);
   assert.match(t, /72 chars/);
   assert.match(t, /WHY the change is needed/);
-  // anti-LLMism / anti-drift
-  assert.match(t, /NO Conventional-Commit prefixes/);
+  // repo sovereignty: follow the existing style instead of banning prefixes
+  assert.match(t, /existing commit style/);
+  assert.match(t, /Conventional Commits/);
+  assert.doesNotMatch(t, /NO Conventional-Commit prefixes/);
+  assert.match(t, /prompts\.commit override wins/);
   assert.match(t, /Refs: <task id>/);
   assert.match(t, /Never add tool footers/);
   // repo sovereignty: AGENTS.md wins where it defines a format
@@ -96,10 +99,9 @@ test("risk assessment guidelines: five dimensions and a hard floor for review", 
   // uncertainty is never silently treated as low risk
   assert.match(t, /Lack of evidence is not evidence of low risk/);
   assert.match(t, /Never treat uncertainty as low risk/);
-  // the no-exception categories
+  // the no-exception categories are domain-neutral
   assert.match(t, /Mandatory human review/);
-  assert.match(t, /Trading/);
-  assert.match(t, /rebalancing/);
+  assert.doesNotMatch(t, /Trading|trade orders|rebalancing|portfolio state/);
   assert.match(t, /Authentication and authorization/);
   assert.match(t, /access rights/);
   assert.match(t, /Data migrations/);
@@ -171,6 +173,38 @@ test("default verification conventions: repo scripts over direct runner invocati
   assert.match(t, /throwaway\s+cache/);
   // AGENTS.md still wins where it specifies how to run tests
   assert.match(t, /AGENTS\.md specifies how to run its tests, it wins/);
+});
+
+test("risk guidelines: no hardcoded trading rule; riskAddendum appends only", () => {
+  assert.doesNotMatch(DEFAULT_RISK_GUIDELINES, /Trading|trade orders|rebalancing|portfolio state/);
+  assert.match(DEFAULT_RISK_GUIDELINES, /Authentication and authorization/);
+  assert.match(DEFAULT_RISK_GUIDELINES, /Data migrations/);
+
+  const withAddendum = conventionsDocument({
+    riskAddendum: "Billing and pricing changes always require human review.",
+  });
+  assert.match(withAddendum, /## Additional mandatory-review triggers/);
+  assert.match(withAddendum, /Billing and pricing changes/);
+  // additive: the built-in floor is still present in full
+  assert.match(withAddendum, /## Risk assessment guidelines/);
+  assert.match(withAddendum, /Mandatory human review/);
+  assert.match(withAddendum, /Never treat uncertainty as low risk/);
+
+  // a style override cannot remove the addendum or the built-in guidelines
+  const overridden = conventionsDocument({
+    commit: "Anything goes.",
+    pullRequest: "Short.",
+    riskAddendum: "Trading changes always require human review.",
+  });
+  assert.match(overridden, /Trading changes always require human review/);
+  assert.match(overridden, /## Risk assessment guidelines/);
+  assert.match(overridden, /Authentication and authorization/);
+
+  // blank addenda add nothing
+  assert.doesNotMatch(
+    conventionsDocument({ riskAddendum: "   " }),
+    /Additional mandatory-review triggers/,
+  );
 });
 
 test("conventionsDocument: verification section present and overridable", () => {

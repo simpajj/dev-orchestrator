@@ -13,8 +13,10 @@ import type { Config } from "./config.ts";
  * org runs review-by-risk: the assessment weighs five dimensions — state
  * mutation, reversibility, blast radius, impact, uncertainty — and the
  * verdict and its reasons are stated in the PR itself so the decision is
- * auditable later. Trading, authentication/authorization, and data
- * migrations always require human review, no exceptions.
+ * auditable later. Authentication/authorization and data migrations
+ * always require human review, no exceptions. Teams can add their own
+ * mandatory triggers with prompts.riskAddendum without weakening the
+ * built-in floor.
  *
  * The full rules live in DEFAULT_RISK_GUIDELINES, a separate section of
  * the conventions document — not inside the overridable PR
@@ -26,16 +28,18 @@ import type { Config } from "./config.ts";
  * the built-in section entirely) > built-in defaults > repository AGENTS.md (wins
  * where it specifies a different format — a repo's history is still the
  * repo's). This applies to the commit, PR and verification sections
- * only; the risk guidelines, worktree safety and GitHub access sections
- * are always appended.
+ * only; the risk guidelines (plus prompts.riskAddendum), worktree safety
+ * and GitHub access sections are always appended.
  */
 
 export const DEFAULT_COMMIT_CONVENTIONS = `Commit message rules — apply to every commit you make:
 
 - Subject in imperative mood ("add retry to the sync worker"), max 50
   characters, capitalized, no trailing period.
-- NO Conventional-Commit prefixes (feat:/fix:/chore:) — plain imperative
-  subjects. Exception: the repository's AGENTS.md asks for them.
+- Follow the repository's existing commit style. Read recent history and
+  any AGENTS.md format rules; use Conventional Commits (feat:, fix:,
+  chore:) when that is the repo's established style, and plain imperative
+  subjects when it is not. A prompts.commit override wins over this rule.
 - Separate subject from body with a blank line; wrap the body at 72 chars.
 - The body explains WHY the change is needed and what constrains it — not
   a line-by-line restatement of the diff (the diff already shows what
@@ -93,7 +97,6 @@ Assess every change across all five dimensions:
 
 Human review is required, without exceptions, when a change touches:
 
-- **Trading:** Trade orders, rebalancing, or anything that places, alters, or cancels orders or changes portfolio state.
 - **Authentication and authorization:** Login, sessions, tokens, permission checks, or any change to resource access rights.
 - **Data migrations:** Scripts that write, transform, or delete data. Schema-only changes do not automatically count as data migrations, but still require assessment for data loss, locking, availability, and compatibility.
 
@@ -195,7 +198,13 @@ export function conventionsDocument(prompts?: Config["prompts"]): string {
   const pr = prompts?.pullRequest?.trim() || DEFAULT_PR_CONVENTIONS;
   const verification =
     prompts?.verification?.trim() || DEFAULT_VERIFICATION_CONVENTIONS;
-  return `# Commit and pull-request conventions\n\n## Commit messages\n\n${commit}\n\n## Pull-request descriptions\n\n${pr}\n\n# Verification conventions\n\n${verification}\n\n${DEFAULT_WORKTREE_CONVENTIONS}\n\n${DEFAULT_RISK_GUIDELINES}\n\n## GitHub access\n\n${DEFAULT_GH_ACCESS}\n`;
+  // Additive only: user-specific mandatory-review triggers follow the
+  // built-in risk guidelines and can never replace or weaken them.
+  const riskAddendum = prompts?.riskAddendum?.trim();
+  const risk = riskAddendum
+    ? `${DEFAULT_RISK_GUIDELINES}\n\n## Additional mandatory-review triggers\n\n${riskAddendum}`
+    : DEFAULT_RISK_GUIDELINES;
+  return `# Commit and pull-request conventions\n\n## Commit messages\n\n${commit}\n\n## Pull-request descriptions\n\n${pr}\n\n# Verification conventions\n\n${verification}\n\n${DEFAULT_WORKTREE_CONVENTIONS}\n\n${risk}\n\n## GitHub access\n\n${DEFAULT_GH_ACCESS}\n`;
 }
 
 /**

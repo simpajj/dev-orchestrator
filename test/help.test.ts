@@ -1,19 +1,18 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { OVERVIEW_HELP, commandHelp, knownCommands } from "../src/lib/help.ts";
+import { CORE_COMMANDS, OVERVIEW_HELP, commandHelp, knownCommands } from "../src/lib/help.ts";
 
 test("overview: commands are complete and internal commands stay hidden", () => {
-  // every public command — pinned so an accidental removal fails loudly
+  // Core first, then the grouped remainder — pinned so removals fail loudly.
   assert.deepEqual(knownCommands(), [
+    "init", "spawn", "ui", "diff", "merge",
     "new",
-    "start", "spawn", "restart", "retry", "attach", "detach", "stop",
+    "start", "restart", "retry", "attach", "detach", "stop",
     "plan", "approve",
-    "status", "logs", "report", "diff", "walkthrough", "wait", "watch", "cost", "retro",
-    "list", "ui",
     "answer",
-    "review", "challenge", "sync-pr", "merge", "audit",
-    "sandbox",
-    "edit", "clean", "doctor",
+    "status", "logs", "report", "walkthrough", "wait", "watch", "cost", "retro", "list",
+    "review", "challenge", "sync-pr", "audit",
+    "edit", "clean", "doctor", "sandbox",
   ]);
   for (const hidden of ["__slugs", "_gateway", "_workflow-supervisor"]) {
     assert.equal(commandHelp(hidden), undefined, `${hidden} must have no public help`);
@@ -29,24 +28,45 @@ test("overview: first-time user can answer what dev does and what a task is", ()
   }
 });
 
-test("overview: quick start shows the create → run → monitor → merge flow and start/spawn alternation", () => {
-  for (const cmd of ["dev new my-feature", "dev start my-feature", "dev spawn my-feature", "dev watch", "dev diff my-feature", "dev review my-feature", "dev merge my-feature"]) {
-    assert.ok(OVERVIEW_HELP.includes(cmd), `quick start missing: ${cmd}`);
+test("overview: Core (start here) comes first with exactly the five core commands", () => {
+  assert.deepEqual(
+    CORE_COMMANDS.map((c) => c.name),
+    ["init", "spawn", "ui", "diff", "merge"],
+  );
+  const coreAt = OVERVIEW_HELP.indexOf("\nCore (start here):\n");
+  const moreAt = OVERVIEW_HELP.indexOf("\nMore commands:\n");
+  assert.ok(coreAt >= 0, "missing Core (start here) heading");
+  assert.ok(moreAt > coreAt, "More commands must follow Core");
+  const core = OVERVIEW_HELP.slice(coreAt, moreAt);
+  for (const name of ["init", "spawn", "ui", "diff", "merge"]) {
+    assert.match(core, new RegExp(`^  dev ${name}(?: |$)`, "m"), `core missing ${name}`);
   }
-  // start and spawn are alternative ways of running an agent, not steps
-  assert.match(OVERVIEW_HELP, /alternatives, not sequential steps/);
+  // the five-command model is at the top of the index, before any group
+  assert.ok(coreAt < OVERVIEW_HELP.indexOf("\nSessions\n"));
 });
 
-test("overview: categorized index renders every command with its summary", () => {
-  // the five intent-based sections
-  for (const title of ["Create tasks", "Run agents", "Monitor & inspect", "Review & merge", "Setup & maintenance", "Manage tasks"]) {
+test("overview: quick start leads with init and the create → run → merge flow", () => {
+  for (const cmd of ["dev init", "dev new my-feature", "dev spawn my-feature", "dev watch", "dev merge my-feature"]) {
+    assert.ok(OVERVIEW_HELP.includes(cmd), `quick start missing: ${cmd}`);
+  }
+  assert.match(OVERVIEW_HELP, /or dev start my-feature/);
+});
+
+test("overview: all remaining commands are grouped under More commands", () => {
+  for (const title of ["Sessions", "Observe & Review", "Maintain"]) {
     assert.ok(OVERVIEW_HELP.includes(`\n${title}\n`), `missing section: ${title}`);
   }
   for (const name of knownCommands()) {
     assert.match(OVERVIEW_HELP, new RegExp(`^  dev ${name}[^\\n]*`, "m"), `overview index missing: ${name}`);
   }
+  // every non-core command lives after "More commands"
+  const moreAt = OVERVIEW_HELP.indexOf("\nMore commands:\n");
+  for (const name of knownCommands().slice(CORE_COMMANDS.length)) {
+    const rowAt = OVERVIEW_HELP.indexOf(`  dev ${name} `, moreAt);
+    assert.ok(rowAt >= moreAt, `${name} must be under More commands`);
+  }
   // lifecycle distinctions live in the index summaries
-  assert.match(OVERVIEW_HELP, /dev stop .*end the agent and destroy the session; worktree kept/);
+  assert.match(OVERVIEW_HELP, /dev stop .*worktree is kept/);
   assert.match(OVERVIEW_HELP, /dev clean .*remove the worktree, branch and task/);
   assert.match(OVERVIEW_HELP, /dev detach .*end the agent but keep the session/);
 });
@@ -79,6 +99,19 @@ test("command help: every command has detailed help with usage and flags", () =>
   }
   // alias resolves
   assert.equal(commandHelp("ls"), commandHelp("list"));
+});
+
+test("init help: onboarding steps, --yes and non-interactive rule", () => {
+  const t = commandHelp("init")!;
+  assert.match(t, /dev init \[--yes\]/);
+  assert.match(t, /--yes\s+Skip the questions/);
+  assert.match(t, /Required when stdin is not a TTY/);
+  assert.match(t, /op:\/\/|1Password/);
+  assert.match(t, /atomic/);
+  assert.match(t, /dev sandbox trust --install/);
+  assert.match(t, /dev doctor/);
+  assert.match(t, /dev spawn/);
+  assert.match(t, /dev ui/);
 });
 
 test("spawn help: common options separate from advanced options — nothing lost", () => {

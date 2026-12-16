@@ -150,6 +150,7 @@ Run `dev --help` for all commands, `dev help <command>` for options, or see the 
 
 | Command             | Description                                           |
 | ------------------- | ----------------------------------------------------- |
+| `dev init`          | Detect dependencies and write `~/.dev/config.json`.   |
 | `dev new <slug>`    | Create an isolated task and worktree(s).              |
 | `dev start <slug>`  | Start an interactive Pi session.                      |
 | `dev spawn [slug]`  | Start a headless worker (creates the task if needed). |

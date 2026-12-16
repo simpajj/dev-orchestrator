@@ -1,15 +1,17 @@
 /**
  * CLI help — three levels (see docs/reference.md):
  *
- * 1. OVERVIEW_HELP  — naked `dev`, `dev --help`, `dev help`: mental model,
- *    quick start, categorised command index, global options, configuration.
+ * 1. OVERVIEW_HELP  — naked `dev`, `dev --help`, `dev help`: a 5-command
+ *    "Core (start here)" mental model first, then the remaining commands
+ *    grouped into Sessions / Observe & Review / Maintain. Also global
+ *    options, state locations and doc pointers.
  * 2. COMMAND_HELP   — `dev help <command>` and `dev <command> --help`:
- *    full syntax, every flag, behavioural details.
+ *    full syntax, every flag, behavioural details (unchanged depth).
  * 3. docs/          — concepts, workflows, profiles, sandboxing, architecture.
  *
- * The overview index is rendered from COMMAND_SECTIONS so command names and
- * summaries cannot drift from the detailed help. Internal commands
- * (__slugs, _gateway, _workflow-supervisor) are absent.
+ * The overview index is rendered from CORE_COMMANDS + SECTIONS so command
+ * names and summaries cannot drift from the detailed help. Internal
+ * commands (__slugs, _gateway, _workflow-supervisor) are absent.
  */
 
 /** One command in the overview index. */
@@ -26,55 +28,29 @@ export interface HelpSection {
   commands: HelpCommand[];
 }
 
+/** The 5-command mental model every newcomer sees first. Order matters. */
+export const CORE_COMMANDS: HelpCommand[] = [
+  { name: "init", summary: "detect dependencies, write ~/.dev/config.json" },
+  { name: "spawn", args: "[slug]", summary: "launch a background agent (no terminal)" },
+  { name: "ui", summary: "interactive dashboard for tasks and diffs" },
+  { name: "diff", args: "<slug>", summary: "show commits and uncommitted changes" },
+  { name: "merge", args: "<slug>", summary: "merge the task locally; nothing is ever pushed" },
+];
+
+/** Remaining commands, grouped compactly under "More commands". */
 const SECTIONS: HelpSection[] = [
   {
-    title: "Create tasks",
+    title: "Sessions",
     commands: [
       { name: "new", args: "<slug>", summary: "create a task with its own worktree and branch" },
-    ],
-  },
-  {
-    title: "Run agents",
-    commands: [
-      { name: "start", args: "<slug>", summary: "start an interactive agent, resuming its conversation" },
-      { name: "spawn", args: "[slug]", summary: "launch a background agent, no interactive session" },
+      { name: "start", args: "<slug>", summary: "start an interactive agent in its session" },
       { name: "restart", args: "<slug>", summary: "relaunch the agent in the live session" },
-      { name: "retry", args: "<slug>", summary: "re-run the last failed or interrupted headless worker" },
+      { name: "retry", args: "<slug>", summary: "re-run the last failed/interrupted worker" },
       { name: "attach", args: "<slug>", summary: "focus the task's session (Rex app or terminal)" },
       { name: "detach", args: "<slug>", summary: "end the agent but keep the session" },
-      { name: "stop", args: "<slug>", summary: "end the agent and destroy the session; worktree kept" },
-    ],
-  },
-  {
-    title: "Plan & approve",
-    commands: [
+      { name: "stop", args: "<slug>", summary: "end agent + session; worktree is kept" },
       { name: "plan", args: "<slug> [--edit]", summary: "print or edit a saved plan (dev spawn --plan)" },
-      { name: "approve", args: "<slug>", summary: "approve the plan and launch the implementation worker" },
-    ],
-  },
-  {
-    title: "Monitor & inspect",
-    commands: [
-      { name: "status", args: "[slug]", summary: "show tasks; --deep probes live agent state" },
-      { name: "logs", args: "<slug>", summary: "show captured agent output" },
-      { name: "report", args: "<slug>", summary: "print a read-only worker's saved Markdown report" },
-      { name: "diff", args: "<slug>", summary: "show commits and uncommitted changes" },
-      {
-        name: "walkthrough",
-        args: "<slug>",
-        summary: "read the diff in review order; --ask cited questions",
-      },
-      { name: "wait", args: "<slug>", summary: "wait for the agent to finish" },
-      { name: "watch", args: "[slug]", summary: "live monitor with completion notifications" },
-      { name: "cost", summary: "token and cost totals across all projects" },
-      { name: "retro", args: "[options]", summary: "recurring friction from cleaned-run telemetry" },
-      { name: "list", args: "[pattern]", summary: "list all tasks across all projects (alias: ls)" },
-      { name: "ui", summary: "interactive dashboard for tasks, previews and actions" },
-    ],
-  },
-  {
-    title: "Unblock workers",
-    commands: [
+      { name: "approve", args: "<slug>", summary: "approve the plan and launch implementation" },
       {
         name: "answer",
         args: "<slug> [response]",
@@ -83,8 +59,21 @@ const SECTIONS: HelpSection[] = [
     ],
   },
   {
-    title: "Review & merge",
+    title: "Observe & Review",
     commands: [
+      { name: "status", args: "[slug]", summary: "show tasks; --deep probes live agent state" },
+      { name: "logs", args: "<slug>", summary: "show captured agent output" },
+      { name: "report", args: "<slug>", summary: "print a read-only worker's saved Markdown report" },
+      {
+        name: "walkthrough",
+        args: "<slug>",
+        summary: "read the diff in review order; ask questions",
+      },
+      { name: "wait", args: "<slug>", summary: "wait for the agent to finish" },
+      { name: "watch", args: "[slug]", summary: "live monitor with completion notifications" },
+      { name: "cost", summary: "token and cost totals across all projects" },
+      { name: "retro", args: "[options]", summary: "recurring friction from cleaned-run telemetry" },
+      { name: "list", args: "[pattern]", summary: "list all tasks across all projects (alias: ls)" },
       { name: "review", args: "<slug>", summary: "show review status and findings" },
       {
         name: "challenge",
@@ -92,32 +81,57 @@ const SECTIONS: HelpSection[] = [
         summary: "adversarial: attack tests + mutation testing",
       },
       { name: "sync-pr", args: "<slug>", summary: "pull PR comments and failed CI into a worker" },
-      { name: "merge", args: "<slug>", summary: "merge the task locally; nothing is ever pushed" },
       { name: "audit", summary: "verify the integrity of the merge audit log" },
     ],
   },
   {
-    title: "Setup & maintenance",
-    commands: [
-      {
-        name: "sandbox",
-        args: "trust [--install|--remove]",
-        summary: "trust the local MITM CA for gh stack",
-      },
-    ],
-  },
-  {
-    title: "Manage tasks",
+    title: "Maintain",
     commands: [
       { name: "edit", args: "<slug>", summary: "edit a task's inputs (read-only context dirs)" },
       { name: "clean", args: "<slug>", summary: "remove the worktree, branch and task" },
       { name: "doctor", args: "[slug] [--kill-runners]", summary: "diagnose lifecycle problems" },
+      { name: "sandbox", args: "trust [--install]", summary: "trust the local MITM CA (gh stack)" },
     ],
   },
 ];
 
 /** Full syntax, flags and behaviour for one command. `dev help <name>`. */
 const COMMAND_HELP: Record<string, string> = {
+  init: `dev init — detect the environment and write ~/.dev/config.json
+
+Usage:
+  dev init [--yes]
+
+Interactive onboarding, in three steps:
+
+1. Environment: checks node 26+, git, pi (tested range), a terminal
+   backend (rex server or tmux) and OpenRouter auth. Optional: gh,
+   op (1Password CLI), typescript-language-server, DEV_GH_TOKEN and
+   DEV_LINEAR_API_KEY. Missing required tools print their exact install
+   command; dev init never installs anything.
+
+2. Configuration, pre-filled from the existing ~/.dev/config.json:
+   default model and thinking level, terminal backend, GitHub/Linear
+   credential mode (skip / local-only, 1Password op:// refs, or env vars)
+   and worktree.cloneDirs (APFS copy-on-write cloning, often node_modules).
+   Existing keys such as profiles, sandbox.allowedHosts, prompts and
+   execution are preserved.
+
+3. Write and verify: config.json is written atomically with mode 0600.
+   Literal secrets are never stored — credential refs must be op:// or
+   come from DEV_GH_TOKEN / DEV_LINEAR_API_KEY. If gh is configured and
+   the local MITM CA is not trusted yet, prints the one-line tip to run
+   dev sandbox trust --install (never opens a keychain dialog itself).
+   Finishes by running dev doctor.
+
+Options:
+  --yes  Skip the questions and use the existing/default values.
+         Required when stdin is not a TTY.
+
+Next steps after init:
+  dev spawn my-task --prompt "..."   headless worker
+  dev ui                             interactive dashboard`,
+
   new: `dev new — create a task with its own worktree and branch
 
 Usage:
@@ -918,66 +932,62 @@ export function commandHelp(name: string): string | undefined {
 
 /** All public command names, in index order (aliases excluded). */
 export function knownCommands(): string[] {
-  return SECTIONS.flatMap((s) => s.commands.map((c) => c.name));
+  return [
+    ...CORE_COMMANDS.map((c) => c.name),
+    ...SECTIONS.flatMap((s) => s.commands.map((c) => c.name)),
+  ];
+}
+
+/** One aligned index row; callers keep summaries short enough for 80 cols. */
+function commandRow(command: HelpCommand): string {
+  const left = `  dev ${command.name}${command.args ? ` ${command.args}` : ""}`;
+  return `${left}${" ".repeat(Math.max(2, 31 - left.length))}${command.summary}`;
 }
 
 function renderOverview(): string {
-  const index = SECTIONS.map((section) => {
-    const rows = section.commands.map((c) => {
-      const left = `  dev ${c.name}${c.args ? ` ${c.args}` : ""}`;
-      return `${left}${" ".repeat(Math.max(2, 27 - left.length))}${c.summary}`;
-    });
-    return `\n${section.title}\n${rows.join("\n")}`;
+  const more = SECTIONS.map((section) => {
+    const rows = section.commands.map(commandRow);
+    return `${section.title}\n${rows.join("\n")}`;
   });
+  const core = CORE_COMMANDS.map(commandRow);
   return `dev — run multiple AI coding tasks in parallel
 
 Each task gets its own Git worktree, branch and Pi agent session. Run
-several tasks at once, watch them work, then review and merge locally.
-Workers hold no credentials — pushes require the gh grant and are
-authenticated orchestrator-side with per-use approval.
+several at once, watch them work, then review and merge locally. Workers
+hold no credentials — pushes require the gh grant, authenticated
+orchestrator-side with per-use approval.
 
-Concepts
-  task              the unit of work: worktree, branch and metadata,
-                    persisted across sessions
-  worktree          the task's isolated working directory, on branch
-                    dev/<slug>
-  session           persistent terminal environment (Rex or tmux) in which
-                    an agent runs
-  agent             a Pi process running inside a session
-  headless worker   an agent run launched without an interactive terminal
-  context           read-only directories made available to the agent
-  profile           named workflow defaults for dev spawn (--profile),
-                    including custom --param values and sandbox hosts
+Core (start here):
+${core.join("\n")}
 
 Quick start
+  dev init                              # once: dependencies and config
   dev new my-feature                    # create an isolated task
-  dev start my-feature                  # work with an interactive agent ...
-  dev spawn my-feature --prompt "..."   # ... or headless — start and spawn are
-                                        # alternatives, not sequential steps
+  dev spawn my-feature --prompt "..."   # or dev start my-feature
   dev watch                             # monitor progress
-  dev diff my-feature                   # inspect the changes
-  dev walkthrough my-feature            # read the diff in review order
-  dev review my-feature                 # optional second-agent review
-  dev merge my-feature                  # integrate locally — merge never pushes
-${index.join("\n")}
+  dev merge my-feature                  # integrate locally — never pushes
 
-Global options
+More commands:
+${more.join("\n\n")}
+
+Concepts
+  task              unit of work: worktree, branch and metadata
+  worktree          the task's isolated working directory
+  session           persistent terminal env (Rex or tmux) for an agent
+  agent             a Pi process running inside a session
+  headless worker   an agent launched without an interactive terminal
+  context           read-only directories made available to the agent
+  profile           named dev spawn defaults (repos, prompt, model)
+
+Global option
   --repo <path>     operate on a project directory from anywhere
 
 State and configuration
   ~/.dev/projects/<repo-key>/tasks.json    task state (source of truth)
-  ~/.dev/config.json                       model, thinking level, terminal
-                                           backend, notifications, sandbox
-                                           grants, workflow profiles
-  ~/.dev/telemetry/runs.jsonl              cleaned-run telemetry ledger
-                                           (dev retro)
-  ~/.dev/projects/<repo-key>/walkthroughs/ semantic review walkthroughs
-                                           (dev walkthrough)
+  ~/.dev/config.json                       model, thinking, backend, grants
+  ~/.dev/telemetry/runs.jsonl              cleaned-run telemetry (dev retro)
 
-Details per command:  dev help <command>    (dev help lists all commands)
-Further reading:      README.md and docs/ in the dev-orchestrator
-                      repository — quickstart, workflows, security,
-                      execution, architecture, reference.
+Details: dev help <command>   Docs: README.md and docs/ (quickstart, workflows)
 `;
 }
 

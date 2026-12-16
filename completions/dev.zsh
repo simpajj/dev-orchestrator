@@ -21,6 +21,7 @@ _dev_slugs() {
 _dev() {
   local -a commands
   commands=(
+    'init:Detect dependencies and write ~/.dev/config.json'
     'new:Create isolated worktree + task'
     'start:Launch session (rex/tmux) + interactive Pi agent'
     'spawn:Fire-and-forget headless worker'
@@ -67,6 +68,10 @@ _dev() {
     args)
       local cmd="${words[1]}"
       case $cmd in
+        init)
+          _arguments \
+            '--yes[skip questions and use existing/default values]'
+          ;;
         start)
           _arguments \
             '--backend[terminal backend]:backend:(auto rex tmux)' \

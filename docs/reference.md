@@ -624,6 +624,25 @@ dev audit [--verify]
 ### Maintain
 
 ```text
+dev init [--yes]
+    Interactive onboarding wizard. Step 1 checks the environment and
+    prints a status table: required node 26+, git, pi (tested range
+    1.5.2–1.x), a terminal backend (rex server or tmux) and OpenRouter
+    auth (OPENROUTER_API_KEY or a Pi-stored credential); optional gh,
+    op, typescript-language-server, DEV_GH_TOKEN and DEV_LINEAR_API_KEY.
+    Missing required tools print their exact install command — nothing is
+    installed automatically. Step 2 asks for the default model and
+    thinking level, terminal backend, GitHub/Linear credential mode
+    (skip / local-only, 1Password op:// refs, or env vars) and
+    worktree.cloneDirs. Questions are pre-filled from the current
+    ~/.dev/config.json, and unrelated keys (profiles,
+    sandbox.allowedHosts, prompts, execution, …) are preserved. Step 3
+    writes config.json atomically with mode 0600 (literal secrets are
+    rejected), prints the one-line `dev sandbox trust --install` tip when
+    gh is configured but the CA is not trusted, then runs dev doctor and
+    prints next steps (dev spawn / dev ui). --yes skips the questions and
+    is required when stdin is not a TTY.
+
 dev edit <slug> [--add-context <dir>[:<dir>…]] [--rm-context <dir>…]
           [--context <dir>[:<dir>…]]
     Edit a task's read-only context directories. The bare form lists the
@@ -698,7 +717,8 @@ Configuration lives in `~/.dev/`:
   "prompts": {
     "commit": "...",
     "pullRequest": "...",
-    "report": "..."
+    "report": "...",
+    "riskAddendum": "Billing, payments, and pricing changes always require human review."
   },
   "profiles": {
     "bug-fix": {
@@ -765,8 +785,9 @@ Configuration lives in `~/.dev/`:
 - `defaultModel` / `defaultThinking` — defaults for agents (`thinking: off|minimal|low|medium|high|xhigh|max`).
 - `notify` — completion bell + macOS notification (default on). See [Execution](execution.md#execution-monitoring-and-recovery).
 - `terminal.backend` — `auto` (default), `rex`, or `tmux`.
-- `worktree.cloneDirs` — untracked directories APFS-cloned (`cp -c -R`) from the main repo into each new worktree created by `dev new` / `dev spawn` (e.g. `["node_modules"]`). Relative paths inside the repo root only; `.env*` entries are never cloned; a failed clone warns and continues. `profiles.<name>.cloneDirs` overrides the global list per profile (an explicit empty list disables cloning for that profile). Default `[]`.
-- `prompts.commit` / `prompts.pullRequest` / `prompts.report` — orchestrator-owned convention sections. See below.
+- `worktree.cloneDirs` — untracked directories APFS-cloned (`cp -c -R`) from the main repo into each new worktree created by `dev new` / `dev spawn` (e.g. `["node_modules"]`). Relative paths inside the repo root only; `.env*` entries are never cloned; a failed clone warns and continues. `profiles.<name>.cloneDirs` overrides the global list per profile (an explicit empty list disables cloning for that profile). Default `[]`; `dev init` offers `["node_modules"]` as the recommended answer.
+- `prompts.commit` / `prompts.pullRequest` / `prompts.verification` / `prompts.report` — orchestrator-owned convention sections. See below.
+- `prompts.riskAddendum` — extra mandatory human-review triggers appended to the built-in risk guidelines. Additive only: it can add rules (billing, trading, payments, …) but never replaces or weakens `DEFAULT_RISK_GUIDELINES`; the `dev retro --analyze` immutability invariant therefore still holds.
 - `profiles` — named workflow presets. Each profile may declare:
     - `params` — `{ "<name>": { "required"?, "default"?, "description"? } }`,
       supplied with repeatable `dev spawn --param key=value`. Reserved names
@@ -795,19 +816,21 @@ Configure orchestrator-owned prompts in `~/.dev/config.json`:
   "prompts": {
     "commit": "...",
     "pullRequest": "...",
-    "report": "..."
+    "verification": "...",
+    "report": "...",
+    "riskAddendum": "Billing and pricing changes always require human review."
   }
 }
 ```
 
-Each configured key replaces its built-in section. Unset keys use the defaults in `src/lib/conventions.ts`. Read-only runs use `prompts.report` instead of the commit/PR sections (and append no risk or GitHub-access sections):
+Each configured `commit` / `pullRequest` / `verification` / `report` key replaces its built-in section. Unset keys use the defaults in `src/lib/conventions.ts`. `riskAddendum` is different: it is appended after the always-on risk guidelines and cannot replace or weaken them. Read-only runs use `prompts.report` instead of the commit/PR sections (and append no risk or GitHub-access sections):
 
-- Commit subjects are imperative, at most 50 characters, with no Conventional Commit prefix.
+- Commit subjects are imperative, at most 50 characters, and capitalized with no trailing period. Follow the repository's existing commit style — recent history plus `AGENTS.md`, or a `prompts.commit` override. Conventional Commit prefixes (`feat:`, `fix:`) are fine when the repo already uses them; they are not banned by default.
 - Bodies wrap at 72 characters and explain why rather than restating the diff.
 - Commits include `Refs: <task id>` and no tool or AI footers.
 - PR descriptions lead with why and use `## Why`, `## What`, `## Testing`, `## Risk`, and `## Notes`.
 - `## Testing` records what CI cannot show: significant test changes (new, changed, or deleted coverage and why) and manual verification outside the CI suites — never a tally of which suites ran, since CI already shows green/red.
-- `## Risk` is the audit trail for the risk assessment and the review decision: the verdict ("Human review required" or "No human review needed") first, then the substance — impact, affected state and systems, blast radius, reversibility, and uncertainty. The full rules live in the Risk assessment guidelines section of the conventions document, which is always appended — config overrides replace the commit/PR style sections only, never the risk assessment. Trading (trade orders, rebalancing, any change to portfolio state), authentication/authorization (including any change to access rights on a resource), and data migrations always require human review; schema-only changes are not data migrations but are still assessed.
+- `## Risk` is the audit trail for the risk assessment and the review decision: the verdict ("Human review required" or "No human review needed") first, then the substance — impact, affected state and systems, blast radius, reversibility, and uncertainty. The full rules live in the Risk assessment guidelines section of the conventions document, which is always appended — config overrides replace the commit/PR style sections only, never the risk assessment. Authentication/authorization (including any change to access rights on a resource) and data migrations always require human review; schema-only changes are not data migrations but are still assessed. Teams add domain-specific mandatory triggers with `prompts.riskAddendum` (for example billing or trading) — the built-in guideline text and its review floor stay intact.
 - Report conventions lead with a 1-3 sentence summary or verdict, cite exact `file:line` paths and symbols, use a compact `Location | Finding | Notes` table for 3+ findings (otherwise short bold-lead bullets), keep sentences under 25 words with no nested parentheticals or semicolons, and end with `## Scope and gaps`. A task prompt or profile that specifies another format (JSON, ticket drafts) wins.
 - Read-only report runs append the report conventions instead of the commit/PR/verification/risk/GitHub-access document. `--raw` suppresses the report conventions too, but keeps the instruction that the final response is the report.
 

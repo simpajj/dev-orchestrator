@@ -1,6 +1,7 @@
 import {
   closeSync,
   existsSync,
+  fchmodSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -135,6 +136,12 @@ export interface Config {
     verification?: string;
     /** Read-only investigation/audit report conventions. */
     report?: string;
+    /**
+     * Extra mandatory human-review triggers appended to the built-in
+     * DEFAULT_RISK_GUIDELINES (e.g. billing, trading, payments). Additive
+     * only: it cannot replace or weaken the built-in guidelines.
+     */
+    riskAddendum?: string;
   };
   /**
    * Worktree-creation behavior: untracked directories APFS-cloned
@@ -231,10 +238,13 @@ export interface ProfileConfig {
   cloneDirs?: string[];
 }
 
-const DEFAULTS: Config = {
+/** Built-in config defaults (no file overrides). Exported for `dev init`. */
+export const CONFIG_DEFAULTS: Readonly<Config> = {
   defaultModel: "z-ai/glm-5.3-flash",
   defaultThinking: "max",
 };
+
+const DEFAULTS: Config = { ...CONFIG_DEFAULTS };
 
 // --- execution defaults ------------------------------------------------------
 
@@ -369,6 +379,9 @@ export function saveConfig(config: Config): void {
   const data = JSON.stringify(config, null, 2) + "\n";
   const fd = openSync(tmp, "w", 0o600);
   try {
+    // The mode argument only applies when the temp file is created; a stale
+    // temp file from an interrupted run could be more permissive.
+    fchmodSync(fd, 0o600);
     writeSync(fd, data);
     fsyncSync(fd);
   } finally {

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { cmdInit, type InitOptions } from "./commands/init.ts";
 import { cmdNew, type NewOptions } from "./commands/new.ts";
 import { cmdEdit, type EditOptions } from "./commands/edit.ts";
 import { cmdRestart, type RestartOptions } from "./commands/restart.ts";
@@ -107,6 +108,11 @@ async function main(): Promise<void> {
     case "--help":
     case "-h": {
       console.log(OVERVIEW_HELP);
+      return;
+    }
+    case "init": {
+      const opts: InitOptions = { yes: bool(flags, "yes") };
+      await cmdInit(opts);
       return;
     }
     case "new": {

@@ -96,6 +96,23 @@ If anything looks off, run `dev doctor` to diagnose lifecycle or backend issues 
 
 You only need this section when you want workers to read Linear issues, push branches, or open draft PRs.
 
+### Fastest path: `dev init`
+
+Run the onboarding wizard once the prerequisites above are installed:
+
+```sh
+# Detect dependencies and write ~/.dev/config.json. It asks for the
+# default model/thinking, terminal backend, GitHub/Linear credential
+# source (skip, 1Password op:// refs, or env vars) and APFS clone dirs.
+dev init
+
+dev init --yes   # accept the existing/default values non-interactively
+```
+
+The wizard pre-fills every question from your current `~/.dev/config.json`, preserves unrelated fields (`profiles`, `sandbox.allowedHosts`, `prompts`, `execution`, …), writes the file atomically with mode `0600`, and never stores literal secrets. It finishes with `dev doctor` and a two-line next-step hint (`dev spawn` / `dev ui`). If `gh` is configured but the local MITM CA is not trusted, it prints the one-line fix — it never opens a keychain dialog by itself.
+
+The manual reference below covers the same settings, including 1Password and environment-variable auth.
+
 Install the remaining CLIs:
 
 | Dependency                                                             | Why                                                       | Check          |
@@ -171,7 +188,7 @@ Every signature triggers 1Password approval, and the private key never leaves th
   { "requireReview": true, "forbidYes": true }
   ```
 
-- **Other defaults:** See [Reference](reference.md#configuration) for `defaultModel`, `defaultThinking`, `notify`, `prompts.commit`, `prompts.pullRequest`, `prompts.report`, `terminal.backend`, and `worktree.cloneDirs` (APFS copy-on-write cloning of `node_modules` into worktrees).
+- **Other defaults:** See [Reference](reference.md#configuration) for `defaultModel`, `defaultThinking`, `notify`, `prompts.commit`, `prompts.pullRequest`, `prompts.report`, `prompts.riskAddendum`, `terminal.backend`, and `worktree.cloneDirs` (APFS copy-on-write cloning of `node_modules` into worktrees).
 
 ## Where to go next
 
