@@ -14,6 +14,7 @@ import { certTrustEnv, generateTaskCert, writeCaBundle } from "./ca.ts";
 import { verifyPlatformTrust } from "./trust.ts";
 import { resolveToolGrants, type ResolvedGrants, type ToolGrants } from "./grants.ts";
 import { writeSshConfig } from "./ssh.ts";
+import { seedModelsConfig } from "./models-json.ts";
 
 export interface SandboxLaunchContext {
   taskId: string;
@@ -301,10 +302,11 @@ function sessionStore(): string {
 
 /**
  * Seed the worker's private pi agent dir: OpenRouter credential copied from
- * the user's auth store (or env) plus the host's cached model catalog. The
- * sandbox denies read of the real agent dir; everything pi needs (trust,
- * settings, sessions, credentials, model catalog) lives inside the run dir
- * instead.
+ * the user's auth store (or env), the host's cached model catalog, and the
+ * request-shaping subset of the host's models.json (per-model compat/routing
+ * and overrides). The sandbox denies read of the real agent dir; everything
+ * pi needs (trust, settings, sessions, credentials, model catalog, model
+ * configuration) lives inside the run dir instead.
  */
 export function seedWorkerAgentDir(
   runDir: string,
@@ -314,6 +316,9 @@ export function seedWorkerAgentDir(
   mkdirSync(agentDir, { recursive: true });
   seedWorkerAuth(agentDir, hostAgentDir);
   seedWorkerModelCatalog(agentDir, hostAgentDir);
+  // Host models.json overrides (e.g. openRouterRouting.ignore) are invisible
+  // to the worker otherwise: pi reads them from its own agent dir only.
+  seedModelsConfig(agentDir, [join(hostAgentDir, "models.json")]);
 }
 
 function seedWorkerAuth(agentDir: string, hostAgentDir: string): void {

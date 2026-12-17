@@ -27,6 +27,7 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { WORKTREE_READ_DENY_PATTERN, envDenyPatterns, seatbeltProfile } from "./sandbox/seatbelt.ts";
+import { seedModelsConfig } from "./sandbox/models-json.ts";
 import type { SandboxPolicy } from "./sandbox/types.ts";
 import {
   DEFAULT_SUBAGENT_CONFIG,
@@ -236,6 +237,12 @@ function seedSubagentAgentDir(parentEnv: NodeJS.ProcessEnv, agentDir: string): v
   const parentAgentDir = parentEnv.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
   seedAuth();
   seedModelCatalog();
+  // Same routing/compat overrides as the parent run: prefer the parent
+  // worker's (already sanitized) copy, fall back to the host's.
+  seedModelsConfig(agentDir, [
+    join(parentAgentDir, "models.json"),
+    join(homedir(), ".pi", "agent", "models.json"),
+  ]);
 
   function seedAuth(): void {
     const target = join(agentDir, "auth.json");

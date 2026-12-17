@@ -39,7 +39,7 @@ function buildSandbox(): string {
     cpSync(join(repo, "src", "lib", f), join(dir, "src", "lib", f));
   }
   cpSync(join(repo, "src", "lib", "workers", "usage.ts"), join(dir, "src", "lib", "workers", "usage.ts"));
-  for (const f of ["seatbelt.ts", "types.ts"]) {
+  for (const f of ["seatbelt.ts", "types.ts", "models-json.ts"]) {
     cpSync(join(repo, "src", "lib", "sandbox", f), join(dir, "src", "lib", "sandbox", f));
   }
   // Stub of pi's own package (only what the extension imports).

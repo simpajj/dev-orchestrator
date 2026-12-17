@@ -67,3 +67,84 @@ test("worker agent dir: no host catalog falls back to the bundled catalog", () =
     assert.throws(() => readFileSync(join(agent, "models-store.json"), "utf8"));
   });
 });
+
+test("worker agent dir: seeds routing/compat overrides but strips endpoints and keys", () => {
+  withFixture((host, runDir) => {
+    writeFileSync(
+      join(host, "models.json"),
+      JSON.stringify({
+        $schema: "https://pi.dev/schemas/models.schema.json",
+        providers: {
+          openrouter: {
+            compat: { openRouterRouting: { ignore: ["particle-ai"] } },
+            modelOverrides: {
+              "deepseek/deepseek-v4.1-flash-1214": {
+                compat: { openRouterRouting: { ignore: ["particle-ai"] } },
+                headers: { "X-Api-Key": "!op read op://secret" },
+              },
+            },
+            apiKey: "!op read op://secret",
+            baseUrl: "https://us.openrouter.ai/api/v1",
+            headers: { "X-Secret": "$TOKEN" },
+          },
+          private: {
+            baseUrl: "http://127.0.0.1:8080/v1",
+            apiKey: "sk-local",
+            models: [{ id: "local-model", baseUrl: "http://127.0.0.1:8081/v1" }],
+          },
+        },
+      }),
+    );
+
+    seedWorkerAgentDir(runDir, host);
+
+    const seeded = JSON.parse(readFileSync(join(runDir, "pi-agent", "models.json"), "utf8"));
+    assert.deepEqual(seeded.providers, {
+      openrouter: {
+        compat: { openRouterRouting: { ignore: ["particle-ai"] } },
+        modelOverrides: {
+          "deepseek/deepseek-v4.1-flash-1214": {
+            compat: { openRouterRouting: { ignore: ["particle-ai"] } },
+          },
+        },
+      },
+    });
+    assert.equal(statSync(join(runDir, "pi-agent", "models.json")).mode & 0o777, 0o600);
+  });
+});
+
+test("worker agent dir: refreshes seeded overrides and skips an invalid host file", () => {
+  withFixture((host, runDir) => {
+    writeFileSync(
+      join(host, "models.json"),
+      JSON.stringify({ providers: { openrouter: { compat: { openRouterRouting: { ignore: ["a"] } } } } }),
+    );
+    seedWorkerAgentDir(runDir, host);
+    assert.match(readFileSync(join(runDir, "pi-agent", "models.json"), "utf8"), /"a"/);
+
+    writeFileSync(
+      join(host, "models.json"),
+      JSON.stringify({ providers: { openrouter: { compat: { openRouterRouting: { ignore: ["b"] } } } } }),
+    );
+    seedWorkerAgentDir(runDir, host);
+    assert.match(readFileSync(join(runDir, "pi-agent", "models.json"), "utf8"), /"b"/);
+
+    writeFileSync(join(host, "models.json"), "{not json");
+    rmSync(join(runDir, "pi-agent", "models.json"));
+    seedWorkerAgentDir(runDir, host);
+    assert.throws(() => readFileSync(join(runDir, "pi-agent", "models.json"), "utf8"));
+  });
+});
+
+test("worker agent dir: no shareable host config writes no models.json", () => {
+  withFixture((host, runDir) => {
+    writeFileSync(
+      join(host, "models.json"),
+      JSON.stringify({ providers: { private: { baseUrl: "http://127.0.0.1:8080/v1", apiKey: "sk" } } }),
+    );
+
+    seedWorkerAgentDir(runDir, host);
+
+    assert.throws(() => readFileSync(join(runDir, "pi-agent", "models.json"), "utf8"));
+  });
+});

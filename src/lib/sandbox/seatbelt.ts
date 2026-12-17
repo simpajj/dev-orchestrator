@@ -58,6 +58,11 @@ export function deniedReadPaths(): string[] {
     join(agent, "sessions"),
     join(agent, "settings.json"),
     join(agent, "models-store.json"),
+    // Model configuration: may hold literal apiKeys, header values, and
+    // `!command` secret references (resolved like apiKey). Workers get a
+    // sanitized copy (sandbox/models-json.ts) in their own agent dir, so the
+    // host file stays worker-unreadable.
+    join(agent, "models.json"),
     join(h, ".ssh"),
     join(h, ".aws"),
     join(h, ".netrc"),

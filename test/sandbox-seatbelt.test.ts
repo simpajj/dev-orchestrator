@@ -47,6 +47,9 @@ test("profile: explicit network deny + gateway allow + secret read denies", () =
   // the persistent local MITM CA private key can mint certs macOS trusts —
   // workers must not read it.
   assert.match(deniedReadPaths().join("\n"), /\.dev\/tls/);
+  // host model configuration can carry literal keys and header secrets; the
+  // worker reads only its seeded sanitized copy.
+  assert.match(deniedReadPaths().join("\n"), /models\.json/);
   assert.match(profile, /dev.{1,3}tls/);
   // no github or arbitrary hosts in the profile — gateway is the only host
   assert.doesNotMatch(profile, /github/);
