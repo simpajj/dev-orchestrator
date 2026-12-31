@@ -42,7 +42,19 @@ zsh -l -c 'test -n "$OPENROUTER_API_KEY" && echo ok'
 
 ### Install `fader`
 
+Recommended: install from the public Homebrew tap:
+
 ```sh
+brew tap simpajj/tap
+brew install fader
+```
+
+This installs the `fader` binary and its Zsh completion. Verify with `fader --version`.
+
+Or install from a checkout for development:
+
+```sh
+git clone https://github.com/simpajj/fader.git
 cd fader
 npm install
 npm link
@@ -54,7 +66,7 @@ if command -v volta >/dev/null 2>&1; then
 fi
 ```
 
-Optional: enable Zsh tab completion with `source /path/to/fader/completions/fader.zsh` ([details](reference.md#shell-completion)).
+Zsh completion is installed automatically by Homebrew. For a checkout install, enable it with `source /path/to/fader/completions/fader.zsh` ([details](reference.md#shell-completion)).
 
 ### Upgrading from `dev`
 
@@ -68,7 +80,8 @@ To keep existing config and tasks, move it manually:
 mv ~/.dev ~/.fader
 ```
 
-Re-run `npm link` after updating your checkout. If you use the `gh` grant, run
+Re-run `npm link` after updating a checkout, or run `brew upgrade fader` for a
+Homebrew install. If you use the `gh` grant, run
 `fader sandbox trust --install` once to trust the new CA in `~/.fader/tls`
 (the old CA under `~/.dev/tls` is left untouched). Existing `dev/*` branches
 are not renamed automatically. The legacy `DEV_GH_TOKEN` and

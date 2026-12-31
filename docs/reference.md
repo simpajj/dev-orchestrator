@@ -883,7 +883,8 @@ Repository `AGENTS.md` instructions take precedence when they specify a differen
 
 ## Shell completion
 
-Add this to `~/.zshrc` after `compinit`:
+Homebrew installs the Zsh completion automatically. For a checkout install, add
+this to `~/.zshrc` after `compinit`:
 
 ```sh
 source /path/to/fader/completions/fader.zsh

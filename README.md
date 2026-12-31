@@ -70,9 +70,19 @@ Task state lives independently of terminal sessions, so you can inspect, recover
 
 Follow the **[Quickstart guide](docs/quickstart.md)** for full prerequisites, credentials, 1Password setup, and a 3-minute local smoke test.
 
-From a clone of this repository:
+Install with Homebrew (recommended):
 
 ```sh
+brew tap simpajj/tap
+brew install fader
+fader init
+```
+
+Or install from a checkout:
+
+```sh
+git clone https://github.com/simpajj/fader.git
+cd fader
 npm install
 npm link
 fader init
