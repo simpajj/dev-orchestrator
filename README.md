@@ -1,14 +1,26 @@
-# dev — Sandboxed AI coding orchestration
+<div align="center">
+  <img src="assets/icon.png" width="112" height="112" alt="dev icon" />
+  <h1>dev</h1>
+  <p><strong>Run AI coding agents in parallel with OS-level sandboxing, zero-credential workers, and human-controlled merges.</strong></p>
+  <p>
+    <img src="https://img.shields.io/badge/macOS-supported-lightgrey" alt="macOS" />
+    <img src="https://img.shields.io/badge/Node.js-26%2B-339933" alt="Node.js 26+" />
+    <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" />
+  </p>
+</div>
 
-**Run AI coding agents in parallel with OS-level sandboxing, zero-credential workers, and human-controlled merges.**
+> [!CAUTION]
+> **Read before using:** Much of the code and documentation in this repository were written by LLMs. I supervise it closely, read the diffs, review the design, and test attentively—but if you run this against anything important without testing it extensively on your own repositories first, you are insane. If LLM-coded projects scare you, please move on.
+
+<!-- <p align="center"><img src="assets/dev-ui.png" alt="dev ui dashboard" width="880" /></p> -->
 
 IDE agents run with your full shell environment, SSH keys, `.env` files, and unrestricted network access. `dev` runs every task in its own macOS Seatbelt sandbox, Git worktree, and terminal session. Agents get brokered capabilities instead of your real secrets, and every unknown outbound connection requires your approval.
 
 ```sh
-dev spawn --issue acme-123 --profile bug-fix
+dev spawn fix-login --prompt "Fix the login redirect bug and add a regression test."
 ```
 
-`dev` resolves the Linear issue, creates an isolated worktree, starts a sandboxed agent, and runs the configured workflow.
+`dev` creates an isolated worktree, starts a sandboxed agent, and runs the task.
 
 **New here? Get a sandboxed agent running in 3 minutes with the [Quickstart](docs/quickstart.md).**
 
@@ -56,7 +68,17 @@ Task state lives independently of terminal sessions, so you can inspect, recover
 
 ## Getting started
 
-Follow the **[Quickstart guide](docs/quickstart.md)** to install `dev`, run a 3-minute local smoke test, and connect GitHub, Linear, and 1Password.
+Follow the **[Quickstart guide](docs/quickstart.md)** for full prerequisites, credentials, 1Password setup, and a 3-minute local smoke test.
+
+From a clone of this repository:
+
+```sh
+npm install
+npm link
+dev init
+```
+
+If you already have another `dev` binary on your `PATH`, check `which dev` points to this install.
 
 **Requirements:** macOS (for Seatbelt and native approval dialogs), Node.js 26+, Git, [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent), an OpenRouter API key, and tmux or Rex.
 
@@ -155,7 +177,7 @@ Run `dev --help` for all commands, `dev help <command>` for options, or see the 
 | `dev start <slug>`  | Start an interactive Pi session.                      |
 | `dev spawn [slug]`  | Start a headless worker (creates the task if needed). |
 | `dev status [slug]` | Show task status (`--deep` checks live state).        |
-| `dev ui`            | Recommended daily homebase: tasks, diffs, reviews, walkthroughs; press `n` to start work. |
+| `dev ui`            | Interactive terminal dashboard for tasks, diffs, reviews, and walkthroughs (`n` to start work). |
 | `dev answer <slug>` | Answer a worker's `ask_human` question and resume it. |
 | `dev diff <slug>`   | Show commits, changes, and captured token usage.      |
 | `dev walkthrough <slug>` | Read the diff in review order; ask cited questions. |
@@ -200,7 +222,7 @@ Configuration lives in `~/.dev/`. See [docs/reference.md](docs/reference.md#conf
 
 Define repeatable workflows in `~/.dev/config.json` instead of passing the same flags every time:
 
-```jsonc
+```json
 {
   "profiles": {
     "bug-fix": {
@@ -209,9 +231,9 @@ Define repeatable workflows in `~/.dev/config.json` instead of passing the same 
       "closing": "pr",
       "review": false,
       "model": "z-ai/glm-5.3-flash",
-      "thinking": "max",
-    },
-  },
+      "thinking": "max"
+    }
+  }
 }
 ```
 
@@ -275,3 +297,11 @@ See the [testing instructions](docs/architecture.md#testing) for running manual 
 ---
 
 **Ready to try it?** Start with the [Quickstart](docs/quickstart.md), then run `dev --help` to explore all commands.
+
+## Reporting security issues
+
+Please report security vulnerabilities privately through [GitHub Private Vulnerability Reporting](https://github.com/simpajj/dev-orchestrator/security/advisories/new). Do not open a public issue for security-sensitive reports.
+
+## License
+
+MIT © 2026 Simon Salloum. See [LICENSE](LICENSE).
