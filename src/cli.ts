@@ -39,6 +39,7 @@ import { cmdGateway } from "./commands/_gateway.ts";
 import { parseArgs, str, bool } from "./lib/args.ts";
 import { expandTilde } from "./lib/git.ts";
 import { OVERVIEW_HELP, commandHelp, knownCommands } from "./lib/help.ts";
+import { packageVersion } from "./lib/version.ts";
 
 /** Warn when the pre-rename ~/.dev state exists and ~/.fader does not. */
 function warnLegacyStateDir(): void {
@@ -54,6 +55,10 @@ async function main(): Promise<void> {
   // Parse the whole argv uniformly so global flags may appear anywhere,
   // including before the command (e.g. `fader --repo X spawn a --prompt ...`).
   const { positional: allPositional, flags, lists } = parseArgs(process.argv.slice(2));
+  if (bool(flags, "version")) {
+    console.log(packageVersion());
+    return;
+  }
   const command = allPositional.shift();
   const positional = allPositional;
 

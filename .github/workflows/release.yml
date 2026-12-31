@@ -1,0 +1,97 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Verify tag matches package.json version
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${PKG_VERSION}"
+            exit 1
+          fi
+
+      - name: Resolve package metadata
+        id: meta
+        run: |
+          NAME="$(node -p "require('./package.json').name")"
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Compute tag tarball sha256
+        id: tarball
+        run: |
+          URL="https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/${GITHUB_REF_NAME}.tar.gz"
+          SHA256="$(curl -fsSL --retry 5 --retry-delay 5 "$URL" | shasum -a 256 | awk '{print $1}')"
+          echo "url=${URL}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out Homebrew tap
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+
+      - name: Update Homebrew formula
+        env:
+          FORMULA_NAME: ${{ steps.meta.outputs.name }}
+          TARBALL_URL: ${{ steps.tarball.outputs.url }}
+          TARBALL_SHA256: ${{ steps.tarball.outputs.sha256 }}
+        run: |
+          FORMULA="homebrew-tap/Formula/${FORMULA_NAME}.rb"
+          if [ ! -f "$FORMULA" ]; then
+            echo "::error::Missing ${FORMULA} in ${GITHUB_REPOSITORY_OWNER}/homebrew-tap; copy packaging/homebrew/${FORMULA_NAME}.rb there first"
+            exit 1
+          fi
+          node - "$FORMULA" <<'NODE'
+          const fs = require("node:fs");
+          const file = process.argv[2];
+          let text = fs.readFileSync(file, "utf8");
+          text = text.replace(/^(\s*url\s+).*$/m, `$1"${process.env.TARBALL_URL}"`);
+          text = text.replace(/^(\s*sha256\s+).*$/m, `$1"${process.env.TARBALL_SHA256}"`);
+          fs.writeFileSync(file, text);
+          NODE
+
+      - name: Commit and push formula update
+        env:
+          FORMULA_NAME: ${{ steps.meta.outputs.name }}
+          TAG: ${{ github.ref_name }}
+        working-directory: homebrew-tap
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "Formula/${FORMULA_NAME}.rb"
+          if git diff --cached --quiet; then
+            echo "Formula is already up to date."
+            exit 0
+          fi
+          git commit -m "${FORMULA_NAME} ${TAG}"
+          git push

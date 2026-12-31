@@ -7,6 +7,16 @@
   "bin": {
     "fader": "./bin/fader"
   },
+  "files": [
+    "bin",
+    "src",
+    "extensions",
+    "completions",
+    "docs",
+    "assets",
+    "LICENSE",
+    "README.md"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit",
     "dev": "node src/cli.ts",
