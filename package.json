@@ -1,7 +1,7 @@
 {
   "name": "dev-orchestrator",
   "version": "0.1.0",
-  "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Composable developer orchestration: git worktrees + Rex + Pi + OpenRouter",
   "bin": {
