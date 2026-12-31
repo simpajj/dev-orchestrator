@@ -886,7 +886,7 @@ Repository `AGENTS.md` instructions take precedence when they specify a differen
 Add this to `~/.zshrc` after `compinit`:
 
 ```sh
-source ~/dev-orchestrator/completions/dev.zsh
+source /path/to/dev-orchestrator/completions/dev.zsh
 ```
 
 Commands, flags, and task slugs (with status) complete on Tab. Slugs come from `dev __slugs`, a fast listing across projects sorted by most recent. Corrupt state files are skipped.

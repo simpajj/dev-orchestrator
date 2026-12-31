@@ -54,7 +54,7 @@ if command -v volta >/dev/null 2>&1; then
 fi
 ```
 
-Optional: enable Zsh tab completion with `source ~/dev-orchestrator/completions/dev.zsh` ([details](reference.md#shell-completion)).
+Optional: enable Zsh tab completion with `source /path/to/dev-orchestrator/completions/dev.zsh` ([details](reference.md#shell-completion)).
 
 ## 2. Your daily homebase: `dev ui`
 

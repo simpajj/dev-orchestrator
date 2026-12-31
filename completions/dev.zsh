@@ -1,7 +1,7 @@
 #compdef dev
 # dev — composable developer orchestration: zsh completion
 # Install: source this file from ~/.zshrc (after compinit):
-#   source ~/dev-orchestrator/completions/dev.zsh
+#   source /path/to/dev-orchestrator/completions/dev.zsh
 
 _dev_slugs() {
   local -a slugs
