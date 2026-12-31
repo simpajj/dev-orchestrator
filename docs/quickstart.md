@@ -51,6 +51,22 @@ brew install fader
 
 This installs the `fader` binary and its Zsh completion. Verify with `fader --version`.
 
+Optional: if you prefer not to use Homebrew, download and inspect the install
+script before running it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/simpajj/fader/main/packaging/install.sh \
+  -o /tmp/fader-install.sh
+less /tmp/fader-install.sh
+bash /tmp/fader-install.sh
+```
+
+The installer verifies the release tarball's SHA-256 against the public tap
+formula, installs under `~/.local/share/fader`, links `~/.local/bin/fader`, and
+installs Zsh completion under `~/.local/share/zsh/site-functions`. Use
+`--prefix <dir>` to choose another prefix. It checks for Node.js 26+, Git, and
+tmux, but still requires Pi to be installed separately.
+
 Or install from a checkout for development:
 
 ```sh

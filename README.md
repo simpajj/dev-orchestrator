@@ -78,6 +78,15 @@ brew install fader
 fader init
 ```
 
+Without Homebrew, download, inspect, and run the [install script](packaging/install.sh):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/simpajj/fader/main/packaging/install.sh \
+  -o /tmp/fader-install.sh
+less /tmp/fader-install.sh
+bash /tmp/fader-install.sh
+```
+
 Or install from a checkout:
 
 ```sh
