@@ -14,7 +14,7 @@ export async function cmdLogs(opts: LogsOptions): Promise<void> {
   const resolution = resolveTask(opts.slug, await repoRootFrom(process.cwd()));
   if (resolution.kind !== "found") fail(resolutionError(opts.slug, resolution)!);
   const task = resolution.task;
-  if (!task.sessionId) fail(`task "${opts.slug}" not started (dev start ${opts.slug})`);
+  if (!task.sessionId) fail(`task "${opts.slug}" not started (fader start ${opts.slug})`);
 
   const paneId = task.agentPaneId ?? task.shellPaneId;
   const backend = backendForTask(task);

@@ -11,7 +11,7 @@ import { spinnerFrame, hasRunningTask, SPINNER_FRAMES } from "../src/lib/dashboa
 function task(status: Task["status"] = "stopped"): Task {
   return {
     id: "demo",
-    branch: "dev/demo",
+    branch: "fader/demo",
     worktree: "/tmp/demo",
     base: "main",
     status,

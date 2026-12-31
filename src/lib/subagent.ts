@@ -12,7 +12,7 @@
  * - asked to return a concise, cited answer.
  *
  * Its token/cost usage is appended to the parent run's capture
- * (`subagent-usage.jsonl`) so dev cost/diff and execution summaries include
+ * (`subagent-usage.jsonl`) so fader cost/diff and execution summaries include
  * the delegated work.
  */
 
@@ -49,10 +49,10 @@ import {
 } from "./trusted.ts";
 
 export const SUBAGENT_RESEARCH_TOOL_NAME = "subagent_research";
-export const SUBAGENT_DEPTH_ENV = "DEV_SUBAGENT_DEPTH";
-export const SUBAGENT_CONFIG_ENV = "DEV_SUBAGENT_CONFIG";
-export const SUBAGENT_MODEL_ENV = "DEV_MODEL";
-export const SUBAGENT_GATEWAY_ENV = "DEV_SANDBOX_GATEWAY_PORT";
+export const SUBAGENT_DEPTH_ENV = "FADER_SUBAGENT_DEPTH";
+export const SUBAGENT_CONFIG_ENV = "FADER_SUBAGENT_CONFIG";
+export const SUBAGENT_MODEL_ENV = "FADER_MODEL";
+export const SUBAGENT_GATEWAY_ENV = "FADER_SANDBOX_GATEWAY_PORT";
 export const SUBAGENT_REQUEST_FILE = "subagent-request.json";
 export const SUBAGENT_RESPONSE_PREFIX = "subagent-response-";
 
@@ -186,11 +186,11 @@ export function buildSubagentEnv(
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...parentEnv };
   for (const key of [
-    "DEV_MONITOR_EXTENSION",
-    "DEV_MONITOR_LOG",
-    "DEV_MONITOR_CONFIG",
-    "DEV_RUN_DIR",
-    "DEV_TASK_ID",
+    "FADER_MONITOR_EXTENSION",
+    "FADER_MONITOR_LOG",
+    "FADER_MONITOR_CONFIG",
+    "FADER_RUN_DIR",
+    "FADER_TASK_ID",
     SUBAGENT_CONFIG_ENV,
   ]) {
     delete env[key];
@@ -220,7 +220,7 @@ export function buildSubagentSeatbeltProfile(options: SubagentSeatbeltOptions): 
     // The child gets the same read isolation as the parent: no orchestrator
     // state tree, no sibling task worktrees. It may read its own scratch,
     // the task worktree, other task repos and context dirs.
-    deniedReadPaths: [join(homedir(), ".dev")],
+    deniedReadPaths: [join(homedir(), ".fader"), join(homedir(), ".dev")],
     deniedReadPatterns: [WORKTREE_READ_DENY_PATTERN],
     readPathSubpaths: [...new Set([options.cwd, options.subagentDir, ...(options.envDenyRoots ?? [])])],
     deniedFileReadPatterns: envDenyPatterns([options.cwd, ...(options.envDenyRoots ?? [])]),

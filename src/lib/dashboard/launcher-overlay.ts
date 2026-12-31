@@ -109,7 +109,7 @@ function confirmLines(state: LauncherFormState): string[] {
   lines.push("");
   lines.push(bold("Command"));
   for (const args of buildLauncherCommands(answers)) {
-    lines.push(dim(`$ dev ${args.join(" ")}`));
+    lines.push(dim(`$ fader ${args.join(" ")}`));
   }
   return lines;
 }
@@ -123,10 +123,10 @@ export function launcherFormBody(state: LauncherFormState, width: number): strin
       lines.push(bold("How should this task run?"));
       lines.push("");
       lines.push(
-        `${accentText("[1]", "cyan")} ${bold("Headless worker")} ${dim("· dev spawn (default)")}`,
+        `${accentText("[1]", "cyan")} ${bold("Headless worker")} ${dim("· fader spawn (default)")}`,
       );
       lines.push(
-        `${accentText("[2]", "cyan")} ${bold("Interactive session")} ${dim("· dev new + dev start")}`,
+        `${accentText("[2]", "cyan")} ${bold("Interactive session")} ${dim("· fader new + fader start")}`,
       );
       lines.push("");
       lines.push(hint("1/2 or Enter · Esc cancel"));
@@ -153,7 +153,7 @@ export function launcherFormBody(state: LauncherFormState, width: number): strin
       break;
     case "profile": {
       lines.push(bold("Workflow profile"));
-      lines.push(dim("From ~/.dev/config.json. Choose 0 for none."));
+      lines.push(dim("From ~/.fader/config.json. Choose 0 for none."));
       lines.push("");
       const maxRows = 8;
       const rows = profileWindow(state.profiles, state.profileIndex, maxRows);

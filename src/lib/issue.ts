@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 
 /**
- * Linear issue resolution for `dev spawn --issue <id>`.
+ * Linear issue resolution for `fader spawn --issue <id>`.
  *
  * The linear CLI resolves the issue orchestrator-side (host PATH, host
  * credentials — workers never see this). Only three fields are needed:
@@ -15,7 +15,7 @@ const run = promisify(execFile);
  * sanitize).
  */
 
-/** The subset of a Linear issue dev resolves for a task. */
+/** The subset of a Linear issue fader resolves for a task. */
 export interface IssueRef {
   /** Canonical identifier as Linear spells it, e.g. ACME-123. */
   identifier: string;
@@ -43,13 +43,13 @@ export function parseIssueJson(text: string): IssueRef {
 }
 
 /**
- * The dev task slug for an issue. Linear's branch name is the natural
- * choice — it is what the workflow copies today — but dev slugs must be a
+ * The fader task slug for an issue. Linear's branch name is the natural
+ * choice — it is what the workflow copies today — but fader slugs must be a
  * single filesystem-safe segment ([a-z0-9-]); when a workspace's branch
  * naming is slash-delimited, the last segment is the meaningful one
  * (team/user/id-slug → id-slug). Falls back to
  * `<identifier>-<slugged title>` when no branch name is available.
- * The result always satisfies dev's SLUG_RE.
+ * The result always satisfies fader's SLUG_RE.
  */
 export function slugFromIssue(issue: IssueRef): string {
   const raw = issue.branchName ?? `${issue.identifier}-${issue.title}`;
@@ -64,7 +64,7 @@ export function slugFromIssue(issue: IssueRef): string {
   return slug;
 }
 
-/** Template placeholders a prompt may reference (dev spawn --issue). */
+/** Template placeholders a prompt may reference (fader spawn --issue). */
 export const ISSUE_PLACEHOLDERS = ["issue", "title", "slug", "linearBranch"] as const;
 
 /**

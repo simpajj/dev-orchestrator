@@ -87,9 +87,9 @@ test("recovery prompt instructs diff-first inspection and continuation", () => {
     checkpointSummary: '{"taskId":"fix-login","evidence":{}}',
     handoff: "I fixed the loop but the test still fails.",
     reason: "8 turns without observable progress",
-    base: "dev/base",
+    base: "fader/base",
   });
-  assert.match(prompt, /git diff dev\/base/);
+  assert.match(prompt, /git diff fader\/base/);
   assert.match(prompt, /Fix the off-by-one in quota\.ts\./);
   assert.match(prompt, /ACME-123/);
   assert.match(prompt, /I fixed the loop but the test still fails\./);

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { githubHostKeyEntries, writeSshConfig } from "../src/lib/sandbox/ssh.ts";
 
 test("writeSshConfig: minimal per-run config — proxy via gateway, agent socket, pinned host keys", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-ssh-"));
+  const dir = mkdtempSync(join(tmpdir(), "fader-ssh-"));
   try {
     const keys = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkWzko0q8L2URvjbJe9SEGFTcJLM+ymizCzHID\n";
     const ssh = await writeSshConfig(dir, 64094, "/Users/u/Library/Group Containers/x.com.1password/t/agent.sock", { keys });
@@ -34,7 +34,7 @@ test("writeSshConfig: minimal per-run config — proxy via gateway, agent socket
 });
 
 test("writeSshConfig: fail closed — no pinned host keys, no config", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-ssh-"));
+  const dir = mkdtempSync(join(tmpdir(), "fader-ssh-"));
   try {
     // keys: "" simulates "pinning failed" (the launcher only calls with keys
     // from githubHostKeyEntries, which returns undefined → lookup). An empty
@@ -48,7 +48,7 @@ test("writeSshConfig: fail closed — no pinned host keys, no config", async () 
 });
 
 test("githubHostKeyEntries: reads the host known_hosts (ground truth), skips comments", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-ssh-"));
+  const dir = mkdtempSync(join(tmpdir(), "fader-ssh-"));
   try {
     const kh = join(dir, "known_hosts");
     writeFileSync(
@@ -69,7 +69,7 @@ test("githubHostKeyEntries: reads the host known_hosts (ground truth), skips com
 });
 
 test("githubHostKeyEntries: falls back to keyscan when the host has no entry", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-ssh-"));
+  const dir = mkdtempSync(join(tmpdir(), "fader-ssh-"));
   try {
     mkdirSync(join(dir, "empty"), { recursive: true });
     const entries = await githubHostKeyEntries(join(dir, "missing-known-hosts"));

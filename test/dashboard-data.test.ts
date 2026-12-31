@@ -14,7 +14,7 @@ function taskFile(repoRoot: string, id: string, version = 5): string {
       tasks: [
         {
           id,
-          branch: `dev/${id}`,
+          branch: `fader/${id}`,
           worktree: `/tmp/${id}`,
           base: "main",
           status: "stopped",
@@ -29,14 +29,14 @@ function taskFile(repoRoot: string, id: string, version = 5): string {
 }
 
 test("dashboard data: repo scope reads only that project and never rewrites old state", () => {
-  const previous = process.env["DEV_STATE_ROOT"];
-  const root = mkdtempSync(join(tmpdir(), "dev-ui-data-"));
+  const previous = process.env["FADER_STATE_ROOT"];
+  const root = mkdtempSync(join(tmpdir(), "fader-ui-data-"));
   const repo = join(root, "repo");
   const otherRepo = join(root, "other");
   try {
-    process.env["DEV_STATE_ROOT"] = join(root, "state");
+    process.env["FADER_STATE_ROOT"] = join(root, "state");
     const scopedDir = projectDir(repo);
-    const otherDir = join(process.env["DEV_STATE_ROOT"]!, "projects", "other-12345678");
+    const otherDir = join(process.env["FADER_STATE_ROOT"]!, "projects", "other-12345678");
     mkdirSync(scopedDir, { recursive: true });
     mkdirSync(otherDir, { recursive: true });
     const scopedFile = join(scopedDir, "tasks.json");
@@ -51,18 +51,18 @@ test("dashboard data: repo scope reads only that project and never rewrites old 
     // Loading a v1 file migrates in memory only; the dashboard must not write.
     assert.equal(readFileSync(scopedFile, "utf8"), original);
   } finally {
-    if (previous === undefined) delete process.env["DEV_STATE_ROOT"];
-    else process.env["DEV_STATE_ROOT"] = previous;
+    if (previous === undefined) delete process.env["FADER_STATE_ROOT"];
+    else process.env["FADER_STATE_ROOT"] = previous;
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test("dashboard data: outside a repo it scans every project like dev list", () => {
-  const previous = process.env["DEV_STATE_ROOT"];
-  const root = mkdtempSync(join(tmpdir(), "dev-ui-data-all-"));
+test("dashboard data: outside a repo it scans every project like fader list", () => {
+  const previous = process.env["FADER_STATE_ROOT"];
+  const root = mkdtempSync(join(tmpdir(), "fader-ui-data-all-"));
   try {
-    process.env["DEV_STATE_ROOT"] = join(root, "state");
-    const projects = join(process.env["DEV_STATE_ROOT"]!, "projects");
+    process.env["FADER_STATE_ROOT"] = join(root, "state");
+    const projects = join(process.env["FADER_STATE_ROOT"]!, "projects");
     for (const [dir, repo, id] of [
       ["a-11111111", "/repos/a", "task-a"],
       ["b-22222222", "/repos/b", "task-b"],
@@ -76,19 +76,19 @@ test("dashboard data: outside a repo it scans every project like dev list", () =
     assert.deepEqual(result.entries.map((entry) => entry.task.id), ["task-a", "task-b"]);
     assert.deepEqual(result.entries.map((entry) => entry.repoRoot), ["/repos/a", "/repos/b"]);
   } finally {
-    if (previous === undefined) delete process.env["DEV_STATE_ROOT"];
-    else process.env["DEV_STATE_ROOT"] = previous;
+    if (previous === undefined) delete process.env["FADER_STATE_ROOT"];
+    else process.env["FADER_STATE_ROOT"] = previous;
     rmSync(root, { recursive: true, force: true });
   }
 });
 
 test("dashboard data: blocking review findings are exposed for the f hotkey guard", () => {
-  const previous = process.env["DEV_STATE_ROOT"];
-  const root = mkdtempSync(join(tmpdir(), "dev-ui-data-review-"));
+  const previous = process.env["FADER_STATE_ROOT"];
+  const root = mkdtempSync(join(tmpdir(), "fader-ui-data-review-"));
   const repo = join(root, "repo");
   try {
     const state = join(root, "state");
-    process.env["DEV_STATE_ROOT"] = state;
+    process.env["FADER_STATE_ROOT"] = state;
     const project = projectDir(repo);
     const reviewDir = join(state, "reviews", "reviewed", "run-1");
     mkdirSync(project, { recursive: true });
@@ -105,7 +105,7 @@ test("dashboard data: blocking review findings are exposed for the f hotkey guar
         tasks: [
           {
             id: "reviewed",
-            branch: "dev/reviewed",
+            branch: "fader/reviewed",
             worktree: "/tmp/reviewed",
             base: "main",
             status: "stopped",
@@ -127,8 +127,8 @@ test("dashboard data: blocking review findings are exposed for the f hotkey guar
     assert.deepEqual(result.errors, []);
     assert.equal(result.entries[0]!.blockingFindings, 1);
   } finally {
-    if (previous === undefined) delete process.env["DEV_STATE_ROOT"];
-    else process.env["DEV_STATE_ROOT"] = previous;
+    if (previous === undefined) delete process.env["FADER_STATE_ROOT"];
+    else process.env["FADER_STATE_ROOT"] = previous;
     rmSync(root, { recursive: true, force: true });
   }
 });

@@ -18,8 +18,8 @@ import {
  * `message_end` rows feed the totals. This mirrors the project's evidence
  * model: costs come from the captured stream, never from guesses.
  *
- * Coverage note: headless runs (dev spawn, review workers) capture full
- * streams; interactive `dev start` sessions only record the exit code, so
+ * Coverage note: headless runs (fader spawn, review workers) capture full
+ * streams; interactive `fader start` sessions only record the exit code, so
  * their usage is invisible here (documented limitation).
  */
 

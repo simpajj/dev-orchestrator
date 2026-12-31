@@ -6,10 +6,10 @@ import { tmuxAvailable, tmuxBackend } from "./tmux.ts";
 /**
  * Backend resolution.
  *
- * Choice order (decided at session-creation time — `dev start` / `dev spawn`
+ * Choice order (decided at session-creation time — `fader start` / `fader spawn`
  * — and persisted on the task; every later command routes by task.backend):
  *   1. explicit `--backend` flag
- *   2. `terminal.backend` in ~/.dev/config.json
+ *   2. `terminal.backend` in ~/.fader/config.json
  *   3. "auto": rex server if reachable, else tmux if on PATH, else error
  */
 
@@ -29,7 +29,7 @@ export function parseBackendFlag(value: string): BackendChoice {
 export function configuredBackend(): BackendChoice {
   const raw = loadConfig().terminal?.backend ?? "auto";
   if (raw === "auto" || raw === "rex" || raw === "tmux") return raw;
-  console.error(`[dev config] terminal.backend "${String(raw)}" is not auto|rex|tmux — using auto.`);
+  console.error(`[fader config] terminal.backend "${String(raw)}" is not auto|rex|tmux — using auto.`);
   return "auto";
 }
 
@@ -52,7 +52,7 @@ export async function resolveBackendKind(choice: BackendChoice): Promise<Backend
   if (await tmuxAvailable()) return "tmux";
   throw new Error(
     "no terminal backend available: rex server is not reachable and tmux is not on PATH. " +
-      "Run `dev doctor` for details.",
+      "Run `fader doctor` for details.",
   );
 }
 

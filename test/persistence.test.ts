@@ -29,17 +29,17 @@ function projDir(root: string, repo: string): string {
   return join(root, "projects", projectKey(repo));
 }
 
-// Each test gets an isolated state root via DEV_STATE_ROOT.
+// Each test gets an isolated state root via FADER_STATE_ROOT.
 function newStateRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "dev-state-test-"));
-  process.env.DEV_STATE_ROOT = root;
+  const root = mkdtempSync(join(tmpdir(), "fader-state-test-"));
+  process.env.FADER_STATE_ROOT = root;
   return root;
 }
 
 function makeTask(id: string, extra: Partial<Task> = {}): Task {
   return {
     id,
-    branch: `dev/${id}`,
+    branch: `fader/${id}`,
     worktree: `/tmp/wt-${id}`,
     base: "main",
     status: "new",
@@ -60,7 +60,7 @@ function childUpsert(stateRoot: string, repoRoot: string, task: Task): void {
     ].join("\n"),
   );
   const res = spawnSync(process.execPath, [script], {
-    env: { ...process.env, DEV_STATE_ROOT: stateRoot },
+    env: { ...process.env, FADER_STATE_ROOT: stateRoot },
     encoding: "utf8",
     timeout: 30_000,
   });
@@ -125,7 +125,7 @@ test("lock timeout with a genuinely live foreign holder", () => {
     { timeout: 9000, encoding: "utf8" },
   );
   void holder;
-  process.env.DEV_LOCK_TIMEOUT_MS = "300";
+  process.env.FADER_LOCK_TIMEOUT_MS = "300";
   assert.throws(
     () => upsertTask(repo, makeTask("x")),
     (err: unknown) => {
@@ -135,7 +135,7 @@ test("lock timeout with a genuinely live foreign holder", () => {
       return true;
     },
   );
-  process.env.DEV_LOCK_TIMEOUT_MS = "5000";
+  process.env.FADER_LOCK_TIMEOUT_MS = "5000";
   rmSync(lockPath, { force: true });
 });
 
@@ -206,7 +206,7 @@ test("migration from v1: strips dead piSessionId, backs up original, upgrades fi
     tasks: [
       {
         id: "legacy",
-        branch: "dev/legacy",
+        branch: "fader/legacy",
         worktree: "/tmp/wt-legacy",
         base: "main",
         status: "stopped",
@@ -360,7 +360,7 @@ test("resolveTask: cwd repo scopes first, global fallback, ambiguity surfaced", 
     assert.equal(resolveTask("nope", null).kind, "missing");
     assert.equal(resolveTask("nope", repoA).kind, "missing");
   } finally {
-    delete process.env.DEV_STATE_ROOT;
+    delete process.env.FADER_STATE_ROOT;
     rmSync(root, { recursive: true, force: true });
   }
 });
@@ -372,7 +372,7 @@ test("restartReviewClaim: replaces any review state and preserves run history", 
     mkdirSync(repo, { recursive: true });
     const mk = (id: string, wf: Task["workflow"], runOutcome?: "completed" | "failed"): Task => ({
       ...makeTask(id),
-      repos: [{ repoRoot: repo, worktree: `/tmp/wt-${id}`, branch: `dev/${id}` }],
+      repos: [{ repoRoot: repo, worktree: `/tmp/wt-${id}`, branch: `fader/${id}` }],
       workflow: wf,
       workers: [
         {
@@ -430,7 +430,7 @@ test("restartReviewClaim: replaces any review state and preserves run history", 
     const plainFresh = loadTasks(repo).find((t) => t.id === "plain")!;
     assert.equal(plainFresh.workflow?.reviewStatus, "starting");
   } finally {
-    delete process.env.DEV_STATE_ROOT;
+    delete process.env.FADER_STATE_ROOT;
     rmSync(root, { recursive: true, force: true });
   }
 });
@@ -442,7 +442,7 @@ test("forceReviewClaim: manual override, independent of implementation state", (
     mkdirSync(repo, { recursive: true });
     const mk = (id: string, wf: Task["workflow"]): Task => ({
       ...makeTask(id),
-      repos: [{ repoRoot: repo, worktree: `/tmp/wt-${id}`, branch: `dev/${id}` }],
+      repos: [{ repoRoot: repo, worktree: `/tmp/wt-${id}`, branch: `fader/${id}` }],
       workflow: wf,
     });
 
@@ -474,7 +474,7 @@ test("forceReviewClaim: manual override, independent of implementation state", (
     const done = forceReviewClaim(mk("done", { review: true, stage: "done", reviewStatus: "done" }));
     assert.ok(!done.ok, "done rejected");
   } finally {
-    delete process.env.DEV_STATE_ROOT;
+    delete process.env.FADER_STATE_ROOT;
     rmSync(root, { recursive: true, force: true });
   }
 });

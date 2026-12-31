@@ -161,7 +161,7 @@ test("checkpoint: build, atomic write, read round-trip", () => {
       estimatedCostUsd: 0.01,
     },
     git: { status: " M src/a.ts\n", diffStat: " src/a.ts | 2 +-\n", hasUncommittedChanges: true },
-    branch: "dev/fix-login",
+    branch: "fader/fix-login",
     base: "main",
     worktree: "/w",
     attempt: 1,

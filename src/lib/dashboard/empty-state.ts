@@ -11,7 +11,7 @@ import {
 /**
  * Pure first-run and no-match empty states.
  *
- * A team opening `dev ui` for the first time should see a home screen, not
+ * A team opening `fader ui` for the first time should see a home screen, not
  * two blank panes. The same module renders the no-results state while a `/`
  * filter is active. The TTY layer only supplies dimensions and the query.
  */
@@ -39,7 +39,7 @@ function cta(key: string, label: string, detail?: string): string {
 
 function homeLines(): string[] {
   return [
-    bold("Welcome to dev ui"),
+    bold("Welcome to fader ui"),
     dim("Your daily homebase for Linear-first work."),
     "",
     cta("n", "Start a new task", "(Linear issue or prompt)"),

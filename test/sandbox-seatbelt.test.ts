@@ -46,11 +46,11 @@ test("profile: explicit network deny + gateway allow + secret read denies", () =
   assert.match(deniedReadPaths().join("\n"), /Library\/Keychains/);
   // the persistent local MITM CA private key can mint certs macOS trusts —
   // workers must not read it.
-  assert.match(deniedReadPaths().join("\n"), /\.dev\/tls/);
+  assert.match(deniedReadPaths().join("\n"), /\.fader\/tls/);
   // host model configuration can carry literal keys and header secrets; the
   // worker reads only its seeded sanitized copy.
   assert.match(deniedReadPaths().join("\n"), /models\.json/);
-  assert.match(profile, /dev.{1,3}tls/);
+  assert.match(profile, /fader.{1,3}tls/);
   // no github or arbitrary hosts in the profile — gateway is the only host
   assert.doesNotMatch(profile, /github/);
   rmSync(p.root, { recursive: true, force: true });
@@ -127,7 +127,7 @@ test("git write paths: worktree .git file → gitdir + shared objects + own bran
   writeFileSync(join(repo, "f.txt"), "x\n");
   execFileSync("git", ["add", "."], { cwd: repo });
   execFileSync("git", ["commit", "-q", "-m", "i"], { cwd: repo });
-  execFileSync("git", ["worktree", "add", "-q", "-b", "dev/x", join(root, "wt-x"), "main"], { cwd: repo });
+  execFileSync("git", ["worktree", "add", "-q", "-b", "fader/x", join(root, "wt-x"), "main"], { cwd: repo });
   const paths = gitWritePaths(join(root, "wt-x"));
   const rt = realpathSync(root);
   // per-worktree metadata (index, HEAD, worktree reflog)
@@ -136,18 +136,18 @@ test("git write paths: worktree .git file → gitdir + shared objects + own bran
   assert.ok(paths.includes(join(rt, "repo/.git/objects")));
   // the task's own branch ref + reflog, file and .lock sibling
   for (const f of [
-    join(rt, "repo/.git/refs/heads/dev/x"),
-    join(rt, "repo/.git/refs/heads/dev/x.lock"),
-    join(rt, "repo/.git/logs/refs/heads/dev/x"),
-    join(rt, "repo/.git/logs/refs/heads/dev/x.lock"),
+    join(rt, "repo/.git/refs/heads/fader/x"),
+    join(rt, "repo/.git/refs/heads/fader/x.lock"),
+    join(rt, "repo/.git/logs/refs/heads/fader/x"),
+    join(rt, "repo/.git/logs/refs/heads/fader/x.lock"),
   ]) {
     assert.ok(paths.includes(f), `missing own-ref write path: ${f}`);
   }
   // scope: namespace grants cover branch creation + remote-tracking refs;
-  // no blanket .git grant, nothing outside dev/* heads or origin remotes
+  // no blanket .git grant, nothing outside fader/* heads or origin remotes
   for (const f of [
-    join(rt, "repo/.git/refs/heads/dev"),
-    join(rt, "repo/.git/logs/refs/heads/dev"),
+    join(rt, "repo/.git/refs/heads/fader"),
+    join(rt, "repo/.git/logs/refs/heads/fader"),
     join(rt, "repo/.git/refs/remotes"),
     join(rt, "repo/.git/logs/refs/remotes"),
   ]) {
@@ -177,7 +177,7 @@ test("git write regexps: gh-stack state namespace in the shared .git, nothing el
   writeFileSync(join(repo, "f.txt"), "x\n");
   execFileSync("git", ["add", "."], { cwd: repo });
   execFileSync("git", ["commit", "-q", "-m", "i"], { cwd: repo });
-  execFileSync("git", ["worktree", "add", "-q", "-b", "dev/x", join(root, "wt-x"), "main"], { cwd: repo });
+  execFileSync("git", ["worktree", "add", "-q", "-b", "fader/x", join(root, "wt-x"), "main"], { cwd: repo });
   const [re] = gitWritePathRegexps(join(root, "wt-x"));
   const rt = realpathSync(root);
   // regex source is anchored, canonicalized and escaped
@@ -237,8 +237,8 @@ test("ENFORCEMENT: file write outside allowed paths denied; inside allowed", { s
   assert.ok(existsSync(join(p.root, "wt", "ok.txt")));
   // outside: denied (the OS tmpdir is broadly allowed — pi's bash tool
   // writes its logs there — so "outside" must be a path genuinely outside
-  // the policy: a scratch dir under ~/.dev).
-  const outside = mkdtempSync(join(home2(), ".dev", "tmp-sb-"));
+  // the policy: a scratch dir under the home directory).
+  const outside = mkdtempSync(join(home2(), ".fader-sb-"));
   let denied = false;
   try {
     sb(["/usr/bin/touch", join(outside, "nope.txt")]);
@@ -367,14 +367,14 @@ test("ENFORCEMENT: git operations work in a sandboxed worktree", { skip: !IS_MAC
   // .git was implicitly writable and objects/refs grants were never truly
   // exercised (a real worker commit failed with "unable to create temporary
   // file"). Under the user's home, only the explicit grants count.
-  const root = mkdtempSync(join(home2(), ".dev", "tmp-sb-gitwork-"));
+  const root = mkdtempSync(join(home2(), ".fader-sb-gitwork-"));
   const repo = join(root, "repo");
   mkdirSync(repo, { recursive: true });
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
   writeFileSync(join(repo, "f.txt"), "x\n");
   execFileSync("git", ["add", "."], { cwd: repo });
   execFileSync("git", ["commit", "-q", "-m", "i"], { cwd: repo });
-  execFileSync("git", ["worktree", "add", "-q", "-b", "dev/x", join(root, "wt"), "main"], { cwd: repo });
+  execFileSync("git", ["worktree", "add", "-q", "-b", "fader/x", join(root, "wt"), "main"], { cwd: repo });
 
   const policy = withGitMetadata({
     writablePaths: [join(root, "wt")],
@@ -404,13 +404,13 @@ test("ENFORCEMENT: git operations work in a sandboxed worktree", { skip: !IS_MAC
   // Branch creation + remote-tracking refs — the regression this namespace
   // grant fixes: agents could commit but every `switch -c`/push died with
   // EPERM on refs outside their own branch ref.
-  sb(["git", "switch", "-q", "-c", "dev/feature-y"]);
-  sb(["git", "switch", "-q", "dev/x"]); // switching back needs the namespace ref too
-  sb(["git", "update-ref", "refs/remotes/origin/dev/x", "HEAD"]); // git push's final step
+  sb(["git", "switch", "-q", "-c", "fader/feature-y"]);
+  sb(["git", "switch", "-q", "fader/x"]); // switching back needs the namespace ref too
+  sb(["git", "update-ref", "refs/remotes/origin/fader/x", "HEAD"]); // git push's final step
 
   // Scope: the agent owns its namespace. Writes to .git/config, the host
-  // repo's own branches (outside dev/*), or packed-refs must be denied even
-  // though objects/ is writable. Branch creation under dev/* is allowed
+  // repo's own branches (outside fader/*), or packed-refs must be denied even
+  // though objects/ is writable. Branch creation under fader/* is allowed
   // (that is the orchestrator's namespace).
   const denyWrite = (f: string): boolean => {
     try {
@@ -423,7 +423,7 @@ test("ENFORCEMENT: git operations work in a sandboxed worktree", { skip: !IS_MAC
     }
   };
   assert.equal(denyWrite(join(root, "repo", ".git", "config")), false, ".git/config must stay non-writable");
-  assert.equal(denyWrite(join(root, "repo", ".git", "refs", "heads", "main")), false, "host branch (outside dev/*) must stay non-writable");
+  assert.equal(denyWrite(join(root, "repo", ".git", "refs", "heads", "main")), false, "host branch (outside fader/*) must stay non-writable");
   assert.equal(denyWrite(join(root, "repo", ".git", "refs", "heads", "release", "v1")), false, "other-namespace ref must stay non-writable");
   // packed-refs: the host's ref storage — denied even though its .lock
   // sibling (taken by every ref transaction) is granted
@@ -444,7 +444,7 @@ test("ENFORCEMENT: git operations work in a sandboxed worktree", { skip: !IS_MAC
   assert.ok(allowWrite(join(root, "repo", ".git", ".gh-stack-123456")), "gh-stack atomic-write temp must be writable");
   assert.ok(allowWrite(join(root, "repo", ".git", "packed-refs.lock")), "packed-refs.lock must be writable");
   // the agent's own branch ref: writable (ref update already proved it)
-  assert.ok(existsSync(join(root, "repo", ".git", "refs", "heads", "dev", "x")));
+  assert.ok(existsSync(join(root, "repo", ".git", "refs", "heads", "fader", "x")));
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -510,7 +510,7 @@ test("ENFORCEMENT: keychain unreadable in sandbox (securityd mach deny)", { skip
   // Throwaway scratch keychain — never touches the user's login keychain.
   // Metadata/password probes against the login keychain could trigger GUI
   // ACL prompts; a self-created keychain with a known password cannot.
-  const name = `dev-sb-test-${process.pid}`;
+  const name = `fader-sb-test-${process.pid}`;
   const home = home2();
   const kcDir = join(home, "Library", "Keychains");
   const findKcFile = (): string => {
@@ -526,18 +526,18 @@ test("ENFORCEMENT: keychain unreadable in sandbox (securityd mach deny)", { skip
     created = true;
     kc = findKcFile();
     run(["unlock-keychain", "-p", "sandbox-test-pw", name]);
-    run(["add-generic-password", "-s", "dev-sb-test", "-a", "worker", "-w", "s3cret-probe", kc]);
+    run(["add-generic-password", "-s", "fader-sb-test", "-a", "worker", "-w", "s3cret-probe", kc]);
 
     // Control: unsandboxed read must succeed (else the harness is broken and
     // a sandboxed failure would prove nothing).
-    assert.equal(run(["find-generic-password", "-s", "dev-sb-test", "-w", kc]).trim(), "s3cret-probe");
+    assert.equal(run(["find-generic-password", "-s", "fader-sb-test", "-w", kc]).trim(), "s3cret-probe");
 
     const p = testPolicy();
     const profile = join(p.root, "p.sb");
     writeFileSync(profile, seatbeltProfile({ ...p, writablePaths: [p.root] }));
     let denied = false;
     try {
-      execFileSync("sandbox-exec", ["-f", profile, "/usr/bin/security", "find-generic-password", "-s", "dev-sb-test", "-w", kc], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      execFileSync("sandbox-exec", ["-f", profile, "/usr/bin/security", "find-generic-password", "-s", "fader-sb-test", "-w", kc], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     } catch {
       denied = true;
     }

@@ -28,7 +28,7 @@ export async function cmdNew(opts: NewOptions): Promise<void> {
     if (opts.repos) {
       await multiRepoDryRun(opts, cloneDirs);
     } else {
-      const branch = `dev/${opts.slug}`;
+      const branch = `fader/${opts.slug}`;
       const worktree = siblingWorktreePath(repoRoot!, opts.slug);
       // A repo with no commits (unborn HEAD) has no refs: the branch starts
       // empty via an orphan worktree, and any explicit --base is a conflict.
@@ -72,7 +72,7 @@ export async function cmdNew(opts: NewOptions): Promise<void> {
   }
 
   // An already-registered task is reported as-is, never a branch conflict —
-  // re-running `dev new` is idempotent for registered tasks. Returns true when
+  // re-running `fader new` is idempotent for registered tasks. Returns true when
   // the existing task was reported (caller returns without creating).
   const reportExisting = async (primaryRoot: string | null): Promise<boolean> => {
     const existing = primaryRoot ? findTask(primaryRoot, opts.slug) : undefined;
@@ -82,12 +82,12 @@ export async function cmdNew(opts: NewOptions): Promise<void> {
     if (missing.length > 0) {
       fail(
         `task ${opts.slug} is registered but worktree(s) are missing ` +
-          `(${missing.map((m) => m.worktree).join(", ")}) — dev clean ${opts.slug} first`,
+          `(${missing.map((m) => m.worktree).join(", ")}) — fader clean ${opts.slug} first`,
       );
     }
     info(`Task ${existing.id} already exists:`);
     for (const r of existing.repos ?? []) info(`  ${basename(r.repoRoot)}: ${r.worktree} (${r.branch})`);
-    info(`Next: dev start ${existing.id} (interactive) or dev spawn ${existing.id} --prompt ... (headless)`);
+    info(`Next: fader start ${existing.id} (interactive) or fader spawn ${existing.id} --prompt ... (headless)`);
     return true;
   };
 
@@ -113,7 +113,7 @@ export async function cmdNew(opts: NewOptions): Promise<void> {
     info(`Created task ${task.id}`);
     info(`  git worktree add -b ${task.branch} ${task.worktree} ${task.base}`);
   }
-  info(`Next: dev start ${task.id} (interactive) or dev spawn ${task.id} --prompt ... (headless)`);
+  info(`Next: fader start ${task.id} (interactive) or fader spawn ${task.id} --prompt ... (headless)`);
 }
 
 /**
@@ -130,7 +130,7 @@ async function multiRepoDryRun(opts: NewOptions, cloneDirs: string[]): Promise<v
   } catch (err) {
     fail(err instanceof Error ? err.message : String(err));
   }
-  const branch = `dev/${opts.slug}`;
+  const branch = `fader/${opts.slug}`;
   const resolvedNames: string[] = [];
   info(`Would run (multi-repo, ${repoPaths.length} repos, primary first):`);
   info("# remotes: not fetched in --dry-run — the real run fetches first and may fork from a newer <remote>/<ref>");

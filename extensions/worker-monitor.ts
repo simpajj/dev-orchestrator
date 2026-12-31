@@ -1,11 +1,11 @@
 /**
- * dev-orchestrator worker monitor — a Pi extension loaded into headless
- * worker sessions (dev spawn's run.sh passes it via -e).
+ * fader worker monitor — a Pi extension loaded into headless
+ * worker sessions (fader spawn's run.sh passes it via -e).
  *
  * Role split (spec §1 "architectural boundaries"): this extension observes
  * and intervenes within the conversation; it never owns worker lifecycle.
  * Kill/restart/escalate decisions belong to the detached supervisor
- * (dev _workflow-supervisor), which reads this extension's evidence.
+ * (fader _workflow-supervisor), which reads this extension's evidence.
  *
  * What it does:
  * - feeds every observable event (tool calls with arguments, tool results,
@@ -34,15 +34,15 @@
  *   the detached supervisor (outside this sandbox) and returns the cited
  *   answer without polluting the worker's context.
  *
- * Evidence goes to DEV_MONITOR_LOG (monitor.jsonl) — agent-side detail the
+ * Evidence goes to FADER_MONITOR_LOG (monitor.jsonl) — agent-side detail the
  * raw event stream lacks (block decisions, convention notes, command
  * timeouts). Never breaks the session over logging errors.
  *
  * Configuration arrives via env (written into the run's env.sh by spawn):
- *   DEV_MONITOR_LOG     monitor.jsonl path (absent → inert)
- *   DEV_RUN_DIR         worker run dir (handoff.md written here)
- *   DEV_TASK_ID         task id (for log correlation)
- *   DEV_MONITOR_CONFIG  JSON: { thresholds, language, process, conventions }
+ *   FADER_MONITOR_LOG     monitor.jsonl path (absent → inert)
+ *   FADER_RUN_DIR         worker run dir (handoff.md written here)
+ *   FADER_TASK_ID         task id (for log correlation)
+ *   FADER_MONITOR_CONFIG  JSON: { thresholds, language, process, conventions }
  */
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -75,15 +75,15 @@ interface MonitorEnv {
 function readEnv(): MonitorEnv {
   let config: MonitorEnv["config"];
   try {
-    const raw = process.env["DEV_MONITOR_CONFIG"];
+    const raw = process.env["FADER_MONITOR_CONFIG"];
     if (raw) config = JSON.parse(raw) as MonitorEnv["config"];
   } catch {
     // malformed config: run with built-in defaults
   }
   return {
-    logPath: process.env["DEV_MONITOR_LOG"],
-    runDir: process.env["DEV_RUN_DIR"],
-    taskId: process.env["DEV_TASK_ID"],
+    logPath: process.env["FADER_MONITOR_LOG"],
+    runDir: process.env["FADER_RUN_DIR"],
+    taskId: process.env["FADER_TASK_ID"],
     config,
   };
 }
@@ -106,7 +106,7 @@ export default function workerMonitor(pi: {
   const env = readEnv();
   // A run dir (without a monitor log) still enables model-initiated human
   // escalation: ask_human is not monitoring and works with --monitor=off.
-  if (!env.logPath && !env.runDir) return; // not a dev worker: inert
+  if (!env.logPath && !env.runDir) return; // not a fader worker: inert
   const monitored = Boolean(env.logPath);
 
   const redact = (text: string): string => {
@@ -133,14 +133,14 @@ export default function workerMonitor(pi: {
   // Available even when execution monitoring is disabled: a worker can
   // genuinely need a human decision without being monitored. The request
   // lands in the sandbox-writable run dir; the detached supervisor persists
-  // it on the task and pauses its timers until `dev answer` responds.
+  // it on the task and pauses its timers until `fader answer` responds.
   if (env.runDir && env.taskId) {
     registerAskHumanTool(pi, { runDir: env.runDir, taskId: env.taskId, log });
   }
 
   // Read-only research sub-agents. Available with monitoring on or off: this
   // is context management, not execution monitoring. A sub-worker inherits
-  // DEV_SUBAGENT_DEPTH and has extensions disabled, so it can never recurse.
+  // FADER_SUBAGENT_DEPTH and has extensions disabled, so it can never recurse.
   const subagentEnv = resolveSubagentEnv();
   if (env.runDir && shouldRegisterSubagentResearch(subagentEnv.depth)) {
     registerSubagentResearchTool(pi, {

@@ -26,7 +26,7 @@ class WorkflowFixture {
     // Tasks live in a real state file (isolated state root) so CAS
     // transitions exercise the actual persistence layer.
     const root = mkdtempSync(join(tmpdir(), "wf-state-"));
-    process.env.DEV_STATE_ROOT = root;
+    process.env.FADER_STATE_ROOT = root;
     for (const t of tasks) {
       this.roots.set(t.id, t.repos![0]!.repoRoot);
       upsertTask(t.repos![0]!.repoRoot, t);
@@ -102,12 +102,12 @@ function reviewTask(opts: {
   const dir = join(mkdtempSync(join(tmpdir(), "wf-")), "run");
   return {
     id: opts.id,
-    branch: `dev/${opts.id}`,
+    branch: `fader/${opts.id}`,
     worktree: `/tmp/wt-${opts.id}`,
     base: "main",
     status: "running",
     createdAt: new Date().toISOString(),
-    repos: [{ repoRoot: `/tmp/repo-${opts.id}`, worktree: `/tmp/wt-${opts.id}`, branch: `dev/${opts.id}` }],
+    repos: [{ repoRoot: `/tmp/repo-${opts.id}`, worktree: `/tmp/wt-${opts.id}`, branch: `fader/${opts.id}` }],
     sessionId: `session:${opts.id}`,
     agentPaneId: `block:${opts.id}`,
     workflow: { review: true, stage: opts.stage ?? "implementation", reviewStatus: opts.reviewStatus ?? "pending" },
@@ -262,7 +262,7 @@ test("11. a superseded supervisor cannot record over a restarted review", async 
 
   const deps = fix.deps();
   // While the old supervisor waits on its worker, a restart claims a newer
-  // generation (as `dev review --restart` / `v` does).
+  // generation (as `fader review --restart` / `v` does).
   deps.awaitWorkerExit = async () => {
     const claimed = restartReviewClaim(fix.task("t11"));
     assert.ok(claimed.ok);

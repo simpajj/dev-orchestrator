@@ -29,7 +29,7 @@ import {
 import { openRouterKeyPresent, probePiVersion } from "../lib/pi.ts";
 import { rexServerAvailable } from "../lib/backends/rex.ts";
 import { tmuxAvailable } from "../lib/backends/tmux.ts";
-import { devCaTrustStatus } from "../lib/sandbox/trust.ts";
+import { faderCaTrustStatus } from "../lib/sandbox/trust.ts";
 import { cmdDoctor } from "./doctor.ts";
 
 const run = promisify(execFile);
@@ -39,7 +39,7 @@ export interface InitOptions {
   yes: boolean;
 }
 
-/** Test seams; production uses live probes, config I/O and `dev doctor`. */
+/** Test seams; production uses live probes, config I/O and `fader doctor`. */
 export interface InitDependencies {
   probeEnvironment?: () => Promise<EnvironmentProbe>;
   caTrustStatus?: () => Promise<{ installed: boolean }>;
@@ -48,14 +48,14 @@ export interface InitDependencies {
 }
 
 /**
- * The one-line reason `dev init` cannot proceed, or undefined. Pure so the
+ * The one-line reason `fader init` cannot proceed, or undefined. Pure so the
  * non-TTY refusal is testable without spawning the CLI.
  */
 export function initInvocationError(yes: boolean, interactive: boolean): string | undefined {
   if (yes || interactive) return undefined;
   return (
-    "dev init needs an interactive terminal for the configuration questions — " +
-    "re-run as `dev init --yes` to accept defaults non-interactively"
+    "fader init needs an interactive terminal for the configuration questions — " +
+    "re-run as `fader init --yes` to accept defaults non-interactively"
   );
 }
 
@@ -107,8 +107,8 @@ export async function probeEnvironment(): Promise<EnvironmentProbe> {
     typescriptLanguageServer: Boolean(
       await firstVersion("which", ["typescript-language-server"]),
     ),
-    devGhToken: Boolean(process.env.DEV_GH_TOKEN?.trim()),
-    devLinearApiKey: Boolean(process.env.DEV_LINEAR_API_KEY?.trim()),
+    faderGhToken: Boolean((process.env.FADER_GH_TOKEN ?? process.env.DEV_GH_TOKEN)?.trim()),
+    faderLinearApiKey: Boolean((process.env.FADER_LINEAR_API_KEY ?? process.env.DEV_LINEAR_API_KEY)?.trim()),
   };
 }
 
@@ -185,7 +185,7 @@ async function askAnswers(existing: Partial<Config>, defaults: InitAnswers): Pro
     prompt.note("GitHub/Linear credentials:");
     prompt.note("  1) skip / local-only (no repo or issue auth in workers)");
     prompt.note("  2) 1Password op:// references");
-    prompt.note("  3) environment variables (DEV_GH_TOKEN / DEV_LINEAR_API_KEY)");
+    prompt.note("  3) environment variables (FADER_GH_TOKEN / FADER_LINEAR_API_KEY)");
     let credentialMode = defaults.credentialMode;
     for (;;) {
       const raw = await prompt.ask(
@@ -224,7 +224,7 @@ async function askAnswers(existing: Partial<Config>, defaults: InitAnswers): Pro
       onePasswordSigning = parseYesNo(signing, defaults.onePasswordSigning !== false);
     } else if (credentialMode === "env") {
       console.log(
-        "  Set DEV_GH_TOKEN and DEV_LINEAR_API_KEY in your login shell; config stores no tokens.",
+        "  Set FADER_GH_TOKEN and FADER_LINEAR_API_KEY in your login shell; config stores no tokens.",
       );
     } else {
       console.log("  Skipped: gh and linear stay unauthenticated in workers.");
@@ -265,8 +265,8 @@ async function askAnswers(existing: Partial<Config>, defaults: InitAnswers): Pro
 }
 
 /**
- * dev init: detect the environment, guide `~/.dev/config.json` setup, write
- * atomically and verify with `dev doctor`. Never installs tools, never
+ * fader init: detect the environment, guide `~/.fader/config.json` setup, write
+ * atomically and verify with `fader doctor`. Never installs tools, never
  * stores literal secrets and never triggers a keychain dialog.
  */
 export async function cmdInit(
@@ -284,7 +284,7 @@ export async function cmdInit(
   const missing = missingRequired(checks);
   if (missing.length > 0) {
     console.log(
-      `Config can still be written, but dev needs ${missing.length} required ` +
+      `Config can still be written, but fader needs ${missing.length} required ` +
         `dependenc${missing.length === 1 ? "y" : "ies"} before it can run agents.`,
     );
     console.log("");
@@ -296,7 +296,7 @@ export async function cmdInit(
     ? loadConfig()
     : ({ ...CONFIG_DEFAULTS } as Config);
   const defaults = defaultInitAnswers(existing, {
-    envCredentials: probe.devGhToken || probe.devLinearApiKey,
+    envCredentials: probe.faderGhToken || probe.faderLinearApiKey,
   });
   const answers = opts.yes ? defaults : await askAnswers(existing, defaults);
 
@@ -306,26 +306,26 @@ export async function cmdInit(
   console.log(`Wrote ${configPath()} (mode 0600).`);
 
   // The gh grant is considered configured when a token source exists —
-  // either a config ref (incl. an op:// one) or DEV_GH_TOKEN.
+  // either a config ref (incl. an op:// one) or FADER_GH_TOKEN.
   const ghGrant = next.sandbox?.toolGrants?.gh ?? true;
   const ghConfigured = Boolean(
-    ghGrant && (next.sandbox?.toolGrants?.ghToken?.trim() || probe.devGhToken),
+    ghGrant && (next.sandbox?.toolGrants?.ghToken?.trim() || probe.faderGhToken),
   );
   if (ghConfigured) {
-    const trust = await (deps.caTrustStatus ?? devCaTrustStatus)();
+    const trust = await (deps.caTrustStatus ?? faderCaTrustStatus)();
     if (!trust.installed) {
       console.log(
-        "Tip: trust the local MITM CA for gh stack — run: dev sandbox trust --install",
+        "Tip: trust the local MITM CA for gh stack — run: fader sandbox trust --install",
       );
     }
   }
 
   console.log("");
-  console.log("Running dev doctor…");
+  console.log("Running fader doctor…");
   await (deps.runDoctor ?? (() => cmdDoctor({})))();
 
   console.log("");
   console.log("Next steps:");
-  console.log('  dev spawn my-task --prompt "..."   # headless agent');
-  console.log("  dev ui                             # interactive dashboard");
+  console.log('  fader spawn my-task --prompt "..."   # headless agent');
+  console.log("  fader ui                             # interactive dashboard");
 }

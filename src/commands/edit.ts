@@ -14,9 +14,9 @@ export interface EditOptions {
 }
 
 /**
- * dev edit: mutate a task's launch-time inputs without touching its
+ * fader edit: mutate a task's launch-time inputs without touching its
  * session. Today: read-only context dirs. Changes apply at the next
- * (re)launch — for a live session that's `dev restart <slug>` (which
+ * (re)launch — for a live session that's `fader restart <slug>` (which
  * resumes the pi conversation).
  */
 export async function cmdEdit(opts: EditOptions): Promise<void> {
@@ -50,15 +50,15 @@ export async function cmdEdit(opts: EditOptions): Promise<void> {
   }
 
   if (opts.context === undefined && opts.addContext === undefined && opts.rmContext === undefined) {
-    // Bare `dev edit <slug>`: show current context dirs.
+    // Bare `fader edit <slug>`: show current context dirs.
     const dirs = read();
     if (dirs.length === 0) {
-      info(`No context dirs for ${task.id}. Add with: dev edit ${task.id} --add-context <dir>`);
+      info(`No context dirs for ${task.id}. Add with: fader edit ${task.id} --add-context <dir>`);
       return;
     }
     info(`Context dirs for ${task.id}:`);
     for (const d of dirs) info(`  ${d}`);
-    info(`Edit: dev edit ${task.id} --add-context <dir>[:<dir>…] · --rm-context <dir>`);
+    info(`Edit: fader edit ${task.id} --add-context <dir>[:<dir>…] · --rm-context <dir>`);
     return;
   }
 
@@ -67,8 +67,8 @@ export async function cmdEdit(opts: EditOptions): Promise<void> {
   info(dirs.length > 0 ? `Context dirs (${dirs.length}):` : "Context dirs cleared.");
   for (const d of dirs) info(`  ${d}`);
   if (task.sessionId) {
-    info(`Apply to the running session: dev restart ${task.id} (resumes the pi conversation).`);
+    info(`Apply to the running session: fader restart ${task.id} (resumes the pi conversation).`);
   } else {
-    info(`Applies at the next dev start ${task.id}.`);
+    info(`Applies at the next fader start ${task.id}.`);
   }
 }

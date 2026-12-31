@@ -95,7 +95,7 @@ test("parseFindings: 'None.' and heading-less documents yield zero findings", ()
 test("planReviewFix: refuses when no review run exists", () => {
   const plan = planReviewFix(fixInput({ reviewRun: null, findingsText: null }));
   assert.equal(plan.ok, false);
-  if (!plan.ok) assert.match(plan.reason, /has no review run.*dev review rfix-1 --force/s);
+  if (!plan.ok) assert.match(plan.reason, /has no review run.*fader review rfix-1 --force/s);
 });
 
 test("planReviewFix: refuses while the review is still running or launching", () => {
@@ -109,7 +109,7 @@ test("planReviewFix: refuses while the review is still running or launching", ()
 test("planReviewFix: refuses while an implementation worker is active", () => {
   const plan = planReviewFix(fixInput({ task: { id: "rfix-1", status: "running" } }));
   assert.equal(plan.ok, false);
-  if (!plan.ok) assert.match(plan.reason, /appears active — check dev status rfix-1 --deep/);
+  if (!plan.ok) assert.match(plan.reason, /appears active — check fader status rfix-1 --deep/);
 });
 
 test("planReviewFix: refuses when the review wrote no findings file", () => {
@@ -268,9 +268,9 @@ function initRepo(parent: string, name: string): string {
 }
 
 /** Fabricate a reviewed task: workflow done + one completed review run with
- *  a findings file under ~/.dev/reviews/<task-id>/. */
+ *  a findings file under ~/.fader/reviews/<task-id>/. */
 async function fabricateReviewedTask(core: string, slug: string, findings: string, attempts = 0): Promise<string> {
-  const stateRoot = process.env.DEV_STATE_ROOT!;
+  const stateRoot = process.env.FADER_STATE_ROOT!;
   const reviewDir = join(stateRoot, "reviews", slug, "2026-12-04T10-00-00");
   mkdirSync(reviewDir, { recursive: true });
   writeFileSync(join(reviewDir, "findings.md"), findings);
@@ -291,7 +291,7 @@ function runCli(args: string[], cwd: string, stateRoot: string): { status: numbe
     execFileSync("node", [cli, ...args], {
       cwd,
       encoding: "utf8",
-      env: { ...process.env, DEV_STATE_ROOT: stateRoot },
+      env: { ...process.env, FADER_STATE_ROOT: stateRoot },
     });
     return { status: 0, stderr: "" };
   } catch (err) {
@@ -300,10 +300,10 @@ function runCli(args: string[], cwd: string, stateRoot: string): { status: numbe
   }
 }
 
-test("dev retry --from-review (CLI): refuses when the review found no blocking findings", async () => {
+test("fader retry --from-review (CLI): refuses when the review found no blocking findings", async () => {
   const parent = mkdtempSync(join(tmpdir(), "rfix-cli1-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "rfix-cli1-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   await fabricateReviewedTask(
     core,
@@ -322,10 +322,10 @@ test("dev retry --from-review (CLI): refuses when the review found no blocking f
   rmSync(stateRoot, { recursive: true, force: true });
 });
 
-test("dev retry --from-review (CLI): validates --only/--ignore selection", async () => {
+test("fader retry --from-review (CLI): validates --only/--ignore selection", async () => {
   const parent = mkdtempSync(join(tmpdir(), "rfix-cli-select-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "rfix-cli-select-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   await fabricateReviewedTask(core, "rfix-select", FINDINGS_MD);
 
@@ -349,10 +349,10 @@ test("dev retry --from-review (CLI): validates --only/--ignore selection", async
   rmSync(stateRoot, { recursive: true, force: true });
 });
 
-test("dev retry --from-review (CLI): refuses when the attempt cap is reached", async () => {
+test("fader retry --from-review (CLI): refuses when the attempt cap is reached", async () => {
   const parent = mkdtempSync(join(tmpdir(), "rfix-cli2-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "rfix-cli2-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   await fabricateReviewedTask(core, "rfix-capped", FINDINGS_MD, 2); // 2 of default max 2
 
@@ -364,10 +364,10 @@ test("dev retry --from-review (CLI): refuses when the attempt cap is reached", a
   rmSync(stateRoot, { recursive: true, force: true });
 });
 
-test("dev retry --from-review (CLI): refuses when no review exists at all", async () => {
+test("fader retry --from-review (CLI): refuses when no review exists at all", async () => {
   const parent = mkdtempSync(join(tmpdir(), "rfix-cli3-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "rfix-cli3-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   await createTask(core, "rfix-noreview");
 

@@ -21,10 +21,10 @@ export function sessionStorePath(): string {
  *               attempt)
  * - the task's own branch ref + reflog (files and .lock siblings — ref
  *               updates create the .lock first, then rename)
- * - the orchestrator's branch namespace: refs/heads/dev/ (every task branch
- *               is dev/<slug>). Without it agents cannot create or switch
+ * - the orchestrator's branch namespace: refs/heads/fader/ (every task branch
+ *               is fader/<slug>). Without it agents cannot create or switch
  *               branches at all — they hit EPERM and fall back to scratch
- *               clones. The orchestrator owns the entire dev/* subtree;
+ *               clones. The orchestrator owns the entire fader/* subtree;
  *               agents may branch under it.
  * - refs/remotes/ + its reflog — git push and git fetch update
  *               remote-tracking refs there; denying it makes every push
@@ -40,7 +40,7 @@ export function sessionStorePath(): string {
  *               a write grant would let a worker repoint main).
  *
  * Everything else in the main repo's .git stays non-writable: refs outside
- * the dev/ namespace (main, release/* — an agent cannot move the host
+ * the fader/ namespace (main, release/* — an agent cannot move the host
  * repo's branches), packed-refs, config (can hold credentials in some
  * setups), hooks.
  */
@@ -55,29 +55,29 @@ export function gitWritePaths(worktree: string): string[] {
   if (!dirs.commonDir) return paths;
   const commonDir = dirs.commonDir;
   paths.push(join(commonDir, "objects"));
-  // The task's own branch (refs/heads/dev/<slug>) + its reflog — file and
+  // The task's own branch (refs/heads/fader/<slug>) + its reflog — file and
   // .lock sibling for each, since ref updates lock-then-rename. Granting the
   // exact path (not just the namespace dir) keeps commits working even when
-  // the task branch is not under dev/ (e.g. a task started on an existing
+  // the task branch is not under fader/ (e.g. a task started on an existing
   // feature branch).
   const head = readFileSync(join(dirs.gitdir, "HEAD"), "utf8").trim();
   const ref = head.match(/^ref:\s*(\S+)$/)?.[1];
   if (ref) {
     for (const suffix of ["", ".lock"]) {
-      paths.push(join(commonDir, ref) + suffix); // e.g. .git/refs/heads/dev/x
+      paths.push(join(commonDir, ref) + suffix); // e.g. .git/refs/heads/fader/x
       paths.push(join(commonDir, "logs", ref) + suffix); // branch reflog
     }
   }
   // Namespace grants (directories → subpath allows): branch creation under
-  // the orchestrator's dev/* namespace, and remote-tracking refs for
+  // the orchestrator's fader/* namespace, and remote-tracking refs for
   // push/fetch. Grant the parent dirs (refs/remotes, logs/refs/remotes):
   // git creates leading directories top-down, and in a repo that has never
   // pushed, refs/remotes does not exist yet — a grant on refs/remotes/origin
   // alone would leave mkdir(refs/remotes) denied. Creating remotes' dirs is
   // harmless: remote-tracking refs hold no authority.
   paths.push(
-    join(commonDir, "refs/heads/dev"),
-    join(commonDir, "logs/refs/heads/dev"),
+    join(commonDir, "refs/heads/fader"),
+    join(commonDir, "logs/refs/heads/fader"),
     join(commonDir, "refs/remotes"),
     join(commonDir, "logs/refs/remotes"),
   );

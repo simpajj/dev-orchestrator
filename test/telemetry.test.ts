@@ -52,7 +52,7 @@ function usage(input: number, output: number, turns: number, cost: number): Usag
 }
 
 test("extractTelemetryRecord: task + worker + review evidence becomes one replayable record", async () => {
-  const findingsDir = mkdtempSync(join(tmpdir(), "dev-telemetry-findings-"));
+  const findingsDir = mkdtempSync(join(tmpdir(), "fader-telemetry-findings-"));
   const findingsPath = join(findingsDir, "findings.md");
   writeFileSync(
     findingsPath,
@@ -99,7 +99,7 @@ test("extractTelemetryRecord: task + worker + review evidence becomes one replay
         ts: "",
         taskId: "fix-auth",
         repoRoot: "/repo",
-        branch: "dev/fix-auth",
+        branch: "fader/fix-auth",
         target: "main",
         commits: ["merged-sha"],
         approvedBy: "user",
@@ -113,7 +113,7 @@ test("extractTelemetryRecord: task + worker + review evidence becomes one replay
 
   const task: Task = {
     id: "fix-auth",
-    branch: "dev/fix-auth",
+    branch: "fader/fix-auth",
     worktree: "/wt",
     base: "main",
     status: "merged",
@@ -121,7 +121,7 @@ test("extractTelemetryRecord: task + worker + review evidence becomes one replay
     issue: "ABC-123",
     profile: "bugfix",
     reviewFixAttempts: 1,
-    repos: [{ repoRoot: "/repo", worktree: "/wt", branch: "dev/fix-auth", base: "main" }],
+    repos: [{ repoRoot: "/repo", worktree: "/wt", branch: "fader/fix-auth", base: "main" }],
     workers: [
       {
         dir: "/run-1",
@@ -194,12 +194,12 @@ test("extractTelemetryRecord: task + worker + review evidence becomes one replay
 test("extractTelemetryRecord: failed run carries a bounded, redacted failure reason", async () => {
   const task: Task = {
     id: "broken",
-    branch: "dev/broken",
+    branch: "fader/broken",
     worktree: "/wt",
     base: "main",
     status: "new",
     createdAt: "2025-01-01T00:00:00.000Z",
-    repos: [{ repoRoot: "/repo", worktree: "/wt", branch: "dev/broken", base: "main" }],
+    repos: [{ repoRoot: "/repo", worktree: "/wt", branch: "fader/broken", base: "main" }],
     workers: [
       {
         dir: "/run-failed",
@@ -271,7 +271,7 @@ test("redactTelemetryRecord: prompt, failure reason and review titles are scrubb
 });
 
 test("JSONL: empty ledger, append, and resilient parsing of corrupt lines", () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-telemetry-jsonl-"));
+  const dir = mkdtempSync(join(tmpdir(), "fader-telemetry-jsonl-"));
   const path = join(dir, "telemetry", "runs.jsonl");
 
   assert.deepEqual(parseTelemetryJsonl(""), { records: [], malformed: 0 });
@@ -312,7 +312,7 @@ test("ledger counters: tool calls and monitor warnings aggregate by name", () =>
   );
 });
 
-test("dev retro aggregation is deterministic and --json prints the metrics", async () => {
+test("fader retro aggregation is deterministic and --json prints the metrics", async () => {
   const records: TelemetryRunRecord[] = [
     rec({
       taskId: "a",
@@ -380,10 +380,10 @@ test("dev retro aggregation is deterministic and --json prints the metrics", asy
     ["r2"],
   );
 
-  // Command output: the ledger lives under DEV_STATE_ROOT.
-  const stateRoot = mkdtempSync(join(tmpdir(), "dev-retro-state-"));
-  const prev = process.env.DEV_STATE_ROOT;
-  process.env.DEV_STATE_ROOT = stateRoot;
+  // Command output: the ledger lives under FADER_STATE_ROOT.
+  const stateRoot = mkdtempSync(join(tmpdir(), "fader-retro-state-"));
+  const prev = process.env.FADER_STATE_ROOT;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const logs: string[] = [];
   const origLog = console.log;
   const origErr = console.error;
@@ -398,8 +398,8 @@ test("dev retro aggregation is deterministic and --json prints the metrics", asy
   } finally {
     console.log = origLog;
     console.error = origErr;
-    if (prev === undefined) delete process.env.DEV_STATE_ROOT;
-    else process.env.DEV_STATE_ROOT = prev;
+    if (prev === undefined) delete process.env.FADER_STATE_ROOT;
+    else process.env.FADER_STATE_ROOT = prev;
     rmSync(stateRoot, { recursive: true, force: true });
   }
   const json = JSON.parse(logs.join("\n")) as ReturnType<typeof summarizeTelemetry>;
@@ -408,10 +408,10 @@ test("dev retro aggregation is deterministic and --json prints the metrics", asy
   assert.equal(json.topMonitorWarnings[0]?.name, "no-progress-warning");
 });
 
-test("dev retro skips malformed ledger lines with a warning and still emits JSON", async () => {
-  const stateRoot = mkdtempSync(join(tmpdir(), "dev-retro-corrupt-"));
-  const prev = process.env.DEV_STATE_ROOT;
-  process.env.DEV_STATE_ROOT = stateRoot;
+test("fader retro skips malformed ledger lines with a warning and still emits JSON", async () => {
+  const stateRoot = mkdtempSync(join(tmpdir(), "fader-retro-corrupt-"));
+  const prev = process.env.FADER_STATE_ROOT;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const dir = join(stateRoot, "telemetry");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
@@ -429,8 +429,8 @@ test("dev retro skips malformed ledger lines with a warning and still emits JSON
   } finally {
     console.log = origLog;
     console.error = origErr;
-    if (prev === undefined) delete process.env.DEV_STATE_ROOT;
-    else process.env.DEV_STATE_ROOT = prev;
+    if (prev === undefined) delete process.env.FADER_STATE_ROOT;
+    else process.env.FADER_STATE_ROOT = prev;
     rmSync(stateRoot, { recursive: true, force: true });
   }
   assert.match(stderr.join("\n"), /skipped 2 malformed telemetry lines/);
@@ -564,7 +564,7 @@ test("retro analyzer: system prompt still documents the immutable boundary and t
 test("cmdClean succeeds and removes the task when telemetry writing fails", async () => {
   const parent = mkdtempSync(join(tmpdir(), "clean-telemetry-parent-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "clean-telemetry-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const repoPath = join(parent, "repo");
   mkdirSync(repoPath, { recursive: true });
   const repo = realpathSync(repoPath);
@@ -592,9 +592,9 @@ test("cmdClean succeeds and removes the task when telemetry writing fails", asyn
     assert.equal(findTaskAnywhere("clean-me"), undefined);
     assert.match(logs.join("\n"), /Warning: could not archive telemetry/);
     assert.match(logs.join("\n"), /Task clean-me removed/);
-    assert.equal(git(repo, ["branch", "--list", "dev/clean-me"]), "");
+    assert.equal(git(repo, ["branch", "--list", "fader/clean-me"]), "");
   } finally {
-    delete process.env.DEV_STATE_ROOT;
+    delete process.env.FADER_STATE_ROOT;
     rmSync(parent, { recursive: true, force: true });
     rmSync(stateRoot, { recursive: true, force: true });
   }

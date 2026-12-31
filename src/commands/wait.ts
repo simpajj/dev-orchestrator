@@ -18,10 +18,10 @@ export interface WaitOptions {
   implOnly?: boolean;
 }
 
-/** Default wait budget, shared with `dev review --wait`. */
+/** Default wait budget, shared with `fader review --wait`. */
 export const DEFAULT_WAIT_TIMEOUT_SECONDS = DEFAULT_REVIEW_WAIT_TIMEOUT_SECONDS;
 
-/** dev wait: event-driven via a backend wait, with bounded polling fallback. */
+/** fader wait: event-driven via a backend wait, with bounded polling fallback. */
 export async function cmdWait(opts: WaitOptions): Promise<void> {
   const resolution = resolveTask(opts.slug, await repoRootFrom(process.cwd()));
   if (resolution.kind !== "found") fail(resolutionError(opts.slug, resolution)!);
@@ -36,7 +36,7 @@ export async function cmdWait(opts: WaitOptions): Promise<void> {
   if (task.status === "needs_input" && task.needsInput) {
     info(
       `  This worker is waiting for input: ${task.needsInput.question} ` +
-        `(dev answer ${task.id} "<response>")`,
+        `(fader answer ${task.id} "<response>")`,
     );
   }
 
@@ -51,9 +51,9 @@ export async function cmdWait(opts: WaitOptions): Promise<void> {
     const signals = implDir ? liveSignals(eventsPathForRun(implDir)) : null;
     if (signals && task.status !== "needs_input") info(`  ${describeSignals(signals)}`);
     if (task.status === "needs_input") {
-      info(`  The worker is blocked on ask_human — dev answer ${task.id} "<response>" to resume it.`);
+      info(`  The worker is blocked on ask_human — fader answer ${task.id} "<response>" to resume it.`);
     }
-    info(`Check: dev logs ${task.id} --lines 20  ·  or dev wait ${task.id} again.`);
+    info(`Check: fader logs ${task.id} --lines 20  ·  or fader wait ${task.id} again.`);
     return;
   }
 
@@ -100,7 +100,7 @@ export async function cmdWait(opts: WaitOptions): Promise<void> {
     });
     if (result2.timedOut) {
       info(`Timed out; workflow still in progress (stage: ${result2.stage}).`);
-      info(`Check: dev status ${task.id} --deep  ·  or dev wait ${task.id} again.`);
+      info(`Check: fader status ${task.id} --deep  ·  or fader wait ${task.id} again.`);
     } else if (result2.stopped) {
       notifyCompletion(
         task.id,
@@ -111,7 +111,7 @@ export async function cmdWait(opts: WaitOptions): Promise<void> {
     }
     return;
   }
-  info(`Review: dev logs ${task.id}  ·  dev diff ${task.id}  ·  dev merge ${task.id}`);
+  info(`Review: fader logs ${task.id}  ·  fader diff ${task.id}  ·  fader merge ${task.id}`);
 }
 
 function reportAndPersist(
@@ -121,7 +121,7 @@ function reportAndPersist(
 ): void {
   if (polled.kind === "timeout") {
     info(`Timed out; worker still running.`);
-    info(`Check: dev logs ${task.id} --lines 20  ·  or dev wait ${task.id} again.`);
+    info(`Check: fader logs ${task.id} --lines 20  ·  or fader wait ${task.id} again.`);
     return;
   }
   // A gone pane can still have a completed event log (session destroyed

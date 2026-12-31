@@ -66,7 +66,7 @@ test("agent-supplied timeout is advisory only: shorter honored, longer capped", 
  * session (setsid/nohup/detached spawn) and reparents to launchd within
  * the command's lifetime is unreachable by group kill and ancestry — the
  * per-command supervisor cannot see it. Those are the orphans
- * `dev doctor --kill-runners` and the supervisor's worker-level sweep
+ * `fader doctor --kill-runners` and the supervisor's worker-level sweep
  * (proctree ancestry over the run.sh tree) are for. This module owns the
  * realistic failure class: piped/normal children and workers that survive
  * a kill of the immediate shell.

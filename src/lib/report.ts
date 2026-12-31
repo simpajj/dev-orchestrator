@@ -1,10 +1,10 @@
 /**
- * Read-only investigation/audit reports (`dev spawn --read-only`).
+ * Read-only investigation/audit reports (`fader spawn --read-only`).
  *
  * The worker runs with the task worktree(s) denied for writes by the
  * sandbox, and its final assistant response is the report. The detached
  * supervisor saves that response to
- * ~/.dev/projects/<repo-key>/reports/<task-id>.md; `dev report <slug>`
+ * ~/.fader/projects/<repo-key>/reports/<task-id>.md; `fader report <slug>`
  * prints it back. Nothing is committed and no PR is created.
  *
  * Extraction and persistence are pure-ish functions so tests and the

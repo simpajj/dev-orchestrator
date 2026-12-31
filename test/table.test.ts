@@ -7,15 +7,15 @@ test("table: columns sized to the widest cell, not a hardcoded pad", () => {
   const out = table(
     ["ID", "REPO", "STATUS", "BRANCH", "WORKTREE"],
     [
-      ["test-approval-20261119-205801", "dev-orchestrator", "running", "dev/test-approval", "/tmp/wt"],
-      ["fix", "web-app", "stopped", "dev/fix", "/tmp/wt2"],
+      ["test-approval-20261119-205801", "fader", "running", "fader/test-approval", "/tmp/wt"],
+      ["fix", "web-app", "stopped", "fader/fix", "/tmp/wt2"],
     ],
   );
   const lines = out.split("\n");
   // Every column starts at the same offset in every row.
-  assert.equal(lines[0].indexOf("REPO"), lines[1].indexOf("dev-orchestrator"));
+  assert.equal(lines[0].indexOf("REPO"), lines[1].indexOf("fader"));
   assert.equal(lines[0].indexOf("STATUS"), lines[1].indexOf("running"));
-  assert.equal(lines[0].indexOf("BRANCH"), lines[1].indexOf("dev/test-approval"));
+  assert.equal(lines[0].indexOf("BRANCH"), lines[1].indexOf("fader/test-approval"));
   assert.equal(lines[0].indexOf("WORKTREE"), lines[1].indexOf("/tmp/wt"));
   // Short cells are padded to the shared width (29-char id column); the
   // last column is not.

@@ -32,9 +32,9 @@ const run = promisify(execFile);
  *
  * Approval: macOS dialog (Allow for this run / Always for this task /
  * Always for all tasks / Deny); 60s timeout → deny. Only a gateway spawned
- * by the orchestrator shows the dialog (DEV_SANDBOX_APPROVE); anything else
+ * by the orchestrator shows the dialog (FADER_SANDBOX_APPROVE); anything else
  * fails closed. "Always for all tasks" persists the host to
- * ~/.dev/config.json so every future gateway allows it.
+ * ~/.fader/config.json so every future gateway allows it.
  */
 export async function cmdGateway(opts: {
   taskId: string;
@@ -72,7 +72,7 @@ export async function cmdGateway(opts: {
     // ssh pushes (gh grant): port 22 joins the default 443/80. Profile
     // host:port entries extend only their own host (explicitHostPorts).
     allowedPorts: opts.sshPort ? [443, 80, 22] : undefined,
-    // Re-read config on every decision: editing ~/.dev/config.json applies
+    // Re-read config on every decision: editing ~/.fader/config.json applies
     // to running gateways without a restart. Task profile entries are fixed
     // at gateway start (a respawn picks up profile edits).
     getAllowlist: () =>
@@ -147,7 +147,7 @@ export async function cmdGateway(opts: {
   if (opts.ephemeral) {
     // One-shot passes have a synthetic task id with no state record. The
     // caller kills this gateway when Pi exits normally; the parent check
-    // covers a crash or a cancelled dev ui generation.
+    // covers a crash or a cancelled fader ui generation.
     if (opts.parentPid !== undefined && opts.parentPid > 1) {
       const parentPid = opts.parentPid;
       const watchParent = setInterval(() => {
@@ -195,7 +195,7 @@ export function approvalPromptText(
     "Choose an access level:",
     "  Allow for this run — until this task's gateway restarts",
     "  Always for this task — remembered for this task only",
-    "  Always for all tasks — added to ~/.dev/config.json",
+    "  Always for all tasks — added to ~/.fader/config.json",
     "  Deny — the request fails (the worker will report it)",
     "",
     "No answer within 60s denies (fail closed).",
@@ -218,7 +218,7 @@ export function approvalScript(taskId: string, host: string, port: number, info?
   const text = asEscape(approvalPromptText(taskId, host, port, info));
   return [
     `set theChoices to {"${choices.join('", "')}"}`,
-    `set theChoice to choose from list theChoices with title "dev sandbox" with prompt "${text}" default items {"Allow for this run"} OK button name "Allow" cancel button name "Deny"`,
+    `set theChoice to choose from list theChoices with title "fader sandbox" with prompt "${text}" default items {"Allow for this run"} OK button name "Allow" cancel button name "Deny"`,
     "if theChoice is false then",
     `  return "decision:deny"`,
     "end if",
@@ -248,7 +248,7 @@ async function approvalDialog(
   port: number,
   info?: ApprovalRequestInfo,
 ): Promise<ApprovalOutcome> {
-  if (process.env.DEV_SANDBOX_APPROVE !== "true") {
+  if (process.env.FADER_SANDBOX_APPROVE !== "true") {
     // The gateway is spawned by the orchestrator with this set; anything
     // else (manual runs, CI) has no user watching — fail closed, and say
     // so in the audit: a silent skip is not a user decision.

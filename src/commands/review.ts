@@ -18,7 +18,7 @@ export interface ReviewOptions {
   restart?: boolean;
   /** Block until the review worker exits, then print its assessment. */
   wait?: boolean;
-  /** Seconds for --wait (default: same as dev wait). */
+  /** Seconds for --wait (default: same as fader wait). */
   timeoutSeconds?: number;
 }
 
@@ -29,7 +29,7 @@ function assessment(findingsPath: string): { blocking: number; minor: number; in
   return parseFindings(text).counts;
 }
 
-/** Worker-wait dependencies for `dev review --wait` (backend wait + polling). */
+/** Worker-wait dependencies for `fader review --wait` (backend wait + polling). */
 function reviewWaitDeps(taskId: string): WorkflowDeps {
   return {
     now: () => Date.now(),
@@ -66,7 +66,7 @@ async function waitAndReportReview(taskId: string, timeoutSeconds: number, minRe
   }
   if (result.timedOut) {
     info(`Review wait timed out after ${timeoutSeconds}s (status: ${result.status}).`);
-    info(`Check: dev review ${taskId}`);
+    info(`Check: fader review ${taskId}`);
     process.exitCode = 1;
     return;
   }
@@ -120,7 +120,7 @@ export async function cmdReview(opts: ReviewOptions): Promise<void> {
         claimed.previousReviewStatus === "running" || claimed.previousReviewStatus === "starting";
       const stopped = await stopReviewRun(task, claimed.previousReviewRun, { closePane: active });
       if (stopped.survivors > 0) {
-        info(`Warning: ${stopped.survivors} old review process(es) survived termination — check dev doctor --kill-runners.`);
+        info(`Warning: ${stopped.survivors} old review process(es) survived termination — check fader doctor --kill-runners.`);
       } else if (stopped.sweepFailed) {
         info("Warning: old review process sweep could not be verified — check for orphaned processes.");
       }
@@ -149,7 +149,7 @@ export async function cmdReview(opts: ReviewOptions): Promise<void> {
     return;
   }
 
-  if (!task.workflow) fail(`review not enabled for "${opts.slug}" (relaunch with --review, or launch one with dev review ${opts.slug} --force)`);
+  if (!task.workflow) fail(`review not enabled for "${opts.slug}" (relaunch with --review, or launch one with fader review ${opts.slug} --force)`);
 
   if (opts.retry) {
     const gate = task.workflow.stage === "review" && ["failed"].includes(task.workflow.reviewStatus);
@@ -166,7 +166,7 @@ export async function cmdReview(opts: ReviewOptions): Promise<void> {
         fresh.workflow = { ...fresh.workflow!, stage: "implementation", reviewStatus: "pending" };
       },
     );
-    if (!mutated) fail("retry lost the race; check dev status");
+    if (!mutated) fail("retry lost the race; check fader status");
     spawnSupervisorDetached(task.id);
     info(`Review retry launched for ${task.id}.`);
     if (opts.wait) await waitAndReportReview(task.id, timeoutSeconds, baselineReviewRuns);
@@ -181,7 +181,7 @@ export async function cmdReview(opts: ReviewOptions): Promise<void> {
   const wf = task.workflow;
   info(`Task ${task.id} — workflow ${wf.stage} (review: ${wf.reviewStatus})`);
   if (wf.reviewStatus === "running" || wf.reviewStatus === "starting") {
-    info(`To replace a stuck review: dev review ${task.id} --restart`);
+    info(`To replace a stuck review: fader review ${task.id} --restart`);
   }
 
   const implRun = latestWorkerRun(task, "implementation");

@@ -10,7 +10,7 @@ export interface ApproveOptions {
 }
 
 /**
- * dev approve <slug>: transition a plan-first task out of awaiting_approval
+ * fader approve <slug>: transition a plan-first task out of awaiting_approval
  * and spawn the implementation worker with the (possibly edited) plan pinned
  * to its prompt. The plan is validated before the transition; the transition
  * itself is an atomic CAS (concurrent approvals lose). The launch reuses the
@@ -30,15 +30,15 @@ export async function cmdApprove(opts: ApproveOptions): Promise<void> {
     fail(
       `task "${task.id}" is not awaiting approval (status: ${task.status})` +
         (task.status === "running" || task.status === "starting"
-          ? " — the planning worker may still be running (dev status)"
+          ? " — the planning worker may still be running (fader status)"
           : task.plan.approvedAt
-            ? " — the plan was already approved (dev status, dev logs)"
+            ? " — the plan was already approved (fader status, fader logs)"
             : ""),
     );
   }
   const planFile = task.plan.file;
   if (!existsSync(planFile)) {
-    fail(`plan file missing: ${planFile} — the planning run may have failed; dev retry re-runs it`);
+    fail(`plan file missing: ${planFile} — the planning run may have failed; fader retry re-runs it`);
   }
   const planContent = readFileSync(planFile, "utf8").trim();
   if (!planContent) fail(`plan file is empty: ${planFile}`);
@@ -48,18 +48,18 @@ export async function cmdApprove(opts: ApproveOptions): Promise<void> {
   if (!rawPrompt) {
     fail(
       `original prompt not recorded on the planning run of "${task.id}" ` +
-        `(spawned by an older dev version) — re-run: dev spawn ${task.id} --prompt "..."`,
+        `(spawned by an older fader version) — re-run: fader spawn ${task.id} --prompt "..."`,
     );
   }
 
   // Transition out of awaiting_approval before launching: the atomic stamp
-  // is what a concurrent dev approve loses on. If the launch below fails
+  // is what a concurrent fader approve loses on. If the launch below fails
   // before any resource is created, the task stays awaiting_approval with a
-  // stamp and re-running dev approve recovers it (restamp — the status
+  // stamp and re-running fader approve recovers it (restamp — the status
   // never left awaiting_approval, so no worker could have started).
   const approved = approveTask(repoRoot, task.id, { restamp: task.plan.approvedAt !== undefined });
   if (!approved) {
-    fail(`task "${task.id}" changed concurrently — check dev status ${task.id}`);
+    fail(`task "${task.id}" changed concurrently — check fader status ${task.id}`);
   }
 
   info(`Plan approved: ${planFile}`);

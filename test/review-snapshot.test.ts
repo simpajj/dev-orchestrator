@@ -17,7 +17,7 @@ function initRepo(dir: string, files: Record<string, string>): void {
   }
   execFileSync("git", ["add", "."], { cwd: dir });
   execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: dir });
-  execFileSync("git", ["checkout", "-q", "-b", "dev/feat"], { cwd: dir });
+  execFileSync("git", ["checkout", "-q", "-b", "fader/feat"], { cwd: dir });
 }
 
 test("multi-repo snapshot: committed + uncommitted + untracked in each repo; impl untouched", async () => {
@@ -46,9 +46,9 @@ test("multi-repo snapshot: committed + uncommitted + untracked in each repo; imp
     const coreRepo: TaskRepo = {
       repoRoot: core,
       worktree: join(root, "core.worktrees", "feat"),
-      branch: "dev/feat",
+      branch: "fader/feat",
     };
-    const webRepo: TaskRepo = { repoRoot: web, worktree: join(root, "web-app.worktrees", "feat"), branch: "dev/feat" };
+    const webRepo: TaskRepo = { repoRoot: web, worktree: join(root, "web-app.worktrees", "feat"), branch: "fader/feat" };
     // The impl worktrees in this test are the repo roots (simpler setup).
     coreRepo.worktree = core;
     webRepo.worktree = web;
@@ -74,7 +74,7 @@ test("multi-repo snapshot: committed + uncommitted + untracked in each repo; imp
     assert.match(status, /api\.js/); // uncommitted change still there, not committed
 
     // Reviewer-side diff works against base.
-    const diff = execFileSync("git", ["diff", "main..dev/feat"], { cwd: s1.worktree }).toString();
+    const diff = execFileSync("git", ["diff", "main..fader/feat"], { cwd: s1.worktree }).toString();
     assert.match(diff, /deleteUser/);
     // The reviewer's actual command: git diff <base> — working tree vs base,
     // one command that captures committed and uncommitted changes.
@@ -93,7 +93,7 @@ test("snapshot mirrors uncommitted deletions (reviewer must see them)", async ()
     initRepo(repo, { "keep.txt": "kept\n", "gone.txt": "will be deleted\n" });
     // Uncommitted deletion in the impl worktree (file still in the commit).
     rmSync(join(repo, "gone.txt"));
-    const tr: TaskRepo = { repoRoot: repo, worktree: repo, branch: "dev/feat" };
+    const tr: TaskRepo = { repoRoot: repo, worktree: repo, branch: "fader/feat" };
     const snap = await buildReviewSnapshot(tr, "main");
     assert.ok(existsSync(join(snap.worktree, "keep.txt")), "kept file present");
     assert.ok(!existsSync(join(snap.worktree, "gone.txt")), "deleted file absent from snapshot");
@@ -105,8 +105,8 @@ test("snapshot mirrors uncommitted deletions (reviewer must see them)", async ()
 });
 
 test("reviewWorktreePath is per-repo and distinct", () => {
-  const p1 = reviewWorktreePath({ repoRoot: "/a/core", worktree: "/a/core.worktrees/feat", branch: "dev/feat" });
-  const p2 = reviewWorktreePath({ repoRoot: "/a/web-app", worktree: "/a/web-app.worktrees/feat", branch: "dev/feat" });
+  const p1 = reviewWorktreePath({ repoRoot: "/a/core", worktree: "/a/core.worktrees/feat", branch: "fader/feat" });
+  const p2 = reviewWorktreePath({ repoRoot: "/a/web-app", worktree: "/a/web-app.worktrees/feat", branch: "fader/feat" });
   assert.equal(p1, "/a/core.worktrees/feat-review");
   assert.equal(p2, "/a/web-app.worktrees/feat-review");
 });
@@ -115,8 +115,8 @@ test("review prompt covers all repos, cross-repo instructions, findings path; no
   const prompt = reviewPrompt({
     taskId: "t",
     repos: [
-      { name: "core", reviewWorktree: "/s/core", base: "main", implBranch: "dev/x", primary: true },
-      { name: "web-app", reviewWorktree: "/s/web", base: "main", implBranch: "dev/x" },
+      { name: "core", reviewWorktree: "/s/core", base: "main", implBranch: "fader/x", primary: true },
+      { name: "web-app", reviewWorktree: "/s/web", base: "main", implBranch: "fader/x" },
     ],
     findingsPath: "/findings.md",
   });
@@ -129,14 +129,14 @@ test("review prompt covers all repos, cross-repo instructions, findings path; no
   // The diff command must be working-tree-vs-base (includes uncommitted),
   // not a commit range against the impl branch (which would render empty).
   assert.match(prompt, /git -C \/s\/core diff main\n/);
-  assert.doesNotMatch(prompt, /diff main\.\.dev\/x/);
+  assert.doesNotMatch(prompt, /diff main\.\.fader\/x/);
   assert.match(prompt, /status --porcelain to see them/);
   assert.doesNotMatch(prompt, /git add -A/); // never a commit instruction
 
   // Single-repo prompt stays single-repo.
   const single = reviewPrompt({
     taskId: "t",
-    repos: [{ name: "core", reviewWorktree: "/s/core", base: "main", implBranch: "dev/x", primary: true }],
+    repos: [{ name: "core", reviewWorktree: "/s/core", base: "main", implBranch: "fader/x", primary: true }],
     findingsPath: "/findings.md",
   });
   assert.doesNotMatch(single, /Multi-repo review/);

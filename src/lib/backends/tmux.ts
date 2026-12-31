@@ -15,7 +15,7 @@ const runT = promisify(execFile);
  * tmux adapter.
  *
  * Semantics mapped onto tmux primitives:
- * - session ids  → tmux session names (`dev-<slug>`, same labels as rex)
+ * - session ids  → tmux session names (`fader-<slug>`, same labels as rex)
  * - pane ids     → tmux unique pane ids (`%N`), checked against the session
  *                  before use (ids are recycled after a tmux server restart)
  * - keep-open    → per-pane `remain-on-exit on`, so dead panes persist and
@@ -43,7 +43,7 @@ export function paneCommandOf(args: string[]): string {
 
 /**
  * tmux session names may not contain `.` or `:` (target-syntax separators).
- * dev labels are `dev-<slug>` with slugs `[a-z0-9][a-z0-9-]*` — already
+ * fader labels are `fader-<slug>` with slugs `[a-z0-9][a-z0-9-]*` — already
  * safe — but sanitize defensively for labels we don't fully control.
  */
 export function tmuxSessionName(label: string): string {
@@ -55,7 +55,7 @@ function tmuxWindowName(label: string): string {
   return label.replace(/[.:]/g, "-");
 }
 
-/** Map dev key names ("ctrl+c") to tmux key names ("C-c"); passthrough else. */
+/** Map fader key names ("ctrl+c") to tmux key names ("C-c"); passthrough else. */
 export function tmuxKeyFor(key: string): string {
   const m = /^ctrl\+(.+)$/i.exec(key.trim());
   if (m) return `C-${m[1]!.toLowerCase()}`;

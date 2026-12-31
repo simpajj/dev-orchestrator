@@ -89,8 +89,8 @@ function parseShellWords(input: string): string[] {
 // --- names and keys ---------------------------------------------------------
 
 test("tmuxSessionName: dots and colons (target separators) are replaced", () => {
-  assert.equal(tmuxSessionName("dev-a.b:c"), "dev-a-b-c");
-  assert.equal(tmuxSessionName("dev-auth"), "dev-auth");
+  assert.equal(tmuxSessionName("fader-a.b:c"), "fader-a-b-c");
+  assert.equal(tmuxSessionName("fader-auth"), "fader-auth");
 });
 
 test("tmuxKeyFor: ctrl+c maps to C-c; other tokens pass through", () => {
@@ -102,19 +102,19 @@ test("tmuxKeyFor: ctrl+c maps to C-c; other tokens pass through", () => {
 
 test("buildNewSessionArgs: detached session with cwd and named window", () => {
   assert.deepEqual(
-    buildNewSessionArgs("dev-auth", "/tmp/wt", "Workspace"),
-    ["new-session", "-d", "-s", "dev-auth", "-c", "/tmp/wt", "-n", "Workspace"],
+    buildNewSessionArgs("fader-auth", "/tmp/wt", "Workspace"),
+    ["new-session", "-d", "-s", "fader-auth", "-c", "/tmp/wt", "-n", "Workspace"],
   );
 });
 
 test("buildRunArgs: window name, cwd, pane id format, keep-open handled separately", () => {
-  const argv = buildRunArgs("dev-auth", {
+  const argv = buildRunArgs("fader-auth", {
     cwd: "/tmp/wt",
     label: "Worker",
     args: ["bash", "/x/run.sh"],
   });
   assert.deepEqual(argv.slice(0, 9), [
-    "new-window", "-t", "dev-auth", "-n", "Worker", "-c", "/tmp/wt", "-P", "-F",
+    "new-window", "-t", "fader-auth", "-n", "Worker", "-c", "/tmp/wt", "-P", "-F",
   ]);
   assert.equal(argv[9], "#{pane_id}");
   assert.equal(argv[10], "--");
@@ -122,12 +122,12 @@ test("buildRunArgs: window name, cwd, pane id format, keep-open handled separate
 });
 
 test("buildRunArgs: focus=false passes -d so headless spawns do not steal focus", () => {
-  const argv = buildRunArgs("dev-auth", { cwd: "/w", label: "Worker", args: ["pi"], focus: false });
+  const argv = buildRunArgs("fader-auth", { cwd: "/w", label: "Worker", args: ["pi"], focus: false });
   assert.ok(argv.includes("-d"));
 });
 
 test("buildSplitArgs: right splits horizontally below-right of the anchor", () => {
-  const argv = buildSplitArgs("dev-auth", {
+  const argv = buildSplitArgs("fader-auth", {
     cwd: "/w", label: "Agent", anchorPaneId: "%1", args: ["pi"], ratio: 50,
   });
   assert.deepEqual(argv.slice(0, 2), ["split-window", "-h"]);
@@ -177,8 +177,8 @@ test("backendOfKind: adapters expose the right kind", () => {
 // --- state migration v4 → v5 ------------------------------------------------
 
 test("migration from v4: rex fields renamed, backend pinned to rex, backup kept", () => {
-  const root = mkdtempSync(join(tmpdir(), "dev-v5-test-"));
-  process.env.DEV_STATE_ROOT = root;
+  const root = mkdtempSync(join(tmpdir(), "fader-v5-test-"));
+  process.env.FADER_STATE_ROOT = root;
   const repo = "/tmp/v5-repo";
   const dir = join(root, "projects", projectKey(repo));
   mkdirSync(dir, { recursive: true });
@@ -188,7 +188,7 @@ test("migration from v4: rex fields renamed, backend pinned to rex, backup kept"
     tasks: [
       {
         id: "auth",
-        branch: "dev/auth",
+        branch: "fader/auth",
         worktree: "/tmp/wt-auth",
         base: "main",
         status: "running",
@@ -210,7 +210,7 @@ test("migration from v4: rex fields renamed, backend pinned to rex, backup kept"
       {
         // No session state: backend stays unset (chosen at next start).
         id: "fresh",
-        branch: "dev/fresh",
+        branch: "fader/fresh",
         worktree: "/tmp/wt-fresh",
         base: "main",
         status: "new",

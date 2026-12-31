@@ -37,7 +37,7 @@ function uniqueSorted(values: Iterable<string>): string[] {
   return [...new Set(values)].sort();
 }
 
-/** Collect one repo's diff exactly like `dev diff <slug>`: merge-base, then
+/** Collect one repo's diff exactly like `fader diff <slug>`: merge-base, then
  *  uncommitted changes and untracked files. */
 export async function collectRepoDiff(repo: WalkthroughRepoInput): Promise<CollectedRepoDiff> {
   const name = basename(repo.repoRoot) || repo.repoRoot.split("/").filter(Boolean).pop() || "repo";
@@ -274,7 +274,7 @@ function lastAssistantText(stdout: string): string {
 
 /**
  * Private run dir under the project state tree. Keeping auth.json here is a
- * security boundary: every sandboxed worker is denied reads of ~/.dev, so
+ * security boundary: every sandboxed worker is denied reads of ~/.fader, so
  * one task cannot read another's OpenRouter credential. The Seatbelt profile
  * adds literal read allows for this path's ancestors so Pi's realpath() and
  * auth-store locking can lstat() them; contents remain denied.

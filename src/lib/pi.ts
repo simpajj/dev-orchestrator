@@ -6,7 +6,7 @@ const run = promisify(execFile);
 /**
  * Pi releases whose event and extension semantics this codebase is tested
  * against. Pi is NOT a runtime dependency: a globally installed copy is
- * probed by `dev doctor`, and upgrades outside this range are surfaced.
+ * probed by `fader doctor`, and upgrades outside this range are surfaced.
  */
 export const TESTED_PI_VERSION_RANGE = ">=1.5.2 <2.0.0";
 

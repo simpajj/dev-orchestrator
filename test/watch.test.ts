@@ -42,10 +42,10 @@ test("parseWaitResult: server disconnect (no exit code) → failed with reason",
 
 test("parseEventLine: session_created with label", () => {
   const ev = parseEventLine(
-    '{"type":"session_created","payload":{"session":{"session_id":"session:1","label":"dev-x"}}}',
+    '{"type":"session_created","payload":{"session":{"session_id":"session:1","label":"fader-x"}}}',
   );
   assert.equal(ev?.type, "session_created");
-  assert.equal(ev?.payload?.session?.label, "dev-x");
+  assert.equal(ev?.payload?.session?.label, "fader-x");
 });
 
 test("parseEventLine: rex diagnostic lines (Error: interrupted) → null", () => {
@@ -161,7 +161,7 @@ interface FixtureExtras {
 function runningTask(id: string): Task {
   return {
     id,
-    branch: `dev/${id}`,
+    branch: `fader/${id}`,
     worktree: `/tmp/wt-${id}`,
     base: "main",
     status: "running",
@@ -340,18 +340,18 @@ test("watch: missed events — waiter attaches to already-exited worker (late at
   assert.equal(fix.persisted[0]!.outcome?.status, "completed");
 });
 
-test("watch: session_created for dev-* sessions is announced; noise events filtered", async () => {
+test("watch: session_created for fader-* sessions is announced; noise events filtered", async () => {
   const fix = fixture([], {});
   let stop = false;
   const done = runWatch(fix.deps, { shouldStop: () => stop });
   await runEngineTick(fix, [
-    { type: "session_created", payload: { session: { session_id: "session:new", label: "dev-newtask" } } },
+    { type: "session_created", payload: { session: { session_id: "session:new", label: "fader-newtask" } } },
     { type: "session_event", payload: { session_id: "s", event: { type: "block_owner_changed" } } },
     { type: "session_event", payload: { session_id: "s", event: { type: "client_connected" } } },
     { type: "session_created", payload: { session: { session_id: "session:man", label: "manual-session" } } },
   ]);
-  assert.ok(fix.logs.some((l) => l.includes("session created: dev-newtask")));
-  assert.equal(fix.logs.filter((l) => l.includes("session created")).length, 1, "non-dev labels filtered");
+  assert.ok(fix.logs.some((l) => l.includes("session created: fader-newtask")));
+  assert.equal(fix.logs.filter((l) => l.includes("session created")).length, 1, "non-fader labels filtered");
   assert.equal(fix.logs.filter((l) => l.includes("block_owner") || l.includes("client_")).length, 0, "noise not printed");
   stop = true;
   fix.events.close();

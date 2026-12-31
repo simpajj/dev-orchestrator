@@ -1,12 +1,12 @@
-#compdef dev
-# dev — composable developer orchestration: zsh completion
+#compdef fader
+# fader — composable developer orchestration: zsh completion
 # Install: source this file from ~/.zshrc (after compinit):
-#   source /path/to/dev-orchestrator/completions/dev.zsh
+#   source /path/to/fader/completions/fader.zsh
 
-_dev_slugs() {
+_fader_slugs() {
   local -a slugs
   local line_id
-  for line_id in ${(f)"$(dev __slugs 2>/dev/null)"}; do
+  for line_id in ${(f)"$(fader __slugs 2>/dev/null)"}; do
     local id="${line_id%%:*}"
     local st="${line_id#*:}"
     [[ -n "$id" ]] && slugs+=("$id:[$st]")
@@ -18,10 +18,10 @@ _dev_slugs() {
   fi
 }
 
-_dev() {
+_fader() {
   local -a commands
   commands=(
-    'init:Detect dependencies and write ~/.dev/config.json'
+    'init:Detect dependencies and write ~/.fader/config.json'
     'new:Create isolated worktree + task'
     'start:Launch session (rex/tmux) + interactive Pi agent'
     'spawn:Fire-and-forget headless worker'
@@ -84,7 +84,7 @@ _dev() {
             '--from-review[seed the latest review blocking findings as the next turn]' \
             '--only[with --from-review, keep these finding numbers]:numbers:' \
             '--ignore[with --from-review, drop these finding numbers]:numbers:' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         spawn)
           _arguments \
@@ -98,61 +98,61 @@ _dev() {
             '--context[read-only related work path]:dir:_directories' \
             '--sandbox[sandboxing]:mode:(off)' \
             '--review[enable implementation → review workflow]' \
-            '--adversarial[run dev challenge automatically after implementation]' \
+            '--adversarial[run fader challenge automatically after implementation]' \
             '--plan[plan-only run: read-only worktree; saves the plan for review]' \
             '--read-only[read-only investigation: no writes; saves a Markdown report]' \
             '--raw[do not append commit instructions]' \
-            '--profile[workflow profile from ~/.dev/config.json]:profile:' \
+            '--profile[workflow profile from ~/.fader/config.json]:profile:' \
             '*--param[profile parameter key=value (repeatable)]:key=value:' \
             '--issue[Linear issue id — derives the task slug]:issue:' \
             '--fallback-model[model for escalated recoveries]:model:' \
             '--fallback-thinking[thinking level for escalated recoveries]:level:(off minimal low medium high xhigh max)' \
             '--monitor[execution monitoring]:mode:(off)' \
             '--dry-run[print the resolved settings and composed prompt; create nothing]' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         plan)
           _arguments \
             '--edit[open the plan in $EDITOR]' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         approve)
-          _arguments '1:task id:_dev_slugs'
+          _arguments '1:task id:_fader_slugs'
           ;;
         answer)
           _arguments \
-            '1:task id:_dev_slugs' \
+            '1:task id:_fader_slugs' \
             '2:response (omit for an interactive prompt):'
           ;;
         new)
           _arguments \
             '--base[base ref]:ref:' \
             '--dry-run[print commands only]' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         wait)
           _arguments \
             '--timeout[seconds]:seconds:' \
             '--impl-only[stop after implementation]' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         status)
           _arguments \
             '--deep[probe live agent state]' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         logs)
           _arguments \
             '--lines[lines]:number:' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         report)
-          _arguments '1:task id:_dev_slugs'
+          _arguments '1:task id:_fader_slugs'
           ;;
         attach)
           _arguments \
             '--no-attach[focus the pane without taking over the terminal]' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         restart)
           _arguments \
@@ -161,7 +161,7 @@ _dev() {
             '--from-review[seed the latest review blocking findings as the next turn]' \
             '--only[with --from-review, keep these finding numbers]:numbers:' \
             '--ignore[with --from-review, drop these finding numbers]:numbers:' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         retry)
           _arguments \
@@ -173,17 +173,17 @@ _dev() {
             '--model[model id]:model:' \
             '--thinking[thinking level]:(off minimal low medium high xhigh max)' \
             '--sandbox[sandboxing]:mode:(off)' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         edit)
           _arguments \
             '--add-context[append context dirs]:dir:' \
             '--rm-context[remove context dirs]:dir:' \
             '--context[replace context dirs]:dir:' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         detach|stop|diff)
-          _arguments '1:task id:_dev_slugs'
+          _arguments '1:task id:_fader_slugs'
           ;;
         walkthrough)
           _arguments \
@@ -196,13 +196,13 @@ _dev() {
             '--ask[ask a cited reviewer question]:question:' \
             '--width[wrap the terminal rendering at N columns]:columns:' \
             '--cached[print only the cached walkthrough]' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         merge)
           _arguments \
             '--into[target ref]:ref:' \
             '--yes[skip confirmation]' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         review)
           _arguments \
@@ -210,7 +210,7 @@ _dev() {
             '--force[launch a review now, bypassing implementation state]' \
             '--wait[block until the review worker exits and print findings]' \
             '--timeout[wait budget in seconds]:seconds:' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         challenge)
           _arguments \
@@ -218,7 +218,7 @@ _dev() {
             '--mode[challenge techniques]:mode:(all attack mutate)' \
             '--model[model id]:model:' \
             '--thinking[thinking level]:(off minimal low medium high xhigh max)' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         sync-pr)
           _arguments \
@@ -226,18 +226,18 @@ _dev() {
             '--comments-only[pull unresolved review comments only]' \
             '--fresh[start a fresh pi conversation]' \
             '--dry-run[print the composed prompt without launching a worker]' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         clean)
           _arguments \
             '--yes[skip confirmation]' \
             '--force[discard uncommitted changes]' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         doctor)
           _arguments \
             '--fix[apply safe repairs]' \
-            '1:task id:_dev_slugs'
+            '1:task id:_fader_slugs'
           ;;
         sandbox)
           _arguments \
@@ -247,7 +247,7 @@ _dev() {
             '--json[print trust status as JSON]'
           ;;
         watch)
-          _arguments '1:task id:_dev_slugs'
+          _arguments '1:task id:_fader_slugs'
           ;;
         cost)
           # cost takes no arguments
@@ -278,4 +278,4 @@ _dev() {
   esac
 }
 
-compdef _dev dev
+compdef _fader fader

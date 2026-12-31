@@ -37,7 +37,7 @@ test("copyEnvFiles: copies + excludes from staging (git add -A cannot commit sec
   git(root, ["commit", "-q", "-m", "i"]);
 
   const wt = join(root, "wt-x");
-  git(root, ["worktree", "add", "-q", "-b", "dev/x", wt, "main"]);
+  git(root, ["worktree", "add", "-q", "-b", "fader/x", wt, "main"]);
   const copied = await copyEnvFiles(root, wt);
   assert.deepEqual(copied.sort(), [".env", ".env.local"].sort());
 
@@ -56,7 +56,7 @@ test("copyEnvFiles: copies + excludes from staging (git add -A cannot commit sec
   assert.deepEqual(again.sort(), [".env", ".env.local"].sort());
   const exclude = git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
   const exclContent = execFileSync("cat", [join(exclude, "info", "exclude")], { encoding: "utf8" });
-  assert.equal(exclContent.split("dev-orchestrator").length - 1, 2, "one marker per file, no duplicates");
+  assert.equal(exclContent.split("fader").length - 1, 2, "one marker per file, no duplicates");
   rmSync(wt, { recursive: true, force: true });
   git(root, ["worktree", "prune"]);
   rmSync(root, { recursive: true, force: true });
@@ -70,13 +70,13 @@ test("copyEnvFiles: skips TRACKED env files (worktree has them via git)", async 
   git(root, ["add", ".env.example"]);
   git(root, ["commit", "-q", "-m", "i"]);
   const wt = join(root, "wt");
-  git(root, ["worktree", "add", "-q", "-b", "dev/x", wt, "main"]);
+  git(root, ["worktree", "add", "-q", "-b", "fader/x", wt, "main"]);
   const copied = await copyEnvFiles(root, wt);
   assert.deepEqual(copied, [], "tracked env files come via git — no copy, no exclude");
   rmSync(root, { recursive: true, force: true });
 });
 
-test("dev new propagates env files into the created worktree", async () => {
+test("fader new propagates env files into the created worktree", async () => {
   const root = mkdtempSync(join(tmpdir(), "env-new-"));
   mkdirSync(root, { recursive: true });
   writeFileSync(join(root, "f.js"), "code\n");
@@ -87,7 +87,7 @@ test("dev new propagates env files into the created worktree", async () => {
 
   // Isolate state: task records must not leak into the user's real state
   // (learned: unisolated runs left orphan records + worktrees behind).
-  process.env.DEV_STATE_ROOT = mkdtempSync(join(tmpdir(), "env-state-"));
+  process.env.FADER_STATE_ROOT = mkdtempSync(join(tmpdir(), "env-state-"));
   process.chdir(root);
   const task = await createTask(root, "env-e2e");
   assert.ok(existsSync(join(task.worktree, ".env")));

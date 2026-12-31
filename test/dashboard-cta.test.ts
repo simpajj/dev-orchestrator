@@ -139,7 +139,7 @@ test("dashboard CTA: merged, new and stopped have neutral terminal states", () =
 test("dashboard CTA: ctaForEntry consumes exactly the dashboard evidence", () => {
   const task: Task = {
     id: "demo",
-    branch: "dev/demo",
+    branch: "fader/demo",
     worktree: "/tmp/demo",
     base: "main",
     status: "stopped",
@@ -267,7 +267,7 @@ test("dashboard CTA: needs input, approval, merged and blocking findings outrank
 test("dashboard CTA: ctaForEntry forwards the challenge verdict from the task", () => {
   const task: Task = {
     id: "challenged",
-    branch: "dev/challenged",
+    branch: "fader/challenged",
     worktree: "/tmp/challenged",
     base: "main",
     status: "stopped",

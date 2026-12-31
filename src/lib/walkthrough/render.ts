@@ -15,7 +15,7 @@ export interface RenderWalkthroughOptions {
   patches?: readonly WalkthroughPatch[];
   /**
    * full: show the selected hunks beside each file.
-   * summary: show only "[N] ▸ diff: X lines" placeholders (dev ui collapsed).
+   * summary: show only "[N] ▸ diff: X lines" placeholders (fader ui collapsed).
    */
   diffMode?: "full" | "summary";
   /** 1-based diff indices forced open / closed over the global mode. */
@@ -180,7 +180,7 @@ export function renderWalkthrough(
       if (pathPart.length > maxPath) pathPart = `${pathPart.slice(0, maxPath - 1)}…`;
       // Notes go on their own indented line. Keeping them after the path
       // left a 1-column wrap when the path was long (unreadable in narrow
-      // dev ui panes).
+      // fader ui panes).
       lines.push(`   ${pathPart}`);
       pushWrapped(lines, "     ", file.notes, "     ", width);
       const diff = renderFileDiff(

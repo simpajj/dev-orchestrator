@@ -1,5 +1,5 @@
 export function fail(msg: string): never {
-  console.error(`dev: ${msg}`);
+  console.error(`fader: ${msg}`);
   process.exit(1);
 }
 

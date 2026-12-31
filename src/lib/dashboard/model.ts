@@ -28,7 +28,7 @@ export interface DashboardEntry {
   task: Task;
   /** Repo used as the working directory when dispatching CLI actions. */
   repoRoot: string;
-  /** Project state directory (~/.dev/projects/<repo-key>). */
+  /** Project state directory (~/.fader/projects/<repo-key>). */
   projectDir: string;
   usage: UsageSummary | null;
   /** Latest implementation run's classified outcome, when known. */
@@ -57,7 +57,7 @@ export function isTaskAwaitingInput(task: Pick<Task, "status">): boolean {
 /**
  * True when the latest adversarial challenge produced something actionable.
  * A `survived` verdict is a clean bill of health; broken/weak tests should
- * drive the next action (`dev retry <slug> --from-challenge`).
+ * drive the next action (`fader retry <slug> --from-challenge`).
  */
 export function isChallengeFixable(
   challenge: Pick<NonNullable<Task["challenge"]>, "verdict"> | null | undefined,

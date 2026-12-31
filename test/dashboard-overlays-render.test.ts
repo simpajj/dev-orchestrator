@@ -29,7 +29,7 @@ test("dashboard overlays: the launcher renders over an empty home screen", () =>
   };
   const output = text(snapshot);
   assert.match(output, /New task · Mode/);
-  assert.match(output, /╭─ dev ui /);
+  assert.match(output, /╭─ fader ui /);
 });
 
 test("dashboard overlays: confirm/text modal is opaque and visible", () => {
@@ -60,12 +60,12 @@ test("dashboard overlays: activity takes precedence over other modals", () => {
       body: ["hidden"],
       hint: "hidden",
     },
-    activity: startActivity("dev spawn"),
+    activity: startActivity("fader spawn"),
   };
   const output = text(snapshot);
   assert.match(output, /Command/);
   assert.match(output, /RUNNING/);
-  assert.match(output, /dev spawn/);
+  assert.match(output, /fader spawn/);
   assert.doesNotMatch(output, /Should not show/);
   assert.doesNotMatch(output, /New task · Mode/);
 });

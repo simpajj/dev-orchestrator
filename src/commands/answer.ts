@@ -26,7 +26,7 @@ async function promptForAnswer(
   options: string[] | undefined,
 ): Promise<string> {
   if (!process.stdin.isTTY) {
-    fail(`no response given — run: dev answer ${slug} "<response>"`);
+    fail(`no response given — run: fader answer ${slug} "<response>"`);
   }
   // Prompt on stderr so answer output can stay pipe-friendly on stdout.
   process.stderr.write(`\nTask ${slug} is waiting for input:\n\n  ${question}\n\n`);
@@ -52,7 +52,7 @@ async function promptForAnswer(
 }
 
 /**
- * dev answer <slug> ["<response>"]: deliver a human answer to a worker that
+ * fader answer <slug> ["<response>"]: deliver a human answer to a worker that
  * called ask_human. Clears needs_input and resumes the blocked tool call.
  * With no response, prompts interactively (and lists the options when the
  * model supplied any).
@@ -65,9 +65,9 @@ export async function cmdAnswer(opts: AnswerOptions): Promise<void> {
     fail(
       `task "${task.id}" is not waiting for input (status: ${task.status})` +
         (task.status === "running"
-          ? " — the worker is still working; dev status for progress"
+          ? " — the worker is still working; fader status for progress"
           : task.status === "awaiting_approval"
-            ? " — approve its plan with dev approve"
+            ? " — approve its plan with fader approve"
             : ""),
     );
   }
@@ -75,7 +75,7 @@ export async function cmdAnswer(opts: AnswerOptions): Promise<void> {
   if (!existsSync(pending.runDir)) {
     fail(
       `worker run directory is gone: ${pending.runDir} — the worker may have stopped; ` +
-        `dev status ${task.id} to reconcile`,
+        `fader status ${task.id} to reconcile`,
     );
   }
 
@@ -102,7 +102,7 @@ export async function cmdAnswer(opts: AnswerOptions): Promise<void> {
   if (delivered.task.status !== "running") {
     info(
       `The worker has no live session (status: ${delivered.task.status}) — ` +
-        `check dev status ${task.id} and dev logs ${task.id}.`,
+        `check fader status ${task.id} and fader logs ${task.id}.`,
     );
   }
 }

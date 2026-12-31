@@ -7,7 +7,7 @@ import { info } from "../lib/ui.ts";
 import { table } from "../lib/table.ts";
 
 /**
- * dev cost: model spend across every project, from captured run evidence.
+ * fader cost: model spend across every project, from captured run evidence.
  * Sorted by cost so the expensive tasks surface first.
  */
 export async function cmdCost(): Promise<void> {
@@ -16,7 +16,7 @@ export async function cmdCost(): Promise<void> {
   try {
     entries = readdirSync(projectsDir);
   } catch {
-    info("No tasks yet. Create one with: dev new <slug>");
+    info("No tasks yet. Create one with: fader new <slug>");
     return;
   }
 
@@ -48,7 +48,7 @@ export async function cmdCost(): Promise<void> {
   }
 
   if (rows.length === 0) {
-    info("No captured usage yet. Headless workers (dev spawn, review) record token/cost usage; interactive sessions do not.");
+    info("No captured usage yet. Headless workers (fader spawn, review) record token/cost usage; interactive sessions do not.");
     return;
   }
 
@@ -74,7 +74,7 @@ export async function cmdCost(): Promise<void> {
       `(implementation ${formatCost(implTotal)} · review ${formatCost(reviewTotal)})`,
   );
   info(
-    "Usage comes from captured headless runs (dev spawn, review); interactive dev start sessions are not captured." +
+    "Usage comes from captured headless runs (fader spawn, review); interactive fader start sessions are not captured." +
       (noEvidence > 0 ? ` ${noEvidence} task${noEvidence === 1 ? "" : "s"} with older/interactive runs had no usage data and are excluded.` : ""),
   );
 }

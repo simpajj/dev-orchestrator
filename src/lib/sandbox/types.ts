@@ -53,7 +53,7 @@ export interface SandboxPolicy {
   /**
    * File-read allow subpaths applied after the denies but before the .env
    * denies. Re-opens the current worktree/run dir/context dirs when a parent
-   * (e.g. ~/.dev or a .worktrees container) was denied.
+   * (e.g. ~/.fader or a .worktrees container) was denied.
    */
   readPathSubpaths?: string[];
   /**

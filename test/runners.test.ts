@@ -8,7 +8,7 @@ const PI = "node /opt/homebrew/bin/pi -e lifecycle-recorder.ts --provider openro
 const JEST_WORKER = "node /repo/node_modules/jest-worker/build/processChild.js";
 const JEST_BIN = "node ./node_modules/.bin/jest --runInBand";
 const JEST_PIPED = '/bin/bash -c ./node_modules/.bin/jest --silent --runInBand 2>&1 | tail -8';
-const DEV_CLI = "node /Users/dev/dev-orchestrator/src/cli.ts _workflow-supervisor acme-1234";
+const FADER_CLI = "node /Users/u/fader/src/cli.ts _workflow-supervisor acme-1234";
 const UNRELATED = "rg jest test/";
 
 test("RUNNER_PATTERN: matches runner binaries and worker children, never mentions in other commands", () => {
@@ -49,9 +49,9 @@ test("orphanedRunners: jest-worker child whose parent jest is gone (ppid dead) i
   assert.equal(orphans.length, 1);
 });
 
-test("orphanedRunners: runner under the dev CLI (workflow supervisor tree) is owned", () => {
+test("orphanedRunners: runner under the fader CLI (workflow supervisor tree) is owned", () => {
   const orphans = orphanedRunners([
-    proc(50, 1, DEV_CLI),
+    proc(50, 1, FADER_CLI),
     proc(51, 50, JEST_BIN),
   ]);
   assert.equal(orphans.length, 0);

@@ -20,8 +20,8 @@ import { superviseImplRun, type SuperviseDeps } from "../src/lib/execution/super
  * on the next poll and returns interventionRequired.
  */
 test("supervisor: run limits and stall checks do not accrue while awaiting input", async () => {
-  const root = mkdtempSync(join(tmpdir(), "dev-supervise-input-"));
-  process.env["DEV_STATE_ROOT"] = root;
+  const root = mkdtempSync(join(tmpdir(), "fader-supervise-input-"));
+  process.env["FADER_STATE_ROOT"] = root;
   const repoRoot = join(root, "repo");
   mkdirSync(repoRoot, { recursive: true });
   const runDir = join(root, "projects", projectKey(repoRoot), "workers", "blocked", "run-1");
@@ -30,7 +30,7 @@ test("supervisor: run limits and stall checks do not accrue while awaiting input
 
   const task: Task = {
     id: "blocked",
-    branch: "dev/blocked",
+    branch: "fader/blocked",
     worktree: join(root, "blocked.worktree"),
     base: "main",
     status: "running",
@@ -38,7 +38,7 @@ test("supervisor: run limits and stall checks do not accrue while awaiting input
     sessionId: "session-1",
     agentPaneId: "pane-1",
     workers: [{ dir: runDir, startedAt: "2026-01-01T00:00:00.000Z", role: "implementation" }],
-    repos: [{ repoRoot, worktree: join(root, "blocked.worktree"), branch: "dev/blocked" }],
+    repos: [{ repoRoot, worktree: join(root, "blocked.worktree"), branch: "fader/blocked" }],
   };
   upsertTask(repoRoot, task);
 
@@ -108,5 +108,5 @@ test("supervisor: run limits and stall checks do not accrue while awaiting input
   assert.equal(fresh.status, "running", "delivery restored the running state");
   assert.equal(fresh.needsInput, undefined);
 
-  delete process.env["DEV_STATE_ROOT"];
+  delete process.env["FADER_STATE_ROOT"];
 });

@@ -19,7 +19,7 @@ import {
 function task(overrides: Partial<Task> = {}): Task {
   return {
     id: "demo",
-    branch: "dev/demo",
+    branch: "fader/demo",
     worktree: "/tmp/demo",
     base: "main",
     status: "running",

@@ -3,14 +3,14 @@
  * code is written.
  *
  * Flow:
- *   dev spawn <slug> --plan --prompt "..."
+ *   fader spawn <slug> --plan --prompt "..."
  *     → a plan-only worker runs in a read-only worktree (Seatbelt denies
  *       writes there) and its final response is the plan
  *     → the detached supervisor saves it to
- *       ~/.dev/projects/<repo-key>/plans/<task-id>.md and marks the task
+ *       ~/.fader/projects/<repo-key>/plans/<task-id>.md and marks the task
  *       awaiting_approval — nothing is committed, nothing is implemented
- *   dev plan <slug> [--edit]   review / adjust the plan
- *   dev approve <slug>         spawn the implementation worker with the
+ *   fader plan <slug> [--edit]   review / adjust the plan
+ *   fader approve <slug>         spawn the implementation worker with the
  *                              (possibly edited) plan pinned to its prompt
  *
  * This module holds the shared prompt text, the extraction of the plan from
@@ -125,7 +125,7 @@ export function finalizePlan(
       fresh.status = "awaiting_approval";
     },
   );
-  if (!mutated) return { ok: false, reason: "task state changed concurrently — check dev status" };
+  if (!mutated) return { ok: false, reason: "task state changed concurrently — check fader status" };
   return { ok: true, planFile };
 }
 
@@ -135,7 +135,7 @@ export function finalizePlan(
  * unstamped awaiting_approval task). The transition completes when the
  * implementation launch (cmdSpawn) moves the task on to starting/running;
  * if that launch fails before any resource is created, the task is left
- * awaiting_approval with a stamp, and dev approve recovers it by passing
+ * awaiting_approval with a stamp, and fader approve recovers it by passing
  * restamp (no worker could have started — the status never left
  * awaiting_approval).
  */

@@ -17,10 +17,10 @@ import {
   LINEAR_UPSTREAM_DEFAULT,
 } from "../src/lib/sandbox/broker.ts";
 import {
-  DEV_CA_COMMON_NAME,
+  FADER_CA_COMMON_NAME,
   buildCaBundle,
   certTrustEnv,
-  devCaCertPath,
+  faderCaCertPath,
   generateTaskCert,
   writeCaBundle,
 } from "../src/lib/sandbox/ca.ts";
@@ -120,9 +120,9 @@ test("linear broker: default upstream is api.linear.app", () => {
 // --- machine-local CA + per-task leaf (macOS: /usr/bin/openssl present) ------
 
 test("generateTaskCert: one persistent CA signs short-lived leaves; CA key never returned", { timeout: 60_000 }, async () => {
-  const stateRoot = mkdtempSync(join(tmpdir(), "dev-state-ca-"));
-  const prevState = process.env.DEV_STATE_ROOT;
-  process.env.DEV_STATE_ROOT = stateRoot;
+  const stateRoot = mkdtempSync(join(tmpdir(), "fader-state-ca-"));
+  const prevState = process.env.FADER_STATE_ROOT;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const dir = mkdtempSync(join(tmpdir(), "ca-test-"));
   try {
     const first = await generateTaskCert(["api.github.com"]);
@@ -131,7 +131,7 @@ test("generateTaskCert: one persistent CA signs short-lived leaves; CA key never
     assert.match(first.leafKeyPem, /PRIVATE KEY/);
     assert.equal((first as { caKeyPem?: string }).caKeyPem, undefined, "CA private key must not leave ca.ts");
     // the CA lives under the state root, not /tmp, and is reused across tasks
-    assert.equal(devCaCertPath(), join(stateRoot, "tls", "dev-ca.pem"));
+    assert.equal(faderCaCertPath(), join(stateRoot, "tls", "fader-ca.pem"));
     const second = await generateTaskCert(["api.github.com"]);
     assert.equal(second.caCertPem, first.caCertPem, "persistent CA must be reused");
     assert.notEqual(second.leafCertPem, first.leafCertPem, "each task gets a fresh leaf");
@@ -146,20 +146,20 @@ test("generateTaskCert: one persistent CA signs short-lived leaves; CA key never
     assert.match(text, /DNS:api\.github\.com/);
     assert.match(text, /CA:FALSE/);
     const issuer = execFileSync("/usr/bin/openssl", ["x509", "-in", leafFile, "-noout", "-issuer"], { encoding: "utf8" });
-    assert.match(issuer, new RegExp(DEV_CA_COMMON_NAME));
+    assert.match(issuer, new RegExp(FADER_CA_COMMON_NAME));
     const caText = execFileSync("/usr/bin/openssl", ["x509", "-in", caFile, "-noout", "-text"], { encoding: "utf8" });
     assert.match(caText, /CA:TRUE/);
     assert.match(caText, /DNS:api\.github\.com/); // name constraint limits a leaked key
-    assert.equal(statSync(join(stateRoot, "tls", "dev-ca.key")).mode & 0o777, 0o600);
+    assert.equal(statSync(join(stateRoot, "tls", "fader-ca.key")).mode & 0o777, 0o600);
   } finally {
-    if (prevState === undefined) delete process.env.DEV_STATE_ROOT;
-    else process.env.DEV_STATE_ROOT = prevState;
+    if (prevState === undefined) delete process.env.FADER_STATE_ROOT;
+    else process.env.FADER_STATE_ROOT = prevState;
     rmSync(dir, { recursive: true, force: true });
     rmSync(stateRoot, { recursive: true, force: true });
   }
 });
 
-test("writeCaBundle: dev CA + macOS system roots (Go >=1.27 REPLACES its pool), 0644 task-ca.pem", () => {
+test("writeCaBundle: fader CA + macOS system roots (Go >=1.27 REPLACES its pool), 0644 task-ca.pem", () => {
   const dir = mkdtempSync(join(tmpdir(), "ca-test-"));
   try {
     const fake = "-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n";
@@ -199,19 +199,23 @@ test("readSecretValue: literal passthrough; op:// refs go through the 1Password 
   assert.deepEqual(opCalled, [{ cmd: "op", args: ["read", "op://Dev/GitHub/pat"] }]);
 });
 
-test("resolveToolGrants: DEV_ env overrides config refs; missing secrets → notes, not failure", async () => {
-  const savedGh = process.env.DEV_GH_TOKEN;
-  const savedLin = process.env.DEV_LINEAR_API_KEY;
+test("resolveToolGrants: FADER_ env overrides config refs; missing secrets → notes, not failure", async () => {
+  const savedGh = process.env.FADER_GH_TOKEN;
+  const savedLin = process.env.FADER_LINEAR_API_KEY;
+  const savedLegacyGh = process.env.DEV_GH_TOKEN;
+  const savedLegacyLin = process.env.DEV_LINEAR_API_KEY;
   try {
-    process.env.DEV_GH_TOKEN = "env-gh-token";
-    process.env.DEV_LINEAR_API_KEY = "env-lin-key";
+    delete process.env.DEV_GH_TOKEN;
+    delete process.env.DEV_LINEAR_API_KEY;
+    process.env.FADER_GH_TOKEN = "env-gh-token";
+    process.env.FADER_LINEAR_API_KEY = "env-lin-key";
     const r = await resolveToolGrants({ gh: true, linear: true, ghToken: "op://ignored", linearToken: "op://ignored" });
     assert.equal(r.ghToken, "env-gh-token");
     assert.equal(r.linearKey, "env-lin-key");
     assert.ok(r.notes.length === 0 || !r.notes.some((n) => n.includes("no token configured")));
 
-    delete process.env.DEV_GH_TOKEN;
-    delete process.env.DEV_LINEAR_API_KEY;
+    delete process.env.FADER_GH_TOKEN;
+    delete process.env.FADER_LINEAR_API_KEY;
     const r2 = await resolveToolGrants({ gh: true, linear: true }); // no refs at all
     assert.equal(r2.ghToken, undefined);
     assert.equal(r2.linearKey, undefined);
@@ -219,16 +223,51 @@ test("resolveToolGrants: DEV_ env overrides config refs; missing secrets → not
     assert.ok(r2.notes.some((n) => n.includes("grant linear: no key configured")));
     // fail closed on the credential, not the worker: no crash, notes present
   } finally {
-    if (savedGh !== undefined) process.env.DEV_GH_TOKEN = savedGh;
+    if (savedGh !== undefined) process.env.FADER_GH_TOKEN = savedGh;
+    else delete process.env.FADER_GH_TOKEN;
+    if (savedLin !== undefined) process.env.FADER_LINEAR_API_KEY = savedLin;
+    else delete process.env.FADER_LINEAR_API_KEY;
+    if (savedLegacyGh !== undefined) process.env.DEV_GH_TOKEN = savedLegacyGh;
     else delete process.env.DEV_GH_TOKEN;
-    if (savedLin !== undefined) process.env.DEV_LINEAR_API_KEY = savedLin;
+    if (savedLegacyLin !== undefined) process.env.DEV_LINEAR_API_KEY = savedLegacyLin;
+    else delete process.env.DEV_LINEAR_API_KEY;
+  }
+});
+
+test("resolveToolGrants: legacy DEV_GH_TOKEN / DEV_LINEAR_API_KEY remain fallback reads", async () => {
+  const savedGh = process.env.FADER_GH_TOKEN;
+  const savedLin = process.env.FADER_LINEAR_API_KEY;
+  const savedLegacyGh = process.env.DEV_GH_TOKEN;
+  const savedLegacyLin = process.env.DEV_LINEAR_API_KEY;
+  try {
+    delete process.env.FADER_GH_TOKEN;
+    delete process.env.FADER_LINEAR_API_KEY;
+    process.env.DEV_GH_TOKEN = "legacy-gh-token";
+    process.env.DEV_LINEAR_API_KEY = "legacy-lin-key";
+    const legacy = await resolveToolGrants({ gh: true, linear: true });
+    assert.equal(legacy.ghToken, "legacy-gh-token");
+    assert.equal(legacy.linearKey, "legacy-lin-key");
+
+    process.env.FADER_GH_TOKEN = "new-gh-token";
+    process.env.FADER_LINEAR_API_KEY = "new-lin-key";
+    const current = await resolveToolGrants({ gh: true, linear: true });
+    assert.equal(current.ghToken, "new-gh-token");
+    assert.equal(current.linearKey, "new-lin-key");
+  } finally {
+    if (savedGh !== undefined) process.env.FADER_GH_TOKEN = savedGh;
+    else delete process.env.FADER_GH_TOKEN;
+    if (savedLin !== undefined) process.env.FADER_LINEAR_API_KEY = savedLin;
+    else delete process.env.FADER_LINEAR_API_KEY;
+    if (savedLegacyGh !== undefined) process.env.DEV_GH_TOKEN = savedLegacyGh;
+    else delete process.env.DEV_GH_TOKEN;
+    if (savedLegacyLin !== undefined) process.env.DEV_LINEAR_API_KEY = savedLegacyLin;
     else delete process.env.DEV_LINEAR_API_KEY;
   }
 });
 
 test("resolveToolGrants: op:// refs resolved via op when no env override", async () => {
-  const savedLin = process.env.DEV_LINEAR_API_KEY;
-  delete process.env.DEV_LINEAR_API_KEY;
+  const savedLin = process.env.FADER_LINEAR_API_KEY;
+  delete process.env.FADER_LINEAR_API_KEY;
   try {
     // Patch fetchToken indirectly: readSecretValue's default reader runs `op`.
     // To avoid invoking op in tests, use a literal ref (non-op://) instead —
@@ -237,6 +276,6 @@ test("resolveToolGrants: op:// refs resolved via op when no env override", async
     const r = await resolveToolGrants({ linear: true, linearToken: "literal-lin-key" });
     assert.equal(r.linearKey, "literal-lin-key");
   } finally {
-    if (savedLin !== undefined) process.env.DEV_LINEAR_API_KEY = savedLin;
+    if (savedLin !== undefined) process.env.FADER_LINEAR_API_KEY = savedLin;
   }
 });

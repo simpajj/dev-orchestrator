@@ -2,7 +2,7 @@ import type { PiVersionResult } from "../pi.ts";
 import { TESTED_PI_VERSION_RANGE } from "../pi.ts";
 
 /**
- * Pure environment-detection model and renderer for `dev init`.
+ * Pure environment-detection model and renderer for `fader init`.
  *
  * Everything here is data-in/data-out: the command module owns process
  * probing, filesystem reads and TTY output. That keeps the status table and
@@ -23,7 +23,7 @@ export interface EnvCheck {
   detail: string;
   /**
    * Exact command that fixes a missing required dependency. Matches
-   * docs/quickstart.md; `dev init` prints it but never runs it.
+   * docs/quickstart.md; `fader init` prints it but never runs it.
    */
   install?: string;
 }
@@ -47,8 +47,8 @@ export interface EnvironmentProbe {
   /** Output of `op --version`, or undefined. */
   opVersion?: string;
   typescriptLanguageServer: boolean;
-  devGhToken: boolean;
-  devLinearApiKey: boolean;
+  faderGhToken: boolean;
+  faderLinearApiKey: boolean;
 }
 
 /** Exact install commands, kept in one place and matching docs/quickstart.md. */
@@ -187,19 +187,19 @@ export function buildEnvChecks(probe: EnvironmentProbe): EnvCheck[] {
   });
 
   checks.push({
-    key: "dev-gh-token",
-    name: "DEV_GH_TOKEN",
+    key: "fader-gh-token",
+    name: "FADER_GH_TOKEN",
     level: "optional",
-    status: probe.devGhToken ? "ok" : "missing",
-    detail: probe.devGhToken ? "set in environment" : "not set (optional)",
+    status: probe.faderGhToken ? "ok" : "missing",
+    detail: probe.faderGhToken ? "set in environment" : "not set (optional)",
   });
 
   checks.push({
-    key: "dev-linear-key",
-    name: "DEV_LINEAR_API_KEY",
+    key: "fader-linear-key",
+    name: "FADER_LINEAR_API_KEY",
     level: "optional",
-    status: probe.devLinearApiKey ? "ok" : "missing",
-    detail: probe.devLinearApiKey ? "set in environment" : "not set (optional)",
+    status: probe.faderLinearApiKey ? "ok" : "missing",
+    detail: probe.faderLinearApiKey ? "set in environment" : "not set (optional)",
   });
 
   return checks;
@@ -244,7 +244,7 @@ export function renderEnvironmentReport(checks: EnvCheck[]): string {
   const missing = missingRequired(checks);
   if (missing.length > 0) {
     lines.push("");
-    lines.push("Missing required — install, then re-run dev init:");
+    lines.push("Missing required — install, then re-run fader init:");
     for (const check of missing) {
       lines.push(`  ${check.name}`);
       if (check.install) lines.push(`    ${check.install}`);

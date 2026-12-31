@@ -315,7 +315,7 @@ async function verifyAttackReport(input: {
  * then the agentic attack/matrix pass, in disposable detached worktrees.
  * Writes report.md, mutants.json, surviving-mutants.json,
  * attack-report.json and reproduction.patch under
- * ~/.dev/projects/<repo-key>/challenges/<task-id>/.
+ * ~/.fader/projects/<repo-key>/challenges/<task-id>/.
  */
 export async function runChallenge(opts: ChallengeRunOptions): Promise<ChallengeRunResult> {
   const config = loadConfig();
@@ -327,7 +327,7 @@ export async function runChallenge(opts: ChallengeRunOptions): Promise<Challenge
   if (repos.length === 0) throw new Error(`task "${task.id}" has no repositories`);
   for (const repo of repos) {
     if (!existsSync(repo.worktree)) {
-      throw new Error(`worktree missing for ${repo.repoRoot}: ${repo.worktree} (dev clean ${task.id} first)`);
+      throw new Error(`worktree missing for ${repo.repoRoot}: ${repo.worktree} (fader clean ${task.id} first)`);
     }
   }
 
@@ -359,7 +359,7 @@ export async function runChallenge(opts: ChallengeRunOptions): Promise<Challenge
   try {
     chmodSync(artifactRoot, 0o700);
   } catch {
-    // best effort; the directory is still inside ~/.dev
+    // best effort; the directory is still inside ~/.fader
   }
   pruneLegacyScratch(artifactRoot);
   const reportPath = challengeReportPath(primary.taskRepo.repoRoot || primaryRoot, task.id);
@@ -565,7 +565,7 @@ export async function runChallenge(opts: ChallengeRunOptions): Promise<Challenge
       attack = finalAttack;
       // Stable artifact = the HOST-VERIFIED report. Raw worker claims stay
       // in memory; a downgraded break must never look verified to
-      // dev retry --from-challenge.
+      // fader retry --from-challenge.
       const hostReport: AttackReport = {
         verifiedBreaks: verifiedBreaks
           .filter((b) => b.verified)
@@ -671,7 +671,7 @@ export async function runChallenge(opts: ChallengeRunOptions): Promise<Challenge
 }
 
 /**
- * Auto-challenge hook for the supervisor (dev spawn --adversarial). Skips a
+ * Auto-challenge hook for the supervisor (fader spawn --adversarial). Skips a
  * task whose HEAD has not moved since the last challenge, so supervisor
  * re-entry never re-runs (or re-charges) the same work.
  */

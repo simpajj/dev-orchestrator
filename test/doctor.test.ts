@@ -17,8 +17,8 @@ import { RUN_SH } from "../src/lib/workers/store.ts";
 // State root per test; reconcile reads all projects under it.
 const roots: string[] = [];
 function newStateRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "dev-doctor-test-"));
-  process.env.DEV_STATE_ROOT = root;
+  const root = mkdtempSync(join(tmpdir(), "fader-doctor-test-"));
+  process.env.FADER_STATE_ROOT = root;
   roots.push(root);
   return root;
 }
@@ -66,7 +66,7 @@ function seedProject(root: string, repoName: string, repoRoot: string, tasks: Ta
 function baseTask(id: string, extra: Partial<Task> = {}): Task {
   return {
     id,
-    branch: `dev/${id}`,
+    branch: `fader/${id}`,
     worktree: `/tmp/doctor-wt-${id}`,
     base: "main",
     status: "running",
@@ -87,8 +87,8 @@ test("orphan rex session: reported with kill command, not killed", async () => {
   const snap = snapshot({
     ...SERVER_UP,
     sessions: [
-      { sessionId: "session:aaa", label: "dev-mine" },
-      { sessionId: "session:orphan", label: "dev-smoke" },
+      { sessionId: "session:aaa", label: "fader-mine" },
+      { sessionId: "session:orphan", label: "fader-smoke" },
     ],
     alive: ["session:aaa", "session:orphan"],
     running: ["session:aaa/block:1"],
@@ -96,11 +96,11 @@ test("orphan rex session: reported with kill command, not killed", async () => {
   const r = await reconcile({ fix: true, snapshot: snap });
   const orphans = r.problems.filter((p) => p.message.includes("orphan session"));
   assert.equal(orphans.length, 1);
-  assert.match(orphans[0]!.message, /dev-smoke/);
+  assert.match(orphans[0]!.message, /fader-smoke/);
   assert.match(orphans[0]!.message, /rex kill session:orphan/);
   assert.equal(orphans[0]!.fix, undefined, "orphans are report-only: no fix action");
   assert.notEqual(orphans[0]!.fixed, true, "orphans are never auto-fixed");
-  // "non-dev" sessions are invisible to the tool
+  // "non-fader" sessions are invisible to the tool
   assert.equal(r.problems.filter((p) => p.message.includes("untracked")).length, 0);
 });
 
@@ -275,7 +275,7 @@ test("crash during launch (starting, no session id): reset to new", async () => 
   const root = newStateRoot();
   const repo = join(root, "repo");
   const dir = seedProject(root, "repo", repo, [baseTask("t", { status: "starting" })]);
-  const snap = snapshot({ ...SERVER_UP, sessions: [{ sessionId: "session:orphan", label: "dev-t" }], alive: ["session:orphan"] });
+  const snap = snapshot({ ...SERVER_UP, sessions: [{ sessionId: "session:orphan", label: "fader-t" }], alive: ["session:orphan"] });
   const r = await reconcile({ fix: true, snapshot: snap });
   const fixed = r.problems.find((p) => p.fixed);
   assert.ok(fixed);
@@ -283,7 +283,7 @@ test("crash during launch (starting, no session id): reset to new", async () => 
   const saved = JSON.parse(readFileSync(join(dir, "tasks.json"), "utf8")) as { tasks: Task[] };
   assert.equal(saved.tasks[0]!.status, "new");
   // The matching orphan session (created just before the crash) is reported, not killed.
-  assert.ok(r.problems.some((p) => p.message.includes("orphan session") && p.message.includes("dev-t")));
+  assert.ok(r.problems.some((p) => p.message.includes("orphan session") && p.message.includes("fader-t")));
 });
 
 // 10. safe vs unsafe repairs: merged tasks untouched

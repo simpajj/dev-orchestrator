@@ -17,7 +17,7 @@ const run = promisify(execFile);
  *   real PAT never enters worker memory. Git
  *   pushes/fetches switch to SSH via the 1Password agent socket (env-scoped
  *   url.insteadOf) — per-use approval stays with the user in 1Password.
- *   Sources for the gateway-side token, in order: DEV_GH_TOKEN env, the
+ *   Sources for the gateway-side token, in order: FADER_GH_TOKEN env, the
  *   configured `ghToken` secret ref (op://… read via the 1Password CLI, or a
  *   literal — prefer op refs), nothing. No token → no MITM, no dummy token:
  *   gh stays unauthenticated (a dummy without interception would break even
@@ -32,7 +32,7 @@ const run = promisify(execFile);
  *   the worker. XDG_CONFIG_HOME is redirected to a per-run dir: the CLI
  *   reads the host's credentials file at startup when it exists, and a
  *   denied-but-existing file is fatal. Sources:
- *   DEV_LINEAR_API_KEY env, `linearToken` ref.
+ *   FADER_LINEAR_API_KEY env, `linearToken` ref.
  * - 1Password signing: op-ssh-sign reaches the 1Password app only via the
  *   Unix agent socket in its Group Container, which (deny network*) blocks.
  *   The grant allows connecting to exactly that socket; the private key
@@ -47,7 +47,7 @@ const run = promisify(execFile);
  * `launchctl procinfo`; stdin of a detached child is not.)
  */
 
-/** Configurable grant toggles (sandbox.toolGrants in ~/.dev/config.json). */
+/** Configurable grant toggles (sandbox.toolGrants in ~/.fader/config.json). */
 export interface ToolGrants {
   /** gh CLI + git-over-https → gateway MITM (api.github.com) + ssh pushes. */
   gh?: boolean;
@@ -58,8 +58,8 @@ export interface ToolGrants {
   /**
    * Secret refs for the gateway/broker-side credentials. `op://…` values are
    * read with the 1Password CLI (`op read`); anything else is used literally
-   * (discouraged — it lands in ~/.dev/config.json in plaintext). DEV_GH_TOKEN
-   * / DEV_LINEAR_API_KEY env vars override these.
+   * (discouraged — it lands in ~/.fader/config.json in plaintext). FADER_GH_TOKEN
+   * / FADER_LINEAR_API_KEY env vars override these.
    */
   ghToken?: string;
   linearToken?: string;
@@ -217,8 +217,10 @@ export async function resolveToolGrants(
   };
 
   if (grants.gh) {
-    const envSet = process.env.DEV_GH_TOKEN !== undefined;
-    const token = envSet ? process.env.DEV_GH_TOKEN : await readSecretValue(grants.ghToken ?? "", undefined, onAttempt);
+    // Keep reading the legacy DEV_GH_TOKEN name as a fallback during the rename.
+    const envToken = process.env.FADER_GH_TOKEN ?? process.env.DEV_GH_TOKEN;
+    const envSet = envToken !== undefined;
+    const token = envSet ? envToken : await readSecretValue(grants.ghToken ?? "", undefined, onAttempt);
     if (token) {
       out.ghToken = token;
     } else if (grants.ghToken && grants.ghToken.trim().length > 0 && !envSet) {
@@ -228,13 +230,13 @@ export async function resolveToolGrants(
       // The op stderr excerpt (captured by onAttempt) makes the cause visible
       // at launch instead of buried in a swallowed execFile error.
       out.notes.push(
-        `grant gh: ghToken ref failed to resolve (is 1Password unlocked?) — or set DEV_GH_TOKEN; ` +
+        `grant gh: ghToken ref failed to resolve (is 1Password unlocked?) — or set FADER_GH_TOKEN; ` +
           "gh will be unauthenticated in workers (ssh pushes still work via the 1Password agent)" +
           (lastSecretError ? ` [${lastSecretError}]` : ""),
       );
     } else {
       out.notes.push(
-        "grant gh: no token configured — set sandbox.toolGrants.ghToken (op:// ref) or DEV_GH_TOKEN; " +
+        "grant gh: no token configured — set sandbox.toolGrants.ghToken (op:// ref) or FADER_GH_TOKEN; " +
           "gh will be unauthenticated in workers (ssh pushes still work via the 1Password agent)",
       );
     }
@@ -245,19 +247,21 @@ export async function resolveToolGrants(
   }
 
   if (grants.linear) {
-    const envSet = process.env.DEV_LINEAR_API_KEY !== undefined;
-    const key = envSet ? process.env.DEV_LINEAR_API_KEY : await readSecretValue(grants.linearToken ?? "", undefined, onAttempt);
+    // Keep reading the legacy DEV_LINEAR_API_KEY name as a fallback during the rename.
+    const envKey = process.env.FADER_LINEAR_API_KEY ?? process.env.DEV_LINEAR_API_KEY;
+    const envSet = envKey !== undefined;
+    const key = envSet ? envKey : await readSecretValue(grants.linearToken ?? "", undefined, onAttempt);
     if (key) {
       out.linearKey = key;
     } else if (grants.linearToken && grants.linearToken.trim().length > 0 && !envSet) {
       out.notes.push(
-        `grant linear: linearToken ref failed to resolve (is 1Password unlocked?) — or set DEV_LINEAR_API_KEY; ` +
+        `grant linear: linearToken ref failed to resolve (is 1Password unlocked?) — or set FADER_LINEAR_API_KEY; ` +
           "linear will be unauthenticated in workers" +
           (lastSecretError ? ` [${lastSecretError}]` : ""),
       );
     } else {
       out.notes.push(
-        "grant linear: no key configured — set sandbox.toolGrants.linearToken (op:// ref) or DEV_LINEAR_API_KEY; " +
+        "grant linear: no key configured — set sandbox.toolGrants.linearToken (op:// ref) or FADER_LINEAR_API_KEY; " +
           "linear will be unauthenticated in workers",
       );
     }

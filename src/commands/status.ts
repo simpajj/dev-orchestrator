@@ -123,7 +123,7 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
     tasks = loadTasks(repoRoot);
   }
   if (tasks.length === 0) {
-    info(opts.slug ? `No task "${opts.slug}".` : "No tasks. Create one with: dev new <slug>");
+    info(opts.slug ? `No task "${opts.slug}".` : "No tasks. Create one with: fader new <slug>");
     return;
   }
 
@@ -156,8 +156,8 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
         waiting.map((r) => r.task.id).join(", "),
     );
     info(
-      `  Answer: dev answer <slug> "<response>"` +
-        (waiting.length === 1 ? `  ·  or press A in dev ui` : `  ·  A in dev ui for the selected task`),
+      `  Answer: fader answer <slug> "<response>"` +
+        (waiting.length === 1 ? `  ·  or press A in fader ui` : `  ·  A in fader ui for the selected task`),
     );
   }
   info(table(["ID", "STATUS", "BACKEND", "SESSION", "AGENT", "DIRTY", "BRANCH"], rows.map((r) => r.cells)));
@@ -172,9 +172,9 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
       if (pending.options && pending.options.length > 0) {
         info(`  Options         ${pending.options.map((o, i) => `${i + 1}) ${o}`).join("  ·  ")}`);
       }
-      info(`  Answer          dev answer ${task.id} "<response>"  ·  A in dev ui`);
+      info(`  Answer          fader answer ${task.id} "<response>"  ·  A in fader ui`);
     } else if (task.status === "needs_input") {
-      info(`  Needs input     (question record missing — dev answer ${task.id} or dev doctor)`);
+      info(`  Needs input     (question record missing — fader answer ${task.id} or fader doctor)`);
     }
     if (task.workflow) {
       const wf = task.workflow;
@@ -186,7 +186,7 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
       );
       info(`  Workflow        ${wf.stage === "done" ? "implement → review → done" : `implement → ${wf.stage}`}`);
     }
-    // Adversarial challenge verdict (dev challenge / --adversarial).
+    // Adversarial challenge verdict (fader challenge / --adversarial).
     if (task.challenge) {
       const c = task.challenge;
       const m = c.mutants;
@@ -198,13 +198,13 @@ export async function cmdStatus(opts: StatusOptions): Promise<void> {
       );
       info(`  Challenge file  ${c.report}`);
       if (c.verdict !== "survived") {
-        info(`  Challenge fix   dev retry ${task.id} --from-challenge`);
+        info(`  Challenge fix   fader retry ${task.id} --from-challenge`);
       }
     }
     // Plan-first: the decision point (and only it) gets an actionable hint.
     if (task.plan && task.status === "awaiting_approval") {
       info(`  Plan            ${task.plan.file}`);
-      info(`  Approval        pending — dev plan ${task.id} [--edit] to review · dev approve ${task.id} to implement`);
+      info(`  Approval        pending — fader plan ${task.id} [--edit] to review · fader approve ${task.id} to implement`);
     }
     // Live liveness warnings (deep mode): a running worker silent for a
     // long time, or one flailing through tool errors.

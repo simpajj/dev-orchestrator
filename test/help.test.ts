@@ -20,8 +20,8 @@ test("overview: commands are complete and internal commands stay hidden", () => 
   }
 });
 
-test("overview: first-time user can answer what dev does and what a task is", () => {
-  assert.match(OVERVIEW_HELP, /^dev — run multiple AI coding tasks in parallel/);
+test("overview: first-time user can answer what fader does and what a task is", () => {
+  assert.match(OVERVIEW_HELP, /^fader — run multiple AI coding tasks in parallel/);
   // the glossary: every concept from the mental model, with a definition
   for (const term of ["task", "worktree", "session", "agent", "headless worker", "context", "profile"]) {
     assert.match(OVERVIEW_HELP, new RegExp(`^  ${term}\\s`, "m"), `missing glossary term: ${term}`);
@@ -39,17 +39,17 @@ test("overview: Core (start here) comes first with exactly the five core command
   assert.ok(moreAt > coreAt, "More commands must follow Core");
   const core = OVERVIEW_HELP.slice(coreAt, moreAt);
   for (const name of ["init", "spawn", "ui", "diff", "merge"]) {
-    assert.match(core, new RegExp(`^  dev ${name}(?: |$)`, "m"), `core missing ${name}`);
+    assert.match(core, new RegExp(`^  fader ${name}(?: |$)`, "m"), `core missing ${name}`);
   }
   // the five-command model is at the top of the index, before any group
   assert.ok(coreAt < OVERVIEW_HELP.indexOf("\nSessions\n"));
 });
 
 test("overview: quick start leads with init and the create → run → merge flow", () => {
-  for (const cmd of ["dev init", "dev new my-feature", "dev spawn my-feature", "dev watch", "dev merge my-feature"]) {
+  for (const cmd of ["fader init", "fader new my-feature", "fader spawn my-feature", "fader watch", "fader merge my-feature"]) {
     assert.ok(OVERVIEW_HELP.includes(cmd), `quick start missing: ${cmd}`);
   }
-  assert.match(OVERVIEW_HELP, /or dev start my-feature/);
+  assert.match(OVERVIEW_HELP, /or fader start my-feature/);
 });
 
 test("overview: all remaining commands are grouped under More commands", () => {
@@ -57,25 +57,25 @@ test("overview: all remaining commands are grouped under More commands", () => {
     assert.ok(OVERVIEW_HELP.includes(`\n${title}\n`), `missing section: ${title}`);
   }
   for (const name of knownCommands()) {
-    assert.match(OVERVIEW_HELP, new RegExp(`^  dev ${name}[^\\n]*`, "m"), `overview index missing: ${name}`);
+    assert.match(OVERVIEW_HELP, new RegExp(`^  fader ${name}[^\\n]*`, "m"), `overview index missing: ${name}`);
   }
   // every non-core command lives after "More commands"
   const moreAt = OVERVIEW_HELP.indexOf("\nMore commands:\n");
   for (const name of knownCommands().slice(CORE_COMMANDS.length)) {
-    const rowAt = OVERVIEW_HELP.indexOf(`  dev ${name} `, moreAt);
+    const rowAt = OVERVIEW_HELP.indexOf(`  fader ${name} `, moreAt);
     assert.ok(rowAt >= moreAt, `${name} must be under More commands`);
   }
   // lifecycle distinctions live in the index summaries
-  assert.match(OVERVIEW_HELP, /dev stop .*worktree is kept/);
-  assert.match(OVERVIEW_HELP, /dev clean .*remove the worktree, branch and task/);
-  assert.match(OVERVIEW_HELP, /dev detach .*end the agent but keep the session/);
+  assert.match(OVERVIEW_HELP, /fader stop .*worktree is kept/);
+  assert.match(OVERVIEW_HELP, /fader clean .*remove the worktree, branch and task/);
+  assert.match(OVERVIEW_HELP, /fader detach .*end the agent but keep the session/);
 });
 
 test("overview: global options, state and configuration locations, doc pointers", () => {
   assert.match(OVERVIEW_HELP, /--repo <path>/);
-  assert.match(OVERVIEW_HELP, /~\/\.dev\/projects\/<repo-key>\/tasks\.json/);
-  assert.match(OVERVIEW_HELP, /~\/\.dev\/config\.json/);
-  assert.match(OVERVIEW_HELP, /dev help <command>/);
+  assert.match(OVERVIEW_HELP, /~\/\.fader\/projects\/<repo-key>\/tasks\.json/);
+  assert.match(OVERVIEW_HELP, /~\/\.fader\/config\.json/);
+  assert.match(OVERVIEW_HELP, /fader help <command>/);
   assert.match(OVERVIEW_HELP, /README\.md/);
 });
 
@@ -94,7 +94,7 @@ test("command help: every command has detailed help with usage and flags", () =>
   for (const name of knownCommands()) {
     const detail = commandHelp(name);
     assert.ok(detail, `no detailed help for ${name}`);
-    assert.ok(detail!.startsWith(`dev ${name} — `), `${name} help must open with its name`);
+    assert.ok(detail!.startsWith(`fader ${name} — `), `${name} help must open with its name`);
     assert.match(detail!, /Usage:/);
   }
   // alias resolves
@@ -103,15 +103,15 @@ test("command help: every command has detailed help with usage and flags", () =>
 
 test("init help: onboarding steps, --yes and non-interactive rule", () => {
   const t = commandHelp("init")!;
-  assert.match(t, /dev init \[--yes\]/);
+  assert.match(t, /fader init \[--yes\]/);
   assert.match(t, /--yes\s+Skip the questions/);
   assert.match(t, /Required when stdin is not a TTY/);
   assert.match(t, /op:\/\/|1Password/);
   assert.match(t, /atomic/);
-  assert.match(t, /dev sandbox trust --install/);
-  assert.match(t, /dev doctor/);
-  assert.match(t, /dev spawn/);
-  assert.match(t, /dev ui/);
+  assert.match(t, /fader sandbox trust --install/);
+  assert.match(t, /fader doctor/);
+  assert.match(t, /fader spawn/);
+  assert.match(t, /fader ui/);
 });
 
 test("ui help: launcher, filter, challenge and sync-pr keys are documented", () => {
@@ -119,9 +119,9 @@ test("ui help: launcher, filter, challenge and sync-pr keys are documented", () 
   assert.match(t, /n\s+guided launcher/);
   assert.match(t, /Start a new\s+task \(Linear issue or prompt\)/);
   assert.match(t, /live filter on the task slug or repo name/);
-  assert.match(t, /x\s+dev challenge <slug>/);
-  assert.match(t, /S\s+dev sync-pr <slug>/);
-  assert.match(t, /dev retry <slug>\s+--from-challenge/);
+  assert.match(t, /x\s+fader challenge <slug>/);
+  assert.match(t, /S\s+fader sync-pr <slug>/);
+  assert.match(t, /fader retry <slug>\s+--from-challenge/);
   assert.match(t, /\[f\] Fix challenge/);
 });
 
@@ -173,7 +173,7 @@ test("challenge help: both phases, verdicts, artifacts and the retry loop", () =
   assert.match(t, /broken/);
   assert.match(t, /weak_tests/);
   assert.match(t, /reproduction\.patch/);
-  assert.match(t, /dev retry <slug> --from-challenge/);
+  assert.match(t, /fader retry <slug> --from-challenge/);
   assert.match(commandHelp("spawn")!, /--adversarial/);
   assert.match(commandHelp("retry")!, /--from-challenge/);
 });
@@ -190,7 +190,7 @@ test("retro help: deterministic summary, JSON, and the immutable security bounda
   assert.match(t, /policy\.json/);
   assert.match(t, /DEFAULT_RISK_GUIDELINES/);
   assert.match(t, /immutable and off-limits/);
-  assert.match(t, /never blocks dev clean/);
+  assert.match(t, /never blocks fader clean/);
 });
 
 test("command help: standardized descriptions from the UX convention", () => {

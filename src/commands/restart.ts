@@ -32,14 +32,14 @@ export interface RestartOptions {
 }
 
 /**
- * dev restart: relaunch the agent in the existing session, resuming the
+ * fader restart: relaunch the agent in the existing session, resuming the
  * previous pi conversation.
  *
  * Restart exists because the launcher regenerates its system-prompt
  * appendices (conventions, context dirs, workspace map) per launch, and pi
  * applies the current flags to a resumed session — so a restart is how
- * `dev edit`'s changes reach a live agent without losing the chat.
- * `dev stop` + `dev start` instead creates a brand-new session (fresh
+ * `fader edit`'s changes reach a live agent without losing the chat.
+ * `fader stop` + `fader start` instead creates a brand-new session (fresh
  * conversation).
  *
  * Retention mechanics: pi sessions are JSONL files under the agent dir's
@@ -76,11 +76,11 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
     reviewPrompt = plan.prompt;
   }
 
-  if (!task.sessionId) fail(`task "${opts.slug}" not started (dev start ${opts.slug})`);
+  if (!task.sessionId) fail(`task "${opts.slug}" not started (fader start ${opts.slug})`);
 
   const backend = backendForTask(task);
   if (!(await backend.sessionAlive(task.sessionId))) {
-    fail(`session ${task.sessionId} is gone — use dev start ${opts.slug} to create a new one`);
+    fail(`session ${task.sessionId} is gone — use fader start ${opts.slug} to create a new one`);
   }
 
   // Previous pi session id: streamed into the last run's events.jsonl by the
@@ -112,7 +112,7 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
   const lifecycleLog = join(runDir, "events.jsonl");
   writeFileSync(lifecycleLog, "", { flag: "ax" });
 
-  // Sandbox: same defaults as dev start (--sandbox=off escapes).
+  // Sandbox: same defaults as fader start (--sandbox=off escapes).
   const sandboxOn = opts.sandbox !== "off";
   const contextDirs = task.contextDirs ?? [];
   let gatewayPort: number | undefined;
@@ -137,7 +137,7 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
 
   // Locate the previous session file and, for sandboxed relaunches, copy it
   // into the new run's private agent dir (shared helper — also used by
-  // dev start).
+  // fader start).
   const resume = opts.fresh
     ? { ref: undefined, piSessionId: undefined, carried: false }
     : resolvePiSessionResume(prevRunDir, sandboxOn ? workerAgentDir : undefined);
@@ -196,5 +196,5 @@ export async function cmdRestart(opts: RestartOptions): Promise<void> {
         : "Agent restarted (no previous pi session found — fresh conversation).",
   );
   if (contextDirs.length > 0) info(`  context dirs: ${contextDirs.join(", ")}`);
-  info(`Next: dev attach ${task.id}`);
+  info(`Next: fader attach ${task.id}`);
 }

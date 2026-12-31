@@ -1,10 +1,10 @@
 /**
- * dev-orchestrator lifecycle recorder — a Pi extension (loaded via -e) that
+ * fader lifecycle recorder — a Pi extension (loaded via -e) that
  * appends classifier-compatible lifecycle lines to a file. Used so
- * interactive (`dev start --review`) sessions get the same trustworthy
+ * interactive (`fader start --review`) sessions get the same trustworthy
  * outcome evidence as headless JSON-mode workers, without touching the TUI.
  *
- * Configuration: DEV_LIFECYCLE_LOG env var must hold the output path.
+ * Configuration: FADER_LIFECYCLE_LOG env var must hold the output path.
  * The emitted line shapes match the JSON-mode event stream:
  *   {"type":"turn_end","message":{"stopReason":"...","errorMessage":"..."}}
  *   {"type":"agent_settled","aborted":true|false}
@@ -13,7 +13,7 @@
  */
 import { appendFileSync } from "node:fs";
 
-const out = process.env.DEV_LIFECYCLE_LOG;
+const out = process.env.FADER_LIFECYCLE_LOG;
 
 // Minimal inline secret redaction so the lifecycle log does not become a
 // credential leakage channel. Kept self-contained because this file is

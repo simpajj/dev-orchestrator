@@ -21,7 +21,7 @@ const PR_LIST_JSON = JSON.stringify([
     number: 42,
     url: "https://github.com/acme/core/pull/42",
     title: "Fix the login retry path",
-    headRefName: "dev/fix-login",
+    headRefName: "fader/fix-login",
     headRefOid: "abc123",
     baseRefName: "main",
     isDraft: false,
@@ -145,7 +145,7 @@ test("parsePrListJson: extracts the open PR and its head branch/commit", () => {
     number: 42,
     url: "https://github.com/acme/core/pull/42",
     title: "Fix the login retry path",
-    headRefName: "dev/fix-login",
+    headRefName: "fader/fix-login",
     headRefOid: "abc123",
     baseRefName: "main",
   });

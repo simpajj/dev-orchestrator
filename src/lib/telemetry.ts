@@ -1,16 +1,16 @@
 /**
- * Persistent telemetry ledger (`~/.dev/telemetry/runs.jsonl`).
+ * Persistent telemetry ledger (`~/.fader/telemetry/runs.jsonl`).
  *
- * One JSON line is archived per cleaned task, immediately before `dev clean`
+ * One JSON line is archived per cleaned task, immediately before `fader clean`
  * removes the task record and worktrees. The ledger is append-only and lives
  * under the state root (next to `audit/`), so it survives cleanup and can be
- * replayed/summarised by `dev retro` and (future) `dev eval`.
+ * replayed/summarised by `fader retro` and (future) `fader eval`.
  *
  * Archiving is strictly best-effort: callers must treat extraction and
  * writing as optional observability, never as a precondition for cleanup.
  *
  * Secrets are redacted before anything is written. The ledger is host-owned
- * (~/.dev is denied to workers by Seatbelt), but a task prompt or failure
+ * (~/.fader is denied to workers by Seatbelt), but a task prompt or failure
  * reason can legitimately contain a token the agent saw; log hygiene still
  * applies.
  */
@@ -72,7 +72,7 @@ export interface TelemetryRunRecord {
   reviewSummary?: TelemetryReviewSummary;
   failureReason?: string;
 
-  /** Replay seed for future `dev eval`. */
+  /** Replay seed for future `fader eval`. */
   baseCommit?: string;
   mergedCommit?: string;
   issueId?: string;
@@ -429,7 +429,7 @@ export function redactTelemetryRecord(record: TelemetryRunRecord): TelemetryRunR
   return out;
 }
 
-/** `~/.dev/telemetry/runs.jsonl` (honours DEV_STATE_ROOT for tests). */
+/** `~/.fader/telemetry/runs.jsonl` (honours FADER_STATE_ROOT for tests). */
 export function telemetryLogPath(): string {
   return join(stateRoot(), "telemetry", "runs.jsonl");
 }

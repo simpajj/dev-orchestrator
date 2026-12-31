@@ -1,12 +1,12 @@
 /**
  * Tamper-evident merge audit log.
  *
- * Every local merge appends a signed entry to ~/.dev/audit/merges.jsonl.
+ * Every local merge appends a signed entry to ~/.fader/audit/merges.jsonl.
  * Entries form a hash chain (each entry references the SHA-256 of the prior
  * line) and carry an HMAC-SHA256 signature. This makes local tampering
  * detectable: changing or removing an entry breaks the chain or signature.
  *
- * The signing key lives on the same machine (~/.dev/audit/key), so a
+ * The signing key lives on the same machine (~/.fader/audit/key), so a
  * determined attacker with full user access can forge entries. This catches
  * accidental or opportunistic tampering and provides a durable, append-only
  * record of merge decisions.
@@ -57,7 +57,7 @@ export interface AuditVerifyResult {
 }
 
 function auditDir(): string {
-  return join(process.env.DEV_STATE_ROOT ?? join(homedir(), ".dev"), "audit");
+  return join(process.env.FADER_STATE_ROOT ?? join(homedir(), ".fader"), "audit");
 }
 
 function auditLogPath(): string {

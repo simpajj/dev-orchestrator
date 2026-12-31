@@ -80,18 +80,18 @@ test("recursion prevention: child extensions are off and depth is marked", () =>
   const env = buildSubagentEnv(
     {
       PI_CODING_AGENT_DIR: "/parent/pi-agent",
-      DEV_MONITOR_EXTENSION: "/ext/worker-monitor.ts",
-      DEV_MONITOR_LOG: "/run/monitor.jsonl",
-      DEV_SUBAGENT_CONFIG: "{}",
-      DEV_SUBAGENT_DEPTH: "0",
+      FADER_MONITOR_EXTENSION: "/ext/worker-monitor.ts",
+      FADER_MONITOR_LOG: "/run/monitor.jsonl",
+      FADER_SUBAGENT_CONFIG: "{}",
+      FADER_SUBAGENT_DEPTH: "0",
     },
     "/child/pi-agent",
     0,
   );
-  assert.equal(env.DEV_SUBAGENT_DEPTH, "1");
+  assert.equal(env.FADER_SUBAGENT_DEPTH, "1");
   assert.equal(env.PI_CODING_AGENT_DIR, "/child/pi-agent");
-  assert.equal(env.DEV_MONITOR_EXTENSION, undefined);
-  assert.equal(env.DEV_SUBAGENT_CONFIG, undefined);
+  assert.equal(env.FADER_MONITOR_EXTENSION, undefined);
+  assert.equal(env.FADER_SUBAGENT_CONFIG, undefined);
   assert.equal(shouldRegisterSubagentResearch(0), true);
   assert.equal(shouldRegisterSubagentResearch(1), false);
 });
@@ -307,7 +307,7 @@ test("parent cost aggregation: child usage lands in the parent run and task tota
 
     const task = {
       id: "task",
-      branch: "dev/task",
+      branch: "fader/task",
       worktree: cwd,
       base: "main",
       status: "running",

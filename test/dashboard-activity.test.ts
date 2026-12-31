@@ -19,7 +19,7 @@ function plain(lines: readonly string[]): string {
 }
 
 test("activity: output streams, survives split lines and strips ANSI", () => {
-  let activity = startActivity("dev challenge");
+  let activity = startActivity("fader challenge");
   activity = appendActivityOutput(activity, "\x1b[32mchallenge: start\x1b[0m\nverdict: ");
   activity = appendActivityOutput(activity, "\x1b[31mbroken\x1b[0m\n");
   activity = finishActivity(activity, "done");
@@ -30,7 +30,7 @@ test("activity: output streams, survives split lines and strips ANSI", () => {
 });
 
 test("activity: failure keeps an explicit error and cancelled is distinct", () => {
-  let activity = startActivity("dev retry");
+  let activity = startActivity("fader retry");
   activity = appendActivityOutput(activity, "partial output");
   activity = finishActivity(activity, "failed", "exit 2");
   assert.equal(activity.status, "failed");
@@ -39,12 +39,12 @@ test("activity: failure keeps an explicit error and cancelled is distinct", () =
   assert.match(body, /partial output/);
   assert.match(body, /exit 2/);
 
-  const cancelled = finishActivity(startActivity("dev sync-pr"), "cancelled");
+  const cancelled = finishActivity(startActivity("fader sync-pr"), "cancelled");
   assert.equal(cancelled.status, "cancelled");
 });
 
 test("activity: command headers are recorded and output is bounded", () => {
-  let activity = appendActivityLine(startActivity("dev spawn"), activityCommandLine(["spawn", "x"]));
+  let activity = appendActivityLine(startActivity("fader spawn"), activityCommandLine(["spawn", "x"]));
   for (let index = 0; index < 1000; index++) {
     activity = appendActivityOutput(activity, `line ${index}\n`);
   }
@@ -55,7 +55,7 @@ test("activity: command headers are recorded and output is bounded", () => {
 });
 
 test("activity overlay: centered, width-exact, with status and hints", () => {
-  let activity = startActivity("dev challenge");
+  let activity = startActivity("fader challenge");
   activity = appendActivityOutput(activity, "challenge: mutation phase\nverdict: weak_tests\n");
   activity = finishActivity(activity, "done");
   const overlay = activityOverlayLines(activity, 80, 24);
@@ -64,7 +64,7 @@ test("activity overlay: centered, width-exact, with status and hints", () => {
   const text = plain(overlay.lines);
   assert.match(text, /Command/);
   assert.match(text, /DONE/);
-  assert.match(text, /dev challenge/);
+  assert.match(text, /fader challenge/);
   assert.match(text, /verdict: weak_tests/);
   assert.match(text, /Enter or Esc close/);
 
@@ -75,7 +75,7 @@ test("activity overlay: centered, width-exact, with status and hints", () => {
 });
 
 test("activity overlay: running state advertises Esc cancel and tail output", () => {
-  let activity = startActivity("dev spawn");
+  let activity = startActivity("fader spawn");
   for (let index = 0; index < 30; index++) {
     activity = appendActivityOutput(activity, `line ${index}\n`);
   }

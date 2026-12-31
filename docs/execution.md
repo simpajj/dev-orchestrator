@@ -4,15 +4,15 @@ How headless workers run, how outcomes are classified, how usage and costs are t
 
 ## Run capture and outcome classification
 
-Each headless run is stored outside the worktree. Captures survive `dev clean` and support multi-repo tasks.
+Each headless run is stored outside the worktree. Captures survive `fader clean` and support multi-repo tasks.
 
 ```text
-~/.dev/projects/<primary-repo-key>/workers/<task-id>/<run-start>/
+~/.fader/projects/<primary-repo-key>/workers/<task-id>/<run-start>/
   monitor.jsonl  Agent-side monitor evidence (worker-writable)
   handoff.md     Model-authored progress report (worker-writable)
   input-*.json   ask_human IPC (worker-writable)
 
-~/.dev/projects/<primary-repo-key>/workers/<task-id>/.trusted/<run-id>/
+~/.fader/projects/<primary-repo-key>/workers/<task-id>/.trusted/<run-id>/
   run.sh         Generated launcher (supervisor-owned)
   env.sh         Launcher env (supervisor-owned)
   events.jsonl   Raw Pi JSON event stream (supervisor-owned)
@@ -48,19 +48,19 @@ Limitations:
 
 - Classification happens on demand, not live.
 - A worker killed between events is classified as `unknown`.
-- Interactive `dev start` sessions do not capture the event stream; only the exit code is available.
-- A blocked worker is detected through a `dev wait` timeout, not event evidence — though `dev wait` timeouts and `dev status --deep` surface how long a live worker has been silent (see below).
+- Interactive `fader start` sessions do not capture the event stream; only the exit code is available.
+- A blocked worker is detected through a `fader wait` timeout, not event evidence — though `fader wait` timeouts and `fader status --deep` surface how long a live worker has been silent (see below).
 
 ## Usage, cost, and liveness signals
 
 Headless runs capture the full Pi event stream, and every assistant message
-in it carries token counts and a provider-reported cost. `dev` aggregates
+in it carries token counts and a provider-reported cost. `fader` aggregates
 that evidence per run, per role, and per task:
 
-- `dev diff <slug>` shows a `Usage:` line for the task (implementation and
+- `fader diff <slug>` shows a `Usage:` line for the task (implementation and
   review split).
-- `dev status <slug>` shows the same in single-task view.
-- `dev cost` totals spend across all projects, sorted by cost.
+- `fader status <slug>` shows the same in single-task view.
+- `fader cost` totals spend across all projects, sorted by cost.
 
 Interactive sessions and runs captured by older pi versions record turns
 but no per-message usage. That is reported as `no usage data` — never as
@@ -69,19 +69,19 @@ $0.00, because absence of evidence is not zero.
 While a worker is running, two live signals are derived from the same
 evidence:
 
-- **Stalled** — no writes to `events.jsonl` for 10 minutes (`dev status
-  --deep`, `dev watch`, and `dev wait` timeouts report it). A silent worker
+- **Stalled** — no writes to `events.jsonl` for 10 minutes (`fader status
+  --deep`, `fader watch`, and `fader wait` timeouts report it). A silent worker
   is not always stuck (long tool runs produce no events); the flag means
   "look", not "kill".
 - **Runaway** — 8 or more tool errors in the current run of a live worker.
   Tool-error events carry no timestamps, so this is a cumulative count,
   not a per-window rate.
 
-## Telemetry ledger and `dev retro`
+## Telemetry ledger and `fader retro`
 
-`dev clean <slug>` preserves the task's execution evidence before deleting
+`fader clean <slug>` preserves the task's execution evidence before deleting
 its state and worktrees: it appends one JSON object per cleaned task to
-`~/.dev/telemetry/runs.jsonl` (append-only, next to the merge audit log).
+`~/.fader/telemetry/runs.jsonl` (append-only, next to the merge audit log).
 The record is deliberately replay-oriented:
 
 - identity/config: `schemaVersion`, `taskId`, `repo`, `profile`, `model`,
@@ -101,7 +101,7 @@ worker logs (GitHub/Linear/OpenAI tokens, Bearer headers, 1Password
 references and key/value secrets). Extraction and writing are best-effort:
 a failure logs a warning and cleanup proceeds.
 
-`dev retro [--last <n>] [--repo <path>] [--json] [--analyze]` reads that
+`fader retro [--last <n>] [--repo <path>] [--json] [--analyze]` reads that
 ledger. Default output is deterministic and model-free: rates, median/total
 cost, median turns/duration, and the top monitor warnings, tool calls,
 review blocking categories and failure reasons. Malformed lines are skipped
@@ -125,13 +125,13 @@ output that mentions or targets sandboxing, Seatbelt, credentials,
 keychains or auth files is discarded in full. The prompt asks for the same,
 but the host enforces it; a prompt-injected analyzer cannot surface those
 recommendations. The analyzer is asked for 1-3 concrete improvements to
-dev's tools, prompts, monitor heuristics or workflows.
+fader's tools, prompts, monitor heuristics or workflows.
 
 ## Execution monitoring and recovery
 
 Headless workers are supervised by a detached process (spawned with the
 worker) that watches the run's event stream and enforces reliability rules
-independently of the model. Interactive sessions (`dev start`, `dev
+independently of the model. Interactive sessions (`fader start`, `fader
 restart`) are never monitored: a human-driven conversation legitimately
 spends turns on reading and discussion (no observable change), and the
 human owns the kill switch — no recovery, backstops, or run limits apply.
@@ -140,7 +140,7 @@ The in-pane worker loads a Pi extension
 in-process, where it can intervene directly.
 
 What is monitored (all thresholds configurable in
-`~/.dev/config.json` under `execution`):
+`~/.fader/config.json` under `execution`):
 
 - **Loops** — repeated identical tool calls (warn at 3, recover at 5),
   repeated identical failing commands, repeated edits of the same file
@@ -176,15 +176,15 @@ run dir; the supervisor persists it on the task, flips the status to
 `needs_input`, notifies, and PAUSES monitoring timers (`PauseClock`): the
 blocked tool call must never look like a stalled command, a no-progress run,
 or an exceeded duration limit. Paused time is excluded from run limits and
-command backstop windows are restarted on resume. `dev answer <slug>
+command backstop windows are restarted on resume. `fader answer <slug>
 "<response>"` writes the answer, clears `needsInput`, and resumes the worker;
-`dev status`, `dev watch` and `dev ui` (key `A`) surface waiting tasks. See
+`fader status`, `fader watch` and `fader ui` (key `A`) surface waiting tasks. See
 [Model-initiated escalation](workflows.md#model-initiated-escalation-ask_human).
 
 ### TypeScript navigation (LSP)
 
 Monitored headless workers load five native Pi tools from the worker
-extension. Interactive `dev start` / `dev restart` sessions get the same
+extension. Interactive `fader start` / `fader restart` sessions get the same
 tools from a dedicated `extensions/lsp-tools.ts` extension, which keeps
 monitoring out of human-driven chats. Both share one implementation and
 back the tools with a single warm `typescript-language-server --stdio`
@@ -233,13 +233,13 @@ enter the parent conversation.
   (SIGTERM, then SIGKILL) and a per-run call budget. The tool is sequential,
   so parallel model calls cannot race the budget.
 - **No recursion** — the child starts with `--no-extensions` (and a
-  `DEV_SUBAGENT_DEPTH` guard), so `subagent_research` is not available
+  `FADER_SUBAGENT_DEPTH` guard), so `subagent_research` is not available
   inside a sub-agent.
 - **Cited answers** — the child is instructed to return a concise answer
   (under ~30 lines) with exact `file:line` citations and symbol names.
 - **Attributed cost** — the child's provider-reported token usage and
   estimated cost are appended to the parent run's trusted
-  `subagent-usage.jsonl`; `dev cost`, `dev diff`, `dev status`, execution
+  `subagent-usage.jsonl`; `fader cost`, `fader diff`, `fader status`, execution
   summaries and the estimated-cost budget include delegated work. Child
   scratch, profiles, auth copies and raw events also live in the trusted
   tree, never in the worker-writable run dir.
@@ -287,21 +287,21 @@ prepared sandbox stays valid.
 
 If a recovery run fails again, the ladder escalates to the fallback
 model (`execution.recovery.fallbackModel`, or per-task
-`dev spawn --fallback-model`); if the fallback also fails (or attempts
+`fader spawn --fallback-model`); if the fallback also fails (or attempts
 are exhausted), the worker stops and the task is flagged
-INTERVENTION REQUIRED (`dev status` shows it; `dev watch` notifies).
+INTERVENTION REQUIRED (`fader status` shows it; `fader watch` notifies).
 
 Every run records an execution summary in the authoritative
 `.trusted/<run-id>/execution.json` (with a best-effort run-dir mirror):
 model, provider, turns, tool calls, command timeouts, recoveries,
 escalations, language anomalies, loop detections, convention
 deviations, token usage, estimated cost and final status.
-`dev status <slug>` shows the concise form. Estimated cost comes from
+`fader status <slug>` shows the concise form. Estimated cost comes from
 provider-reported usage in the captured stream — it is an estimate, not
 billing data.
 
 ```jsonc
-// ~/.dev/config.json — execution block (all optional, shown with defaults)
+// ~/.fader/config.json — execution block (all optional, shown with defaults)
 {
   "execution": {
     "monitoring": { "enabled": true, "thresholds": { "identicalToolCallWarn": 3 } },
@@ -320,18 +320,18 @@ billing data.
 }
 ```
 
-`dev spawn --monitor=off` disables monitoring for one worker (outcomes
+`fader spawn --monitor=off` disables monitoring for one worker (outcomes
 are still recorded). Recovery metadata lives on the task record
-(`execution.recoveries` etc.) — `dev doctor` never mutates it.
+(`execution.recoveries` etc.) — `fader doctor` never mutates it.
 
 Worker completion triggers a terminal bell and a macOS notification from
-`dev watch`, `dev wait`, and the review supervisor (reviews only — watch
+`fader watch`, `fader wait`, and the review supervisor (reviews only — watch
 and wait already cover implementation). Set `"notify": false` in
-`~/.dev/config.json` to disable both channels.
+`~/.fader/config.json` to disable both channels.
 
 ## Retrying failed workers
 
-`dev retry <slug>` re-runs the implementation worker with the prompt
+`fader retry <slug>` re-runs the implementation worker with the prompt
 recorded at spawn time, recomposed fresh: current commit conventions,
 current context dirs, current model defaults. The task's profile and
 resolved `--param` values (including its per-profile
@@ -346,9 +346,9 @@ exceptions. `--from-review` re-enters a completed run to address the
 latest review's blocking findings, bounded by
 `execution.recovery.maxReviewFixAttempts` (default 2). `--from-challenge`
 re-enters with the verified breaks or surviving mutants found by
-`dev challenge`. Prompts are recorded since this feature; older runs are
-named in the error with the `dev spawn` command to re-issue.
+`fader challenge`. Prompts are recorded since this feature; older runs are
+named in the error with the `fader spawn` command to re-issue.
 
-Headless `dev spawn` applies the same resume rule on its own: spawning onto
+Headless `fader spawn` applies the same resume rule on its own: spawning onto
 a task whose last run failed resumes the conversation; spawning onto a
 task whose last run completed starts fresh.

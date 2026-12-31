@@ -35,9 +35,9 @@ export type RetryPlan =
       ok: true;
       prompt: string;
       review: boolean;
-      /** true: re-run in plan mode (dev spawn --plan). */
+      /** true: re-run in plan mode (fader spawn --plan). */
       planOnly?: boolean;
-      /** true: re-run read-only (dev spawn --read-only / profile readOnly). */
+      /** true: re-run read-only (fader spawn --read-only / profile readOnly). */
       readOnly?: boolean;
       /** Profile that supplied the prompt/params (re-applied on retry). */
       profile?: string;
@@ -61,7 +61,7 @@ function profileReuse(task: Task): { profile?: string; params?: Record<string, s
  *
  * Retry is for recovery: the last implementation run failed, was
  * interrupted, or its evidence is unknown. A completed run means the prompt
- * was fulfilled — new work goes through dev spawn instead (or, after a
+ * was fulfilled — new work goes through fader spawn instead (or, after a
  * review with blocking findings, through --from-review).
  */
 export function planRetry(task: Task, lastOutcome: WorkerStatus | null): RetryPlan {
@@ -70,36 +70,36 @@ export function planRetry(task: Task, lastOutcome: WorkerStatus | null): RetryPl
   }
   const run = latestWorkerRun(task, "implementation");
   if (!run) {
-    return { ok: false, reason: `task "${task.id}" has no headless runs — use: dev spawn ${task.id} --prompt "..."` };
+    return { ok: false, reason: `task "${task.id}" has no headless runs — use: fader spawn ${task.id} --prompt "..."` };
   }
   if (task.status === "running" || task.status === "starting") {
-    return { ok: false, reason: `worker for "${task.id}" appears active — check dev status ${task.id} --deep` };
+    return { ok: false, reason: `worker for "${task.id}" appears active — check fader status ${task.id} --deep` };
   }
   if (task.status === "needs_input") {
     return {
       ok: false,
-      reason: `worker for "${task.id}" is waiting for input — run: dev answer ${task.id} "<response>"`,
+      reason: `worker for "${task.id}" is waiting for input — run: fader answer ${task.id} "<response>"`,
     };
   }
   if (task.workflow?.reviewStatus === "running") {
-    return { ok: false, reason: `review is running for "${task.id}" — check dev review ${task.id}` };
+    return { ok: false, reason: `review is running for "${task.id}" — check fader review ${task.id}` };
   }
   if (lastOutcome === "completed") {
     return {
       ok: false,
       reason: run.planOf
-        ? `planning run completed — the plan is waiting for approval: dev approve ${task.id} (or dev plan ${task.id} [--edit] to review it)`
+        ? `planning run completed — the plan is waiting for approval: fader approve ${task.id} (or fader plan ${task.id} [--edit] to review it)`
         : run.reportOf
-          ? `read-only run completed — read the report with dev report ${task.id}; for new work use: dev spawn ${task.id} --prompt "..."`
-          : `last implementation run completed — for new work use: dev spawn ${task.id} --prompt "..."`,
+          ? `read-only run completed — read the report with fader report ${task.id}; for new work use: fader spawn ${task.id} --prompt "..."`
+          : `last implementation run completed — for new work use: fader spawn ${task.id} --prompt "..."`,
     };
   }
   if (!run.prompt) {
     return {
       ok: false,
       reason:
-        `prompt not recorded on the last run of "${task.id}" (spawned by an older dev version) — ` +
-        `re-run: dev spawn ${task.id} --prompt "..."`,
+        `prompt not recorded on the last run of "${task.id}" (spawned by an older fader version) — ` +
+        `re-run: fader spawn ${task.id} --prompt "..."`,
     };
   }
   return {
@@ -113,10 +113,10 @@ export function planRetry(task: Task, lastOutcome: WorkerStatus | null): RetryPl
 }
 
 /**
- * dev retry: re-run the implementation worker with its original prompt
+ * fader retry: re-run the implementation worker with its original prompt
  * (recomposed fresh — current conventions, context dirs, model defaults),
  * resuming the previous pi conversation so the agent keeps its memory of
- * partial work. Same launch machinery as dev spawn; --fresh starts clean.
+ * partial work. Same launch machinery as fader spawn; --fresh starts clean.
  *
  * --from-review replaces the original prompt with the latest review's
  * blocking findings: the worker must address them and commit; the run is

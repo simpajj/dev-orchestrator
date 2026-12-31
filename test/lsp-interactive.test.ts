@@ -19,7 +19,7 @@ test("interactive launcher loads both lifecycle-recorder and LSP extensions", ()
     /pi -e "\/repo\/extensions\/lifecycle-recorder\.ts" -e "\/repo\/extensions\/lsp-tools\.ts"/,
   );
   // Monitoring must stay out of interactive sessions.
-  assert.doesNotMatch(script, /worker-monitor|DEV_MONITOR/);
+  assert.doesNotMatch(script, /worker-monitor|FADER_MONITOR/);
 });
 
 test("lsp-tools extension registers the five lsp_* tools and disposes on shutdown", async () => {

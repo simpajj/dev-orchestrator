@@ -26,7 +26,7 @@ export interface SyncPrOptions {
 }
 
 /**
- * dev sync-pr: find the open PR for the task branch, collect unresolved
+ * fader sync-pr: find the open PR for the task branch, collect unresolved
  * review threads and failed Actions checks (with truncated failure logs),
  * and re-enter the task's worker with a structured follow-up prompt.
  */
@@ -39,7 +39,7 @@ export async function cmdSyncPr(opts: SyncPrOptions): Promise<void> {
   if (resolution.kind !== "found") fail(resolutionError(opts.slug, resolution)!);
   const { task } = resolution;
   const primaryRepo = reposOf(task, resolution.repoRoot)[0]!;
-  const branch = primaryRepo.branch || task.branch || `dev/${task.id}`;
+  const branch = primaryRepo.branch || task.branch || `fader/${task.id}`;
   const cwd = primaryRepo.worktree || task.worktree;
 
   let token: string;
@@ -58,7 +58,7 @@ export async function cmdSyncPr(opts: SyncPrOptions): Promise<void> {
   if (!pr) {
     fail(
       `no open PR found for branch "${branch}" in ${cwd} — ` +
-        `push the branch and open a PR first, then re-run dev sync-pr ${opts.slug}`,
+        `push the branch and open a PR first, then re-run fader sync-pr ${opts.slug}`,
     );
   }
 

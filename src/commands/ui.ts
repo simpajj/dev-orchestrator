@@ -143,14 +143,14 @@ function errorMessage(err: unknown): string {
  */
 export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    fail("dev ui requires an interactive terminal (stdin and stdout must be TTYs)");
+    fail("fader ui requires an interactive terminal (stdin and stdout must be TTYs)");
   }
 
-  // Global by default (all projects, matching dev list). Only an explicit
+  // Global by default (all projects, matching fader list). Only an explicit
   // --repo scopes the dashboard to the current project.
   const repoRoot = opts.scopeToRepo ? await repoRootFrom(process.cwd()) : null;
   if (opts.scopeToRepo && repoRoot === null) {
-    fail("dev ui --repo: not inside a git repository");
+    fail("fader ui --repo: not inside a git repository");
   }
 
   // `entries` is the filtered view; `allEntries` is the unfiltered load used
@@ -494,7 +494,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   }
 
   /**
-   * Spawn a `dev` subcommand with piped output. `trackGeneration` exposes the
+   * Spawn a `fader` subcommand with piped output. `trackGeneration` exposes the
    * child to cleanup so quitting the dashboard does not leave a model pass
    * running in the background.
    */
@@ -827,7 +827,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   }
 
   /**
-   * Dispatch an existing `dev` command, temporarily leaving the alternate
+   * Dispatch an existing `fader` command, temporarily leaving the alternate
    * screen (the established behavior for commands that may own the TTY).
    * `tabAfter` switches the preview before the post-command refresh so
    * review actions land on the fresh `3 Review` tab.
@@ -870,7 +870,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
 
     await refresh();
     if (result.error) {
-      previewError = `dev ${label}: ${result.error}`;
+      previewError = `fader ${label}: ${result.error}`;
       previewHold = true;
       draw();
     }
@@ -1068,7 +1068,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     try {
       return launcherProfiles(loadConfig());
     } catch {
-      // A malformed config is reported by dev init/doctor; the launcher still
+      // A malformed config is reported by fader init/doctor; the launcher still
       // works without profile presets.
       return [];
     }
@@ -1197,7 +1197,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   }
 
   /**
-   * Dispatch one or more existing `dev` commands inside the dashboard.
+   * Dispatch one or more existing `fader` commands inside the dashboard.
    * Output streams into a modal; the alternate screen is never left.
    */
   async function runCapturedCommands(
@@ -1214,7 +1214,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     try {
       for (const command of commands) {
         if (token !== activityToken || activity === null) return "cancelled";
-        activity = appendActivityLine(activity, `$ dev ${command.args.join(" ")}`);
+        activity = appendActivityLine(activity, `$ fader ${command.args.join(" ")}`);
         draw();
         const result = await runStreamingCommand(cwd, command.args, token);
         if (token !== activityToken || activity === null) return "cancelled";
@@ -1365,7 +1365,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
     cwd: string,
     tabAfter?: PreviewTab,
   ): Promise<void> {
-    const status = await runCapturedCommands(`dev ${label}`, [{ args }], cwd);
+    const status = await runCapturedCommands(`fader ${label}`, [{ args }], cwd);
     if (status === "busy" || status === "cancelled") return;
     if (tabAfter !== undefined) {
       view.tab = tabAfter;
@@ -1380,14 +1380,14 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   async function dispatchLauncher(answers: LauncherAnswers): Promise<void> {
     const commands = buildLauncherCommands(answers);
     if (commands.length === 0) {
-      activity = startActivity("dev launch");
+      activity = startActivity("fader launch");
       activity = appendActivityLine(activity, "Nothing to launch — check the task slug.");
       activity = finishActivity(activity, "failed");
       draw();
       return;
     }
     const beforeKeys = new Set(allEntries.map((entry) => entryKey(entry)));
-    const title = answers.mode === "interactive" ? "dev new + dev start" : "dev spawn";
+    const title = answers.mode === "interactive" ? "fader new + fader start" : "fader spawn";
     const status = await runCapturedCommands(
       title,
       commands.map((args) => ({ args })),
@@ -1767,7 +1767,7 @@ export async function cmdUi(opts: UiOptions = {}): Promise<void> {
   function onFatal(err: unknown): void {
     cleanup();
     try {
-      process.stderr.write(`dev ui: ${errorMessage(err)}\n`);
+      process.stderr.write(`fader ui: ${errorMessage(err)}\n`);
     } catch {
       // Nothing more we can safely do during shutdown.
     }

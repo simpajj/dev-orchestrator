@@ -27,7 +27,7 @@ export interface RecoveryConfig {
   fallbackModel: string | null;
   fallbackThinking: string | null;
   /**
-   * How many times `dev retry <slug> --from-review` may feed review findings
+   * How many times `fader retry <slug> --from-review` may feed review findings
    * back into the worker for one task. Bounds the review → fix → re-review
    * loop so it cannot spin forever. Default 2.
    */

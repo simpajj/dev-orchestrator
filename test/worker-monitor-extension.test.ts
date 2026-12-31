@@ -96,19 +96,19 @@ const HAN_TEXT =
 test("worker-monitor extension: full wiring with a stubbed pi package", async () => {
   const dir = buildSandbox();
   const runDir = mkdtempSync(join(tmpdir(), "ext-run-"));
-  process.env["DEV_MONITOR_LOG"] = join(runDir, "monitor.jsonl");
-  process.env["DEV_RUN_DIR"] = runDir;
-  process.env["DEV_TASK_ID"] = "fix-login";
-  process.env["DEV_MONITOR_CONFIG"] = JSON.stringify({
+  process.env["FADER_MONITOR_LOG"] = join(runDir, "monitor.jsonl");
+  process.env["FADER_RUN_DIR"] = runDir;
+  process.env["FADER_TASK_ID"] = "fix-login";
+  process.env["FADER_MONITOR_CONFIG"] = JSON.stringify({
     process: { commandTimeoutMs: 5_000, terminationGraceMs: 100, cleanupTimeoutMs: 500 },
   });
-  process.env["DEV_SUBAGENT_CONFIG"] = JSON.stringify({
+  process.env["FADER_SUBAGENT_CONFIG"] = JSON.stringify({
     model: "fast/cheap",
     maxDurationSeconds: 30,
     maxCallsPerRun: 2,
     gatewayPort: 4444,
   });
-  delete process.env["DEV_SUBAGENT_DEPTH"];
+  delete process.env["FADER_SUBAGENT_DEPTH"];
 
   const mod = await import(join(dir, "extensions", "worker-monitor.ts"));
   const { pi, registered, sent, fire } = fakePi();
@@ -174,20 +174,20 @@ test("worker-monitor extension: full wiring with a stubbed pi package", async ()
   assert.match(log2, /"type":"session-end"/);
   assert.match(log2, /"languageAnomalies":1/);
 
-  delete process.env["DEV_MONITOR_LOG"];
-  delete process.env["DEV_RUN_DIR"];
-  delete process.env["DEV_TASK_ID"];
-  delete process.env["DEV_MONITOR_CONFIG"];
-  delete process.env["DEV_SUBAGENT_CONFIG"];
+  delete process.env["FADER_MONITOR_LOG"];
+  delete process.env["FADER_RUN_DIR"];
+  delete process.env["FADER_TASK_ID"];
+  delete process.env["FADER_MONITOR_CONFIG"];
+  delete process.env["FADER_SUBAGENT_CONFIG"];
 }, 30_000);
 
 function assertblockReason(): string {
   return "Blocked: your previous response was substantially in an unexpected language. Respond in English, then re-issue this call.";
 }
 
-test("worker-monitor extension is inert without DEV_MONITOR_LOG", async () => {
+test("worker-monitor extension is inert without FADER_MONITOR_LOG", async () => {
   const dir = buildSandbox();
-  delete process.env["DEV_MONITOR_LOG"];
+  delete process.env["FADER_MONITOR_LOG"];
   const mod = await import(join(dir, "extensions", "worker-monitor.ts"));
   const { pi, registered } = fakePi();
   (mod.default as (pi: unknown) => void)(pi);
@@ -197,12 +197,12 @@ test("worker-monitor extension is inert without DEV_MONITOR_LOG", async () => {
 test("worker-monitor extension: subagent_research works with monitoring off", async () => {
   const dir = buildSandbox();
   const runDir = mkdtempSync(join(tmpdir(), "ext-sub-off-"));
-  delete process.env["DEV_MONITOR_LOG"];
-  delete process.env["DEV_MONITOR_CONFIG"];
-  process.env["DEV_RUN_DIR"] = runDir;
-  process.env["DEV_TASK_ID"] = "fix-login";
-  process.env["DEV_SUBAGENT_CONFIG"] = JSON.stringify({ model: "fast/cheap", gatewayPort: 4444 });
-  delete process.env["DEV_SUBAGENT_DEPTH"];
+  delete process.env["FADER_MONITOR_LOG"];
+  delete process.env["FADER_MONITOR_CONFIG"];
+  process.env["FADER_RUN_DIR"] = runDir;
+  process.env["FADER_TASK_ID"] = "fix-login";
+  process.env["FADER_SUBAGENT_CONFIG"] = JSON.stringify({ model: "fast/cheap", gatewayPort: 4444 });
+  delete process.env["FADER_SUBAGENT_DEPTH"];
   try {
     const mod = await import(join(dir, "extensions", "worker-monitor.ts"));
     const { pi, registered } = fakePi();
@@ -210,19 +210,19 @@ test("worker-monitor extension: subagent_research works with monitoring off", as
     assert.ok(registered.find((t) => t.name === "ask_human"), "ask_human remains available");
     assert.ok(registered.find((t) => t.name === "subagent_research"), "subagent_research remains available");
   } finally {
-    delete process.env["DEV_RUN_DIR"];
-    delete process.env["DEV_TASK_ID"];
-    delete process.env["DEV_SUBAGENT_CONFIG"];
+    delete process.env["FADER_RUN_DIR"];
+    delete process.env["FADER_TASK_ID"];
+    delete process.env["FADER_SUBAGENT_CONFIG"];
   }
 });
 
 test("worker-monitor extension: a sub-agent depth cannot register subagent_research", async () => {
   const dir = buildSandbox();
   const runDir = mkdtempSync(join(tmpdir(), "ext-sub-run-"));
-  process.env["DEV_RUN_DIR"] = runDir;
-  process.env["DEV_TASK_ID"] = "fix-login";
-  process.env["DEV_SUBAGENT_CONFIG"] = JSON.stringify({ model: "fast/cheap", gatewayPort: 4444 });
-  process.env["DEV_SUBAGENT_DEPTH"] = "1";
+  process.env["FADER_RUN_DIR"] = runDir;
+  process.env["FADER_TASK_ID"] = "fix-login";
+  process.env["FADER_SUBAGENT_CONFIG"] = JSON.stringify({ model: "fast/cheap", gatewayPort: 4444 });
+  process.env["FADER_SUBAGENT_DEPTH"] = "1";
   try {
     const mod = await import(join(dir, "extensions", "worker-monitor.ts"));
     const { pi, registered } = fakePi();
@@ -230,9 +230,9 @@ test("worker-monitor extension: a sub-agent depth cannot register subagent_resea
     assert.ok(registered.find((t) => t.name === "ask_human"), "ask_human remains available");
     assert.equal(registered.find((t) => t.name === "subagent_research"), undefined);
   } finally {
-    delete process.env["DEV_RUN_DIR"];
-    delete process.env["DEV_TASK_ID"];
-    delete process.env["DEV_SUBAGENT_CONFIG"];
-    delete process.env["DEV_SUBAGENT_DEPTH"];
+    delete process.env["FADER_RUN_DIR"];
+    delete process.env["FADER_TASK_ID"];
+    delete process.env["FADER_SUBAGENT_CONFIG"];
+    delete process.env["FADER_SUBAGENT_DEPTH"];
   }
 });

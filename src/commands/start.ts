@@ -64,14 +64,14 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   const resolution = resolveTask(opts.slug, await repoRootFrom(process.cwd()));
   if (resolution.kind !== "found") fail(resolutionError(opts.slug, resolution)!);
   const { repoRoot, task } = resolution;
-  if (!existsSync(task.worktree)) fail(`worktree missing: ${task.worktree} (dev clean to reset)`);
+  if (!existsSync(task.worktree)) fail(`worktree missing: ${task.worktree} (fader clean to reset)`);
 
   if (!opts.fromReview && (opts.only !== undefined || opts.ignore !== undefined)) {
     fail("--only/--ignore require --from-review");
   }
 
   // Interactive --from-review: same latest-review validation and prompt
-  // composition as `dev retry --from-review`, but the attempt cap is NOT
+  // composition as `fader retry --from-review`, but the attempt cap is NOT
   // enforced — that cap bounds the headless retry loop only.
   let reviewPrompt: string | undefined;
   if (opts.fromReview) {
@@ -92,7 +92,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   }
 
   // Context dirs: explicit --context replaces the task's list; absent flag
-  // keeps whatever the task already carries (dev edit manages it).
+  // keeps whatever the task already carries (fader edit manages it).
   let contextDirs = task.contextDirs ?? [];
   if (opts.context !== undefined) {
     contextDirs = parseContextList(opts.context);
@@ -166,7 +166,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   writeFileSync(conventionsPath, conventionsDocument(config.prompts));
   const contextPath = writeContextDoc(runDir, contextDirs);
 
-  // Resume the previous pi conversation by default (same mechanics as dev
+  // Resume the previous pi conversation by default (same mechanics as fader
   // restart): locate the session file, carry it into this run's private
   // agent dir when sandboxed. --fresh skips for a new chat.
   const prevRunDir = latestWorkerDir(task, "implementation");
@@ -219,7 +219,7 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
       return;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes("already running")) fail(`${msg} (dev attach ${opts.slug})`);
+      if (msg.includes("already running")) fail(`${msg} (fader attach ${opts.slug})`);
       info(`Session unusable (${msg}); creating a new one.`);
       task.sessionId = undefined;
       task.agentPaneId = undefined;
@@ -239,12 +239,12 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   const backend = backendOfKind(kind);
 
   // Persist "starting" before creating external resources so a crash during
-  // launch leaves a recoverable record (dev doctor resets or relaunches).
+  // launch leaves a recoverable record (fader doctor resets or relaunches).
   task.status = "starting";
   upsertTask(repoRoot, task);
 
   // Session opens one window, split: shell left, agent right.
-  const session = await backend.newSession(`dev-${task.id}`, task.worktree, "Workspace");
+  const session = await backend.newSession(`fader-${task.id}`, task.worktree, "Workspace");
   info(`  ${backend.kind} session: ${session.sessionId}`);
 
   // Persist session identity immediately; a crash before agent launch is
@@ -322,5 +322,5 @@ export async function cmdStart(opts: StartOptions): Promise<void> {
   }
 
   info(`  agent pane:  ${agentPaneId}${backend.kind === "rex" ? " (focused — type to chat)" : ""}`);
-  info(`Next: dev attach ${task.id}${backend.kind === "tmux" ? "  (opens it in this terminal)" : ""}`);
+  info(`Next: fader attach ${task.id}${backend.kind === "tmux" ? "  (opens it in this terminal)" : ""}`);
 }

@@ -20,9 +20,9 @@ export type TaskStatus =
   | "new"
   | "starting"
   | "running"
-  /** Plan-first execution: plan saved, human approval pending (dev approve). */
+  /** Plan-first execution: plan saved, human approval pending (fader approve). */
   | "awaiting_approval"
-  /** The worker blocked on ask_human and is waiting for `dev answer`. */
+  /** The worker blocked on ask_human and is waiting for `fader answer`. */
   | "needs_input"
   | "stopped"
   | "merged";
@@ -50,7 +50,7 @@ export interface TaskRepo {
 
 export type WorkerRole = "implementation" | "review";
 
-/** Overall verdict of an adversarial challenge (dev challenge). */
+/** Overall verdict of an adversarial challenge (fader challenge). */
 export type ChallengeVerdict = "broken" | "weak_tests" | "survived";
 
 /** Techniques a challenge run may include. */
@@ -58,7 +58,7 @@ export type ChallengeMode = "all" | "attack" | "mutate";
 
 /**
  * Result of the most recent adversarial challenge for a task. Presented in
- * dev status and dev ui; dev retry --from-challenge reads the full artifacts
+ * fader status and fader ui; fader retry --from-challenge reads the full artifacts
  * from the challenge directory named here.
  */
 export interface TaskChallenge {
@@ -85,7 +85,7 @@ export interface TaskChallenge {
   };
 }
 
-/** Plan-first execution (dev spawn --plan → dev plan → dev approve). */
+/** Plan-first execution (fader spawn --plan → fader plan → fader approve). */
 export interface TaskPlan {
   /** Absolute path of the persisted plan (plans/<task-id>.md). */
   file: string;
@@ -93,7 +93,7 @@ export interface TaskPlan {
   profile?: string;
   /** Review opt-in recorded at plan time (re-applied on approve). */
   review?: boolean;
-  /** ISO timestamp when the plan was approved (dev approve). */
+  /** ISO timestamp when the plan was approved (fader approve). */
   approvedAt?: string;
 }
 
@@ -119,11 +119,11 @@ export interface Task {
   base: string;
   status: TaskStatus;
   createdAt: string;
-  /** Canonical Linear issue identifier driving the task (dev spawn --issue). */
+  /** Canonical Linear issue identifier driving the task (fader spawn --issue). */
   issue?: string;
   /** Last workflow profile used to spawn this task (telemetry/replay). */
   profile?: string;
-  /** Resolved custom profile parameters (dev spawn --param; reused by retry). */
+  /** Resolved custom profile parameters (fader spawn --param; reused by retry). */
   params?: Record<string, string>;
   /** Per-profile network allowlist entries, normalized host or host:port. */
   sandboxAllowedHosts?: string[];
@@ -137,8 +137,8 @@ export interface Task {
   shellPaneId?: string;
   /**
    * Read-only reference directories injected into every agent launch
-   * (system-prompt appendix + read access). Managed via dev start --context
-   * and dev edit --add-context/--rm-context; applied on (re)launch.
+   * (system-prompt appendix + read access). Managed via fader start --context
+   * and fader edit --add-context/--rm-context; applied on (re)launch.
    */
   contextDirs?: string[];
   /** Implementation → review workflow, present when opted in via --review. */
@@ -147,22 +147,22 @@ export interface Task {
   plan?: TaskPlan;
   /**
    * Model-initiated escalation (ask_human): the pending question, persisted
-   * here so dev status/watch/ui and dev answer all agree. Present exactly
+   * here so fader status/watch/ui and fader answer all agree. Present exactly
    * while status === "needs_input"; cleared when the answer is delivered.
    */
   needsInput?: TaskNeedsInput;
   /**
-   * Review-fix launches performed for this task (dev retry --from-review).
+   * Review-fix launches performed for this task (fader retry --from-review).
    * Bounded by execution.recovery.maxReviewFixAttempts so the
    * review → fix → re-review loop cannot spin forever. Absent = 0.
    */
   reviewFixAttempts?: number;
   /**
    * Run an adversarial challenge automatically after implementation
-   * completes (dev spawn --adversarial / profile adversarial: true).
+   * completes (fader spawn --adversarial / profile adversarial: true).
    */
   adversarial?: boolean;
-  /** Most recent adversarial challenge result (dev challenge). */
+  /** Most recent adversarial challenge result (fader challenge). */
   challenge?: TaskChallenge;
   /**
    * Execution-reliability bookkeeping (monitoring/recovery), owned by the
@@ -182,7 +182,7 @@ export interface Task {
     /** Task-level model override for escalated recoveries (--fallback-model). */
     fallbackModel?: string;
     fallbackThinking?: string;
-    /** Monitoring disabled for this task (dev spawn --monitor=off). */
+    /** Monitoring disabled for this task (fader spawn --monitor=off). */
     monitoring?: false;
   };
   /** Task-scoped network grants approved via the gateway dialog. */
@@ -202,8 +202,8 @@ export interface Task {
     outcome?: "completed" | "failed" | "interrupted" | "unknown";
     endedAt?: string;
     /**
-     * How this run was launched: "headless" (dev spawn — an unattended
-     * worker executing a task) or "interactive" (dev start/restart — a
+     * How this run was launched: "headless" (fader spawn — an unattended
+     * worker executing a task) or "interactive" (fader start/restart — a
      * user-driven pi TUI session in the task's session). Execution
      * monitoring/recovery applies to headless runs only: a human-driven
      * session legitimately spends turns without observable progress, and
@@ -215,7 +215,7 @@ export interface Task {
     /**
      * Raw user prompt for headless spawn runs, before composition
      * (conventions, commit instruction, workspace map, context note are
-     * re-generated fresh on each launch). Enables `dev retry`; absent on
+     * re-generated fresh on each launch). Enables `fader retry`; absent on
      * runs from older versions and on interactive/review runs.
      */
     prompt?: string;
@@ -228,14 +228,14 @@ export interface Task {
     /** Set when this run launched with the escalation fallback model. */
     escalated?: boolean;
     /**
-     * Set when this run is plan-only (dev spawn --plan): the plan file this
+     * Set when this run is plan-only (fader spawn --plan): the plan file this
      * run's final response becomes. The supervisor saves the plan and marks
      * the task awaiting_approval when the run completes; recovery relaunches
      * inherit it so a recovered run cannot start implementing.
      */
     planOf?: string;
     /**
-     * Set when this run is read-only (dev spawn --read-only / profile
+     * Set when this run is read-only (fader spawn --read-only / profile
      * readOnly: true): the report file this run's final response becomes.
      * The supervisor saves it when the run completes; recovery relaunches
      * inherit it so a recovered run stays read-only.
@@ -276,9 +276,9 @@ export class StateFileError extends Error {
   }
 }
 
-/** State root; DEV_STATE_ROOT exists for tests. */
+/** State root; FADER_STATE_ROOT exists for tests. */
 export function stateRoot(): string {
-  return process.env.DEV_STATE_ROOT ?? join(homedir(), ".dev");
+  return process.env.FADER_STATE_ROOT ?? join(homedir(), ".fader");
 }
 
 /**
@@ -291,12 +291,12 @@ export function projectKey(repoRoot: string): string {
   return `${name}-${hash}`;
 }
 
-/** A project's state dir (~/.dev/projects/<key>) — approvals live here too. */
+/** A project's state dir (~/.fader/projects/<key>) — approvals live here too. */
 export function projectDir(repoRoot: string): string {
   return join(stateRoot(), "projects", projectKey(repoRoot));
 }
 
-/** Saved plans for a project (~/.dev/projects/<key>/plans). */
+/** Saved plans for a project (~/.fader/projects/<key>/plans). */
 export function plansDir(repoRoot: string): string {
   return join(projectDir(repoRoot), "plans");
 }
@@ -321,7 +321,7 @@ export function challengesDir(repoRoot: string): string {
   return join(projectDir(repoRoot), "challenges");
 }
 
-/** Artifact directory for one task's challenges (~/.dev/projects/<key>/challenges/<task-id>). */
+/** Artifact directory for one task's challenges (~/.fader/projects/<key>/challenges/<task-id>). */
 export function challengeDir(repoRoot: string, taskId: string): string {
   return join(challengesDir(repoRoot), taskId);
 }
@@ -373,7 +373,7 @@ function migrate(raw: Record<string, unknown>, filePath: string): { file: TaskFi
   if (version > SCHEMA_VERSION) {
     throw new StateFileError(
       `task state file uses unsupported schema version ${version} (this build supports up to ${SCHEMA_VERSION}): ${filePath}\n` +
-        `     Update dev-orchestrator, or move the file aside:\n` +
+        `     Update fader, or move the file aside:\n` +
         `       mv ${filePath} ${filePath}.unsupported-$(date +%s)`,
       filePath,
     );
@@ -457,7 +457,7 @@ function migrateV4Task(raw: unknown): unknown {
 const LOCK_STALE_MS = 30_000;
 function lockTimeoutMs(): number {
   // Overridable for tests; default 5s bounded wait.
-  const v = Number.parseInt(process.env["DEV_LOCK_TIMEOUT_MS"] ?? "", 10);
+  const v = Number.parseInt(process.env["FADER_LOCK_TIMEOUT_MS"] ?? "", 10);
   return Number.isFinite(v) && v > 0 ? v : 5_000;
 }
 
@@ -534,8 +534,8 @@ function acquireLock(repoRoot: string): string {
       if (breakStaleLock(path)) continue; // lock removed; retry immediately
       if (Date.now() > deadline) {
         throw new StateFileError(
-          `timed out waiting for state lock ${path} (held by another dev process)\n` +
-            `     If no other dev command is running, remove it:\n` +
+          `timed out waiting for state lock ${path} (held by another fader process)\n` +
+            `     If no other fader command is running, remove it:\n` +
             `       rm ${path}`,
           path,
         );
@@ -725,7 +725,7 @@ export function findTaskAnywhere(id: string): Task | undefined {
 
 /** A task found anywhere, together with the project it belongs to. */
 export interface GlobalTaskMatch {
-  /** Project state dir (~/.dev/projects/<key>). */
+  /** Project state dir (~/.fader/projects/<key>). */
   projectDir: string;
   /** Repo root recorded in the project's state file. */
   repoRoot: string;
@@ -797,7 +797,7 @@ export function resolutionError(id: string, resolution: TaskResolution): string 
       resolution.matches.map((m) => `  ${m.repoRoot}`).join("\n")
     );
   }
-  if (resolution.kind === "missing") return `no task "${id}" (dev list to see tasks)`;
+  if (resolution.kind === "missing") return `no task "${id}" (fader list to see tasks)`;
   return null;
 }
 

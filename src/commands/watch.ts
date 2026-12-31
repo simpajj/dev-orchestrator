@@ -19,7 +19,7 @@ export interface WatchOptions {
 }
 
 /**
- * dev watch: live monitor. One server-wide Rex event listener + one
+ * fader watch: live monitor. One server-wide Rex event listener + one
  * completion waiter per running worker. Foreground only — no daemon; all
  * state changes persist through the normal locked state file.
  */
@@ -174,7 +174,7 @@ export async function cmdWatch(opts: WatchOptions): Promise<void> {
       if (pending.options && pending.options.length > 0) {
         info(`         options: ${pending.options.map((o, i) => `${i + 1}) ${o}`).join("  ·  ")}`);
       }
-      info(`         answer: dev answer ${task.id} "<response>"  (or A in dev ui)`);
+      info(`         answer: fader answer ${task.id} "<response>"  (or A in fader ui)`);
     }
   };
   const stallTimer = setInterval(checkStalls, STALL_CHECK_MS);

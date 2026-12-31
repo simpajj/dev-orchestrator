@@ -40,7 +40,7 @@ export function previewArgs(
   }
 }
 
-/** Arguments for an action key: always an existing `dev` command + slug. */
+/** Arguments for an action key: always an existing `fader` command + slug. */
 export function actionArgs(command: DashboardCommand, slug: string): string[] {
   // `w` is the explicit generate/refresh action for the Walkthrough tab;
   // preview fetches use `--cached` and never launch a model.
@@ -62,7 +62,7 @@ export function reviewArgs(slug: string): string[] {
 /**
  * Arguments for `f`: dispatch a review-fix pass. Interactive sessions
  * restart the live conversation (`--from-review` seeds the findings);
- * headless tasks re-enter the worker through `dev retry`.
+ * headless tasks re-enter the worker through `fader retry`.
  */
 export function fixArgs(
   slug: string,

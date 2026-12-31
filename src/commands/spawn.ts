@@ -78,12 +78,12 @@ export interface SpawnOptions {
   fresh?: boolean;
   /**
    * Force resume of the previous pi conversation even when its run was
-   * classified completed (dev sync-pr follows up on a finished run).
+   * classified completed (fader sync-pr follows up on a finished run).
    * --fresh still wins.
    */
   resume?: boolean;
   /**
-   * Internal closing-instruction override (dev sync-pr supplies its own
+   * Internal closing-instruction override (fader sync-pr supplies its own
    * commit-and-push instruction). Profiles and the built-in default apply
    * when omitted.
    */
@@ -92,7 +92,7 @@ export interface SpawnOptions {
   profile?: string;
   /**
    * Profile parameters: repeatable --param key=value strings from the CLI,
-   * or an already-resolved map from dev retry/dev approve.
+   * or an already-resolved map from fader retry/fader approve.
    */
   params?: string[] | Record<string, string>;
   /** Linear issue id/URL: derives the slug and substitutes prompt placeholders. */
@@ -100,13 +100,13 @@ export interface SpawnOptions {
   /**
    * Plan-first execution. true: plan-only run (read-only worktree; the final
    * response is saved as the plan and the task stops at awaiting_approval).
-   * false: explicitly not a plan run (dev approve — a profile's plan: true
+   * false: explicitly not a plan run (fader approve — a profile's plan: true
    * must not re-enter plan mode). undefined: fall back to the profile.
    */
   plan?: boolean;
   /** Read-only investigation/audit run (profile readOnly or --read-only). */
   readOnly?: boolean;
-  /** Run dev challenge automatically when implementation completes. */
+  /** Run fader challenge automatically when implementation completes. */
   adversarial?: boolean;
   /** Model for escalated recoveries (overrides config execution.recovery). */
   fallbackModel?: string;
@@ -227,7 +227,7 @@ function composeWorkerPrompt(opts: {
 
 /**
  * Fire-and-forget headless worker: worktree + Rex session + pi in JSON mode.
- * The prompt runs to completion on its own; review with dev logs / dev diff.
+ * The prompt runs to completion on its own; review with fader logs / fader diff.
  */
 export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   const config = loadConfig();
@@ -385,7 +385,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   if (resolution.kind === "found") {
     task = resolution.task;
     repoRoot = resolution.repoRoot;
-    if (!existsSync(task.worktree)) fail(`worktree missing: ${task.worktree} (dev clean ${slug} first)`);
+    if (!existsSync(task.worktree)) fail(`worktree missing: ${task.worktree} (fader clean ${slug} first)`);
     info(`Reusing task ${task.id} (worktree ${task.worktree})`);
     if (issueRef && task.issue !== issueRef.identifier) {
       task.issue = issueRef.identifier;
@@ -448,7 +448,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
 
   const taskRepos = reposOf(task, repoRoot);
   // Persist the profile name, resolved params and profile allowlist for
-  // telemetry, replay, dev retry and the task-scoped gateway (the plan
+  // telemetry, replay, fader retry and the task-scoped gateway (the plan
   // record already carries the name for plan-first runs; this covers
   // ordinary spawns too).
   if (
@@ -458,8 +458,8 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
     upsertTask(taskRepos[0]!.repoRoot, task);
   }
   // --adversarial (or a profile's adversarial: true) is persisted so the
-  // detached supervisor runs dev challenge after implementation completes.
-  // An explicit absence leaves an existing setting intact (dev retry
+  // detached supervisor runs fader challenge after implementation completes.
+  // An explicit absence leaves an existing setting intact (fader retry
   // --from-challenge must not silently disable the next challenge).
   if (adversarial && task.adversarial !== true) {
     task.adversarial = true;
@@ -470,7 +470,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   }
   const review = opts.review === true || (profile?.review ?? false);
   // Plan-first execution: --plan wins over the profile; an explicit --plan
-  // absence (plan: false, from dev approve) defeats a profile's plan: true.
+  // absence (plan: false, from fader approve) defeats a profile's plan: true.
   // Closing instruction: profiles may swap the built-in commit-and-stop for
   // commit-push-draft-PR (closing: "pr") or omit it entirely (closing:
   // "none"). --raw still skips conventions and the closing instruction.
@@ -479,7 +479,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   const closing = readOnly ? "none" : opts.closing ?? profile?.closing ?? "commit";
   const fullPrompt = composeWorkerPrompt({ prompt, taskRepos, raw: opts.raw === true, config, closing, contextDirs, planOnly: planMode, readOnly });
 
-  // Worker run artifacts live outside the worktree (survive dev clean) under
+  // Worker run artifacts live outside the worktree (survive fader clean) under
   // the primary repo's state key. The pane gets the live stream via tee; the
   // raw JSONL is preserved on disk; pi's own exit code is captured by the
   // wrapper so the pipeline cannot mask it.
@@ -519,16 +519,16 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
     maxCallsPerRun: exec.subagent.maxCallsPerRun,
   };
   const workerEnv: Record<string, string> = {
-    DEV_MONITOR_EXTENSION: join(import.meta.dirname, "..", "..", "extensions", "worker-monitor.ts"),
-    DEV_RUN_DIR: workerDir,
-    DEV_TASK_ID: task.id,
-    DEV_MODEL: model,
-    DEV_SUBAGENT_CONFIG: JSON.stringify(subagentConfig),
+    FADER_MONITOR_EXTENSION: join(import.meta.dirname, "..", "..", "extensions", "worker-monitor.ts"),
+    FADER_RUN_DIR: workerDir,
+    FADER_TASK_ID: task.id,
+    FADER_MODEL: model,
+    FADER_SUBAGENT_CONFIG: JSON.stringify(subagentConfig),
   };
   if (monitorOn) {
     Object.assign(workerEnv, {
-      DEV_MONITOR_LOG: join(workerDir, "monitor.jsonl"),
-      DEV_MONITOR_CONFIG: JSON.stringify({
+      FADER_MONITOR_LOG: join(workerDir, "monitor.jsonl"),
+      FADER_MONITOR_CONFIG: JSON.stringify({
         thresholds: exec.monitoring.thresholds,
         language: exec.language,
         process: {
@@ -559,7 +559,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
       runDir: workerDir,
       toolGrants: toolGrantsFromConfig(config),
     }).catch((err: unknown) => fail(err instanceof Error ? err.message : String(err)));
-    workerEnv.DEV_SUBAGENT_CONFIG = JSON.stringify({
+    workerEnv.FADER_SUBAGENT_CONFIG = JSON.stringify({
       ...subagentConfig,
       gatewayPort: sb.gatewayPort,
       sandboxed: true,
@@ -584,15 +584,15 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
     for (const note of sb.grants?.notes ?? []) info(`  sandbox grant: ${note}`);
     info(`  sandbox: seatbelt (gateway [::1]:${sb.gatewayPort})`);
   } else {
-    workerEnv.DEV_SUBAGENT_CONFIG = JSON.stringify({ ...subagentConfig, sandboxed: false });
+    workerEnv.FADER_SUBAGENT_CONFIG = JSON.stringify({ ...subagentConfig, sandboxed: false });
     runShPath = writeRunSh(trustedDir, undefined, undefined, undefined, { env: workerEnv });
     info("  sandbox: OFF (--sandbox=off)");
   }
   // Resume the previous pi conversation when recovering from a run that did
-  // not complete (crash recovery, dev retry): the agent keeps its memory of
+  // not complete (crash recovery, fader retry): the agent keeps its memory of
   // partial work — the worktree state matches it. A completed previous run
   // means this prompt is a new assignment: fresh conversation. --fresh
-  // (dev retry) always skips resume.
+  // (fader retry) always skips resume.
   const prevImplRun = latestWorkerRun(task, "implementation");
   const prevOutcome = prevImplRun
     ? readWorkerOutcome(latestWorkerDir(task, "implementation"))?.status ?? prevImplRun.outcome ?? null
@@ -644,11 +644,11 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
       if (planMode) {
         info(`  plan-only run: the worktree is read-only${sandboxOn ? " (sandbox denies writes)" : ""}; the final response becomes the plan`);
         info(`  plan file: ${planFile}`);
-        info(`Next: dev plan ${task.id} [--edit] to review the plan · dev approve ${task.id} to implement it`);
+        info(`Next: fader plan ${task.id} [--edit] to review the plan · fader approve ${task.id} to implement it`);
       } else if (readOnly) {
         info(`  read-only run: the worktree is read-only${sandboxOn ? " (sandbox denies writes)" : ""}; no commits or PRs`);
         info(`  report file: ${reportFile}`);
-        info(`Next: dev report ${task.id} after the worker completes`);
+        info(`Next: fader report ${task.id} after the worker completes`);
       }
       // The supervisor now owns outcome recording and execution monitoring
       // for every headless worker (not only sandboxed/reviewed ones).
@@ -656,7 +656,7 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
       return;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes("already running")) fail(`${msg} (dev status ${opts.slug})`);
+      if (msg.includes("already running")) fail(`${msg} (fader status ${opts.slug})`);
       info(`Session unusable (${msg}); starting fresh.`);
       task.sessionId = undefined;
       task.agentPaneId = undefined;
@@ -674,13 +674,13 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   const backend = backendOfKind(kind);
 
   // Persist "starting" before creating external resources so a crash during
-  // launch leaves a recoverable record (dev doctor resets to "new").
+  // launch leaves a recoverable record (fader doctor resets to "new").
   task.status = "starting";
   upsertTask(primaryRoot, task);
 
   // Shell tab first so the session survives worker exit; the Worker pane
   // runs the wrapper: pi JSON mode, stream teed to the pane + events file.
-  const session = await backend.newSession(`dev-${task.id}`, task.worktree, "Workspace");
+  const session = await backend.newSession(`fader-${task.id}`, task.worktree, "Workspace");
 
   // Persist session identity immediately; a crash before worker launch is
   // then recoverable instead of leaving an unexplained orphan session.
@@ -743,18 +743,18 @@ export async function cmdSpawn(opts: SpawnOptions): Promise<void> {
   if (planMode) {
     info(`  plan-only run: the worktree is read-only${sandboxOn ? " (sandbox denies writes)" : ""}; the final response becomes the plan`);
     info(`  plan file: ${planFile}`);
-    info(`Next: dev plan ${task.id} [--edit] to review the plan · dev approve ${task.id} to implement it`);
+    info(`Next: fader plan ${task.id} [--edit] to review the plan · fader approve ${task.id} to implement it`);
   } else if (readOnly) {
     info(`  read-only run: the worktree is read-only${sandboxOn ? " (sandbox denies writes)" : ""}; no commits or PRs`);
     info(`  report file: ${reportFile}`);
-    info(`Next: dev report ${task.id} after the worker completes`);
+    info(`Next: fader report ${task.id} after the worker completes`);
   } else {
-    info(`Next: dev wait ${task.id}  ·  dev logs ${task.id}  ·  dev diff ${task.id}`);
+    info(`Next: fader wait ${task.id}  ·  fader logs ${task.id}  ·  fader diff ${task.id}`);
   }
 }
 
 /**
- * `dev spawn --dry-run`: resolve everything a real spawn resolves (profile
+ * `fader spawn --dry-run`: resolve everything a real spawn resolves (profile
  * merged with flags, Linear issue + placeholder substitution, context dirs,
  * repos, base refs, the exact composed prompt) and print it — then return
  * without creating worktrees, branches, task state, run artifacts, sandbox
@@ -827,7 +827,7 @@ async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
     const task = resolution.task;
     // Same precondition as a real spawn: a registered task with a missing
     // worktree fails there, so the dry run fails here.
-    if (!existsSync(task.worktree)) fail(`worktree missing: ${task.worktree} (dev clean ${slug} first)`);
+    if (!existsSync(task.worktree)) fail(`worktree missing: ${task.worktree} (fader clean ${slug} first)`);
     repoPlans = reposOf(task, resolution.repoRoot).map((r) => ({ ...r, notes: [] }));
     contextDirs = opts.context !== undefined ? validatedContextDirs(opts.context) : (task.contextDirs ?? []);
     if (task.sessionId) {
@@ -843,7 +843,7 @@ async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
   }
   const fullPrompt = composeWorkerPrompt({ prompt, taskRepos, raw: opts.raw === true, config, closing, contextDirs, planOnly: planMode, readOnly });
 
-  info("dev spawn (dry run) — nothing will be created and no session started");
+  info("fader spawn (dry run) — nothing will be created and no session started");
   info("");
   field(
     "task:",
@@ -891,7 +891,7 @@ async function spawnDryRunReport(input: SpawnDryRunInput): Promise<void> {
   field(
     "adversarial:",
     adversarial
-      ? "on (dev challenge runs automatically after implementation completes)"
+      ? "on (fader challenge runs automatically after implementation completes)"
       : "off",
   );
   const reportFile = reportPath(repoPlans[0]!.repoRoot, slug);
@@ -993,7 +993,7 @@ async function plannedRepos(
   const isSingle = !repoList;
   const repos: Array<TaskRepo & { notes: string[] }> = [];
   for (const root of roots) {
-    const branch = `dev/${slug}`;
+    const branch = `fader/${slug}`;
     const worktree = siblingWorktreePath(root, slug);
     const scoped = baseForRepo(root, baseSpecs!);
     const unborn = !(await hasCommits(root));
@@ -1038,7 +1038,7 @@ function field(label: string, value: string): void {
 
 /**
  * Persist a profile application on the task record. Resolved params are
- * stored verbatim so dev retry/dev approve can reuse them without asking
+ * stored verbatim so fader retry/fader approve can reuse them without asking
  * again; the normalized profile allowlist is stored separately from global
  * config (the gateway unions both at decision time). Returns whether the
  * record changed so callers avoid a redundant write.

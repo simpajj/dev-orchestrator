@@ -253,7 +253,7 @@ export class LspClient {
         // every session, leaving navigation dead. The stdio pipe is the real
         // lifecycle link: when this client dies the server reads EOF and exits.
         processId: null,
-        clientInfo: { name: "dev-orchestrator" },
+        clientInfo: { name: "fader" },
         rootPath: this.cwd,
         rootUri: this.rootUri,
         workspaceFolders: [{ uri: this.rootUri, name: this.rootName }],

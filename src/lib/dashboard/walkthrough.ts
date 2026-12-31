@@ -1,5 +1,5 @@
 /**
- * Pure presentation helpers for the dev ui Walkthrough tab. Generation runs
+ * Pure presentation helpers for the fader ui Walkthrough tab. Generation runs
  * inside the dashboard, so the TTY layer only applies these results.
  */
 
@@ -61,7 +61,7 @@ export function walkthroughRunPresentation(
   collapsedDiffs: readonly number[] = [],
 ): WalkthroughRunPresentation {
   if (run.error !== null) {
-    return { lines: [], error: `dev walkthrough: ${run.error}`, hold: true };
+    return { lines: [], error: `fader walkthrough: ${run.error}`, hold: true };
   }
 
   const parsed = parseWalkthroughJson(run.stdout);
@@ -72,7 +72,7 @@ export function walkthroughRunPresentation(
       .filter((line) => line !== "");
     return {
       lines: raw,
-      error: `dev walkthrough: ${parsed.reason}`,
+      error: `fader walkthrough: ${parsed.reason}`,
       hold: true,
     };
   }

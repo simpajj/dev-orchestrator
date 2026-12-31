@@ -3,8 +3,8 @@ import { expandTilde } from "./git.ts";
 import { ISSUE_PLACEHOLDERS } from "./issue.ts";
 
 /**
- * Workflow profiles: named presets in ~/.dev/config.json under `profiles`
- * that turn `dev spawn --issue <id> --profile <name>` into one command for
+ * Workflow profiles: named presets in ~/.fader/config.json under `profiles`
+ * that turn `fader spawn --issue <id> --profile <name>` into one command for
  * a repeatable headless flow (e.g. bug-fix: multi-repo, prompt template,
  * draft-PR closing). Explicit CLI flags override profile values; the
  * profile is metadata for spawn only — nothing here weakens the sandbox,
@@ -34,7 +34,7 @@ export interface ResolvedProfile {
   plan: boolean;
   /** Read-only investigation/audit run: worktree writes denied, Markdown report saved. */
   readOnly: boolean;
-  /** Run dev challenge automatically when implementation completes. */
+  /** Run fader challenge automatically when implementation completes. */
   adversarial: boolean;
   model?: string;
   thinking?: string;

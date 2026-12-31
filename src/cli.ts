@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { cmdInit, type InitOptions } from "./commands/init.ts";
 import { cmdNew, type NewOptions } from "./commands/new.ts";
 import { cmdEdit, type EditOptions } from "./commands/edit.ts";
@@ -39,12 +40,25 @@ import { parseArgs, str, bool } from "./lib/args.ts";
 import { expandTilde } from "./lib/git.ts";
 import { OVERVIEW_HELP, commandHelp, knownCommands } from "./lib/help.ts";
 
+/** Warn when the pre-rename ~/.dev state exists and ~/.fader does not. */
+function warnLegacyStateDir(): void {
+  if (process.env.FADER_STATE_ROOT) return;
+  const legacy = join(homedir(), ".dev");
+  const current = join(homedir(), ".fader");
+  if (!existsSync(legacy) || existsSync(current)) return;
+  console.error("fader: found legacy state at ~/.dev — using ~/.fader instead.");
+  console.error("       To keep your existing config and tasks, move it manually: mv ~/.dev ~/.fader");
+}
+
 async function main(): Promise<void> {
   // Parse the whole argv uniformly so global flags may appear anywhere,
-  // including before the command (e.g. `dev --repo X spawn a --prompt ...`).
+  // including before the command (e.g. `fader --repo X spawn a --prompt ...`).
   const { positional: allPositional, flags, lists } = parseArgs(process.argv.slice(2));
   const command = allPositional.shift();
   const positional = allPositional;
+
+  // Internal subcommands are spawned by fader itself; don't repeat the warning.
+  if (!command || !command.startsWith("_")) warnLegacyStateDir();
 
   /** Missing required argument: show that command's help (when known) and exit. */
   function usageExit(cmd: string): never {
@@ -61,7 +75,7 @@ async function main(): Promise<void> {
   // the current working directory. All commands resolve the repo from cwd,
   // so chdir once, up front.
   const repoFlag = str(flags, "repo");
-  // `dev retro --repo <path>` filters the telemetry ledger; it must not
+  // `fader retro --repo <path>` filters the telemetry ledger; it must not
   // chdir (the path may be a historical repo that no longer exists).
   if (repoFlag && command !== "retro") {
     // Tilde expansion: --repo=~/x (equals form) never reaches the shell's
@@ -69,14 +83,14 @@ async function main(): Promise<void> {
     // expanded by the shell; expanding again is harmless.
     const resolved = resolve(expandTilde(repoFlag));
     if (!existsSync(resolved)) {
-      console.error(`dev: --repo path does not exist: ${repoFlag}`);
+      console.error(`fader: --repo path does not exist: ${repoFlag}`);
       process.exit(1);
     }
     process.chdir(resolved);
   }
 
-  // Per-command help. Three entry points: `dev help <command>`, bare
-  // `dev help` (the overview), and `dev <command> --help` / `-h`.
+  // Per-command help. Three entry points: `fader help <command>`, bare
+  // `fader help` (the overview), and `fader <command> --help` / `-h`.
   if (command === "help") {
     const topic = positional[0];
     if (!topic) {
@@ -89,14 +103,14 @@ async function main(): Promise<void> {
       return;
     }
     console.error(
-      `dev help: no help for "${topic}" — known commands:\n  ${knownCommands().join(", ")}\n`,
+      `fader help: no help for "${topic}" — known commands:\n  ${knownCommands().join(", ")}\n`,
     );
     process.exit(1);
   }
   if (command && (flags.get("help") === true || positional[0] === "-h")) {
     const detail = commandHelp(command);
     if (detail) {
-      // `dev <command> --help` prints that command's help, exit 0.
+      // `fader <command> --help` prints that command's help, exit 0.
       console.log(detail);
       return;
     }
@@ -193,7 +207,7 @@ async function main(): Promise<void> {
       if (!slug) usageExit("challenge");
       const modeRaw = str(flags, "mode") ?? "all";
       if (modeRaw !== "all" && modeRaw !== "attack" && modeRaw !== "mutate") {
-        console.error('dev challenge: --mode must be "all", "attack", or "mutate"');
+        console.error('fader challenge: --mode must be "all", "attack", or "mutate"');
         process.exit(1);
       }
       const opts: ChallengeOptions = {
@@ -234,7 +248,7 @@ async function main(): Promise<void> {
     case "sandbox": {
       const sub = positional[0];
       if (sub !== "trust") {
-        console.error("dev sandbox: use `dev sandbox trust [--install|--remove]`");
+        console.error("fader sandbox: use `fader sandbox trust [--install|--remove]`");
         process.exit(1);
       }
       const opts: SandboxTrustOptions = {
@@ -282,7 +296,7 @@ async function main(): Promise<void> {
       const slug = positional[0];
       const issue = str(flags, "issue");
       if (!slug && !issue) {
-        console.error("dev spawn: provide a task slug, or --issue <linear-id> to derive one");
+        console.error("fader spawn: provide a task slug, or --issue <linear-id> to derive one");
         process.exit(1);
       }
       const opts: SpawnOptions = {
@@ -406,7 +420,7 @@ async function main(): Promise<void> {
       const t = str(flags, "timeout");
       const timeoutSeconds = t !== undefined ? Number.parseInt(t, 10) : DEFAULT_WAIT_TIMEOUT_SECONDS;
       if (!Number.isFinite(timeoutSeconds) || timeoutSeconds < 1) {
-        console.error("dev review: --timeout must be a positive number of seconds");
+        console.error("fader review: --timeout must be a positive number of seconds");
         process.exit(1);
       }
       await cmdReview({
@@ -451,7 +465,7 @@ async function main(): Promise<void> {
       const width = widthRaw !== undefined ? Number.parseInt(widthRaw, 10) : undefined;
       const diffsRaw = str(flags, "diffs");
       if (diffsRaw !== undefined && diffsRaw !== "full" && diffsRaw !== "summary") {
-        console.error('dev walkthrough: --diffs must be "full" or "summary"');
+        console.error('fader walkthrough: --diffs must be "full" or "summary"');
         process.exit(1);
       }
       const diffIndices = (raw: string | undefined): number[] | undefined => {
@@ -497,7 +511,7 @@ async function main(): Promise<void> {
       return;
     }
     case "ui": {
-      // Interactive dashboard. Global by default like dev list; the explicit
+      // Interactive dashboard. Global by default like fader list; the explicit
       // --repo flag (handled above) scopes it to one project.
       await cmdUi({ scopeToRepo: repoFlag !== undefined });
       return;
@@ -514,13 +528,13 @@ async function main(): Promise<void> {
       return;
     }
     default:
-      console.error(`dev: unknown command "${command}"\n`);
+      console.error(`fader: unknown command "${command}"\n`);
       console.error(OVERVIEW_HELP);
       process.exit(1);
   }
 }
 
 main().catch((err: unknown) => {
-  console.error(`dev: ${err instanceof Error ? err.message : String(err)}`);
+  console.error(`fader: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 });

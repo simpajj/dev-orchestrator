@@ -29,7 +29,7 @@ import { runAutoChallenge } from "../lib/challenge/run.ts";
 const run = promisify(execFile);
 
 /**
- * Internal: detached workflow supervisor (spawned by dev spawn/start when
+ * Internal: detached workflow supervisor (spawned by fader spawn/start when
  * --review or sandboxing is active — and, since execution monitoring, for
  * every headless worker). Survives terminal closure and orchestrator exit.
  * Owns the task's gateway lifetime, records worker outcomes, and — since
@@ -108,9 +108,9 @@ function recordOutcome(taskId: string, outcome: SuperviseResult, deps: Supervise
 }
 
 /**
- * Plan-only runs (dev spawn --plan): on a completed run, save the worker's
+ * Plan-only runs (fader spawn --plan): on a completed run, save the worker's
  * final response as the plan and mark the task awaiting_approval. A failed,
- * interrupted or unknown outcome leaves the task as-is — dev retry re-runs
+ * interrupted or unknown outcome leaves the task as-is — fader retry re-runs
  * the planning worker. Idempotent: finalizePlan's CAS only applies while the
  * task is still running, so supervisor re-entry cannot rewrite history.
  */
@@ -120,13 +120,13 @@ async function finalizePlanIfRequested(taskId: string, deps: SuperviseDeps, outc
     const run = task ? latestWorkerRun(task, "implementation") : undefined;
     if (!task || !run?.planOf) return;
     if (outcome !== "completed") {
-      deps.log(`[workflow] ${taskId}: planning run ${outcome} — no plan saved; dev retry re-runs it`);
+      deps.log(`[workflow] ${taskId}: planning run ${outcome} — no plan saved; fader retry re-runs it`);
       return;
     }
     const owning = owningRootOf(task);
     const result = finalizePlan(owning, taskId, run.planOf, eventsPathForRun(run.dir));
     if (result.ok) {
-      deps.log(`[workflow] ${taskId}: plan saved to ${result.planFile} — awaiting approval (dev approve ${taskId})`);
+      deps.log(`[workflow] ${taskId}: plan saved to ${result.planFile} — awaiting approval (fader approve ${taskId})`);
     } else {
       deps.log(`[workflow] ${taskId}: plan not saved — ${result.reason}`);
     }
@@ -136,10 +136,10 @@ async function finalizePlanIfRequested(taskId: string, deps: SuperviseDeps, outc
 }
 
 /**
- * Read-only runs (dev spawn --read-only / profile readOnly: true): on a
+ * Read-only runs (fader spawn --read-only / profile readOnly: true): on a
  * completed run, save the worker's final response as reports/<task-id>.md.
  * Failed/interrupted/unknown runs leave any previous report untouched;
- * dev retry re-runs them read-only. Idempotent.
+ * fader retry re-runs them read-only. Idempotent.
  */
 async function finalizeReportIfRequested(taskId: string, deps: SuperviseDeps, outcome: string): Promise<void> {
   try {
@@ -147,7 +147,7 @@ async function finalizeReportIfRequested(taskId: string, deps: SuperviseDeps, ou
     const run = task ? latestWorkerRun(task, "implementation") : undefined;
     if (!task || !run?.reportOf) return;
     if (outcome !== "completed") {
-      deps.log(`[workflow] ${taskId}: read-only run ${outcome} — no report saved; dev retry re-runs it`);
+      deps.log(`[workflow] ${taskId}: read-only run ${outcome} — no report saved; fader retry re-runs it`);
       return;
     }
     const result = finalizeReport(run.reportOf, eventsPathForRun(run.dir));

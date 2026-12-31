@@ -87,7 +87,7 @@ function runCli(
     const stdout = execFileSync("node", [cli, ...args], {
       cwd,
       encoding: "utf8",
-      env: { ...process.env, DEV_STATE_ROOT: stateRoot },
+      env: { ...process.env, FADER_STATE_ROOT: stateRoot },
     });
     return { status: 0, stdout, stderr: "" };
   } catch (err) {
@@ -103,7 +103,7 @@ async function fabricateReviewedTask(
   findings: string | null,
   status: "completed" | "failed" = "completed",
 ): Promise<{ task: Task; reviewDir: string }> {
-  const stateRoot = process.env.DEV_STATE_ROOT!;
+  const stateRoot = process.env.FADER_STATE_ROOT!;
   const reviewDir = join(stateRoot, "reviews", slug, "2026-12-04T10-00-00");
   writeReviewEvents(reviewDir, status);
   if (findings !== null) writeFileSync(join(reviewDir, "findings.md"), findings);
@@ -129,7 +129,7 @@ async function fabricateReviewedTask(
 
 // --- CLI parsing -------------------------------------------------------------
 
-test("dev review --wait parsing: --wait, --timeout, --force and --retry coexist", () => {
+test("fader review --wait parsing: --wait, --timeout, --force and --retry coexist", () => {
   const parsed = parseArgs(["review", "rwait-1", "--wait", "--timeout", "7", "--force"]);
   assert.equal(bool(parsed.flags, "wait"), true);
   assert.equal(str(parsed.flags, "timeout"), "7");
@@ -146,7 +146,7 @@ test("dev review --wait parsing: --wait, --timeout, --force and --retry coexist"
   assert.equal(bool(restart.flags, "wait"), true);
 });
 
-test("dev start/restart --from-review parsing", () => {
+test("fader start/restart --from-review parsing", () => {
   const start = parseArgs(["start", "rwait-1", "--from-review", "--fresh"]);
   assert.equal(bool(start.flags, "from-review"), true);
   assert.equal(bool(start.flags, "fresh"), true);
@@ -200,7 +200,7 @@ test("waitForReview: blocks on the review worker, then returns findings", async 
   const runDir = mkdtempSync(join(tmpdir(), "rwait-unit-"));
   const task: Task = {
     id: "rwait-unit",
-    branch: "dev/rwait-unit",
+    branch: "fader/rwait-unit",
     worktree: "/tmp/rwait-unit",
     base: "main",
     status: "stopped",
@@ -245,7 +245,7 @@ test("waitForReview: --force/--retry waits for a NEW run, not the previous one",
 
   const base: Task = {
     id: "rwait-retry",
-    branch: "dev/rwait-retry",
+    branch: "fader/rwait-retry",
     worktree: "/tmp/rwait-retry",
     base: "main",
     status: "stopped",
@@ -287,7 +287,7 @@ test("waitForReview: --force/--retry waits for a NEW run, not the previous one",
 test("waitForReview: times out while the review is still pending", async () => {
   const task: Task = {
     id: "rwait-timeout",
-    branch: "dev/rwait-timeout",
+    branch: "fader/rwait-timeout",
     worktree: "/tmp/rwait-timeout",
     base: "main",
     status: "stopped",
@@ -303,10 +303,10 @@ test("waitForReview: times out while the review is still pending", async () => {
 
 // --- CLI: stdout and exit codes ---------------------------------------------
 
-test("dev review --wait (CLI): prints status, counts and findings; exit 2 on blocking", async () => {
+test("fader review --wait (CLI): prints status, counts and findings; exit 2 on blocking", async () => {
   const parent = mkdtempSync(join(tmpdir(), "rwait-cli1-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "rwait-cli1-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   await fabricateReviewedTask(core, "rwait-blocking", FINDINGS_BLOCKING);
 
@@ -321,10 +321,10 @@ test("dev review --wait (CLI): prints status, counts and findings; exit 2 on blo
   rmSync(stateRoot, { recursive: true, force: true });
 });
 
-test("dev review --wait (CLI): clean review exits 0 and prints findings", async () => {
+test("fader review --wait (CLI): clean review exits 0 and prints findings", async () => {
   const parent = mkdtempSync(join(tmpdir(), "rwait-cli2-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "rwait-cli2-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   await fabricateReviewedTask(core, "rwait-clean", FINDINGS_CLEAN);
 
@@ -337,10 +337,10 @@ test("dev review --wait (CLI): clean review exits 0 and prints findings", async 
   rmSync(stateRoot, { recursive: true, force: true });
 });
 
-test("dev review --wait (CLI): failed review exits 1", async () => {
+test("fader review --wait (CLI): failed review exits 1", async () => {
   const parent = mkdtempSync(join(tmpdir(), "rwait-cli3-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "rwait-cli3-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   await fabricateReviewedTask(core, "rwait-failed", FINDINGS_BLOCKING, "failed");
 
@@ -352,10 +352,10 @@ test("dev review --wait (CLI): failed review exits 1", async () => {
   rmSync(stateRoot, { recursive: true, force: true });
 });
 
-test("dev review --wait (CLI): completed review without findings.md exits 1 with a clear message", async () => {
+test("fader review --wait (CLI): completed review without findings.md exits 1 with a clear message", async () => {
   const parent = mkdtempSync(join(tmpdir(), "rwait-cli4-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "rwait-cli4-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   await fabricateReviewedTask(core, "rwait-nofile", null);
 
@@ -373,7 +373,7 @@ test("dev review --wait (CLI): completed review without findings.md exits 1 with
 test("latestReviewFixPlan: interactive mode skips the headless attempt cap and active-worker guard", async () => {
   const parent = mkdtempSync(join(tmpdir(), "rwait-plan-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "rwait-plan-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   const { task, reviewDir } = await fabricateReviewedTask(core, "rwait-plan", FINDINGS_BLOCKING);
   task.status = "running";
@@ -418,10 +418,10 @@ test("interactiveRunSh: --from-review prompt is seeded as the next interactive t
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("dev start/restart --from-review (CLI): refuses when no review exists", async () => {
+test("fader start/restart --from-review (CLI): refuses when no review exists", async () => {
   const parent = mkdtempSync(join(tmpdir(), "rwait-cli5-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "rwait-cli5-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   await createTask(core, "rwait-noreview");
 
@@ -435,10 +435,10 @@ test("dev start/restart --from-review (CLI): refuses when no review exists", asy
   rmSync(stateRoot, { recursive: true, force: true });
 });
 
-test("dev start/restart --from-review (CLI): refuses when the review has no blocking findings", async () => {
+test("fader start/restart --from-review (CLI): refuses when the review has no blocking findings", async () => {
   const parent = mkdtempSync(join(tmpdir(), "rwait-cli6-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "rwait-cli6-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   await fabricateReviewedTask(core, "rwait-noblock", FINDINGS_CLEAN);
 
@@ -452,10 +452,10 @@ test("dev start/restart --from-review (CLI): refuses when the review has no bloc
   rmSync(stateRoot, { recursive: true, force: true });
 });
 
-test("dev review --wait (CLI): timeout is nonzero and does not hang", async () => {
+test("fader review --wait (CLI): timeout is nonzero and does not hang", async () => {
   const parent = mkdtempSync(join(tmpdir(), "rwait-cli7-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "rwait-cli7-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   const task = await createTask(core, "rwait-pending");
   task.workflow = { review: true, stage: "implementation", reviewStatus: "pending" };

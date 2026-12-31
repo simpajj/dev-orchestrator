@@ -30,7 +30,7 @@ export async function cmdRetro(opts: RetroOptions): Promise<void> {
 
   if (read.malformed > 0) {
     console.error(
-      `dev retro: skipped ${read.malformed} malformed telemetry line${read.malformed === 1 ? "" : "s"}`,
+      `fader retro: skipped ${read.malformed} malformed telemetry line${read.malformed === 1 ? "" : "s"}`,
     );
   }
 
@@ -47,7 +47,7 @@ export async function cmdRetro(opts: RetroOptions): Promise<void> {
     }
     info(
       read.missing
-        ? "No telemetry yet. Clean a task (dev clean <slug>) to archive a run."
+        ? "No telemetry yet. Clean a task (fader clean <slug>) to archive a run."
         : "No telemetry records match the selected window.",
     );
     return;
@@ -59,7 +59,7 @@ export async function cmdRetro(opts: RetroOptions): Promise<void> {
   if (opts.analyze) {
     const result = await analyzeTelemetry({ records, summary });
     if (result.ok) analysis = result.text;
-    else console.error(`dev retro: analysis unavailable — ${result.error ?? "unknown error"}`);
+    else console.error(`fader retro: analysis unavailable — ${result.error ?? "unknown error"}`);
   }
 
   if (opts.json) {

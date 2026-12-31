@@ -37,11 +37,11 @@ const run = promisify(execFile);
  *   requires a one-time GUI authorization. Per-task CAs would therefore
  *   prompt on every launch, which is unusable.
  *
- * One machine-local CA (~/.dev/tls) is therefore installed once with
- * `dev sandbox trust --install` (user login keychain, SSL policy only).
+ * One machine-local CA (~/.fader/tls) is therefore installed once with
+ * `fader sandbox trust --install` (user login keychain, SSL policy only).
  * Per-task leaf certificates stay short-lived (2 days), are signed by that
  * CA, and are what the gateway serves. The CA private key never enters a
- * worker: the Seatbelt profile denies reads of ~/.dev/tls, and only the
+ * worker: the Seatbelt profile denies reads of ~/.fader/tls, and only the
  * public CA cert (in the run-dir bundle) is worker-readable.
  *
  * Defense in depth: the CA is name-constrained to the two hosts the gateway
@@ -55,12 +55,12 @@ const run = promisify(execFile);
  */
 
 /** Common Name of the machine-local CA. Unique enough to manage by CN. */
-export const DEV_CA_COMMON_NAME = "dev-orchestrator local proxy CA";
+export const FADER_CA_COMMON_NAME = "fader local proxy CA";
 
 /** Leaf lifetime (days). Leaves are cheap to regenerate per task. */
 const LEAF_DAYS = 2;
 
-export interface DevCa {
+export interface FaderCa {
   certPath: string;
   keyPath: string;
   certPem: string;
@@ -90,32 +90,32 @@ function dnEsc(s: string): string {
 }
 
 /**
- * Directory holding the persistent CA. DEV_STATE_ROOT (the same override the
- * rest of dev uses for ~/.dev) keeps tests away from the real key material;
- * DEV_CA_DIR narrows the override to the CA alone (used by the gateway tests,
+ * Directory holding the persistent CA. FADER_STATE_ROOT (the same override the
+ * rest of fader uses for ~/.fader) keeps tests away from the real key material;
+ * FADER_CA_DIR narrows the override to the CA alone (used by the gateway tests,
  * which need the real config path but must not touch user key material).
  */
-export function devCaDir(): string {
-  if (process.env.DEV_CA_DIR) return process.env.DEV_CA_DIR;
-  return join(process.env.DEV_STATE_ROOT ?? join(homedir(), ".dev"), "tls");
+export function faderCaDir(): string {
+  if (process.env.FADER_CA_DIR) return process.env.FADER_CA_DIR;
+  return join(process.env.FADER_STATE_ROOT ?? join(homedir(), ".fader"), "tls");
 }
 
-export function devCaCertPath(): string {
-  return join(devCaDir(), "dev-ca.pem");
+export function faderCaCertPath(): string {
+  return join(faderCaDir(), "fader-ca.pem");
 }
 
-export function devCaKeyPath(): string {
-  return join(devCaDir(), "dev-ca.key");
+export function faderCaKeyPath(): string {
+  return join(faderCaDir(), "fader-ca.key");
 }
 
 /**
  * Serialize CA creation. Parallel spawns are normal (the whole point of
- * dev), and two processes racing `openssl req -newkey` would leave a
+ * fader), and two processes racing `openssl req -newkey` would leave a
  * mismatched cert/key pair. mkdir is atomic; a stale lock (crashed process)
  * is stolen after a generous timeout.
  */
 async function withCaLock<T>(fn: () => Promise<T>): Promise<T> {
-  const dir = devCaDir();
+  const dir = faderCaDir();
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   try {
     chmodSync(dir, 0o700);
@@ -139,7 +139,7 @@ async function withCaLock<T>(fn: () => Promise<T>): Promise<T> {
         // lock disappeared between open and stat — retry immediately
         continue;
       }
-      if (Date.now() - started > 60_000) throw new Error(`timed out waiting for the dev CA lock (${lockPath})`);
+      if (Date.now() - started > 60_000) throw new Error(`timed out waiting for the fader CA lock (${lockPath})`);
       await sleep(50);
     }
   }
@@ -159,10 +159,10 @@ async function withCaLock<T>(fn: () => Promise<T>): Promise<T> {
  * CA stays valid for years and its trust install must not be invalidated by
  * a restart.
  */
-export async function ensureDevCa(): Promise<DevCa> {
-  const certPath = devCaCertPath();
-  const keyPath = devCaKeyPath();
-  const load = (): DevCa => {
+export async function ensureFaderCa(): Promise<FaderCa> {
+  const certPath = faderCaCertPath();
+  const keyPath = faderCaKeyPath();
+  const load = (): FaderCa => {
     try {
       chmodSync(keyPath, 0o600);
     } catch {
@@ -173,14 +173,14 @@ export async function ensureDevCa(): Promise<DevCa> {
   if (existsSync(certPath) && existsSync(keyPath)) return load();
 
   return withCaLock(async () => {
-    mkdirSync(devCaDir(), { recursive: true, mode: 0o700 });
+    mkdirSync(faderCaDir(), { recursive: true, mode: 0o700 });
     if (existsSync(certPath) && existsSync(keyPath)) return load();
 
     const openssl = findOpenssl();
-    const dir = mkdtempSync(join(tmpdir(), "dev-ca-gen-"));
+    const dir = mkdtempSync(join(tmpdir(), "fader-ca-gen-"));
     try {
-      const tmpKey = join(dir, "dev-ca.key");
-      const tmpCert = join(dir, "dev-ca.pem");
+      const tmpKey = join(dir, "fader-ca.key");
+      const tmpCert = join(dir, "fader-ca.pem");
       await run(
         openssl,
         [
@@ -197,7 +197,7 @@ export async function ensureDevCa(): Promise<DevCa> {
           "-days",
           "3650",
           "-subj",
-          `/CN=${DEV_CA_COMMON_NAME}`,
+          `/CN=${FADER_CA_COMMON_NAME}`,
           "-addext",
           "basicConstraints=critical,CA:TRUE,pathlen:0",
           "-addext",
@@ -227,9 +227,9 @@ export async function ensureDevCa(): Promise<DevCa> {
  * is never written outside the private temp dir.
  */
 export async function generateTaskCert(hosts: string[]): Promise<TaskCert> {
-  const ca = await ensureDevCa();
+  const ca = await ensureFaderCa();
   const openssl = findOpenssl();
-  const dir = mkdtempSync(join(tmpdir(), "dev-task-leaf-"));
+  const dir = mkdtempSync(join(tmpdir(), "fader-task-leaf-"));
   try {
     const leafKey = join(dir, "leaf.key");
     const csr = join(dir, "leaf.csr");
@@ -302,7 +302,7 @@ export const SYSTEM_CA_FILES = [
 const PEM_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
 
 /**
- * Build a root bundle = dev CA + macOS system roots. Go >= 1.27 replaces its
+ * Build a root bundle = fader CA + macOS system roots. Go >= 1.27 replaces its
  * root pool with SSL_CERT_FILE, so the bundle must carry the public roots or
  * tunneled (non-MITM) HTTPS would fail.
  */

@@ -86,7 +86,7 @@ export const READ_ONLY_TOOLS = new Set([
   "ask_human",
 ]);
 
-/** Monitor thresholds (all configurable via ~/.dev/config.json). */
+/** Monitor thresholds (all configurable via ~/.fader/config.json). */
 export interface MonitorThresholds {
   /** Consecutive identical tool calls before a warning. */
   identicalToolCallWarn: number;

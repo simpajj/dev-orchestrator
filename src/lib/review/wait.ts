@@ -4,12 +4,12 @@ import { readWorkerOutcome } from "../workers/store.ts";
 import { safeReadFile } from "../trusted.ts";
 import { awaitWorkerOutcome, type WorkflowDeps } from "./workflow.ts";
 
-/** Same default as `dev wait` (commands/wait.ts). */
+/** Same default as `fader wait` (commands/wait.ts). */
 export const DEFAULT_REVIEW_WAIT_TIMEOUT_SECONDS = 1800;
 
 export interface ReviewWaitOptions {
   /**
-   * Ignore review runs before this index. `dev review --force/--retry`
+   * Ignore review runs before this index. `fader review --force/--retry`
    * launches a NEW review after an older run may already be recorded, so the
    * wait must not immediately return the old outcome.
    */

@@ -10,12 +10,12 @@ export interface StopOptions {
   slug: string;
 }
 
-/** dev stop: end the agent and destroy the session. */
+/** fader stop: end the agent and destroy the session. */
 export async function cmdStop(opts: StopOptions): Promise<void> {
   const resolution = resolveTask(opts.slug, await repoRootFrom(process.cwd()));
   if (resolution.kind !== "found") fail(resolutionError(opts.slug, resolution)!);
   const { repoRoot, task } = resolution;
-  if (!task.sessionId) fail(`task "${opts.slug}" not started (dev start ${opts.slug})`);
+  if (!task.sessionId) fail(`task "${opts.slug}" not started (fader start ${opts.slug})`);
   const backend = backendForTask(task);
 
   const wasRunning = task.agentPaneId
@@ -51,7 +51,7 @@ export async function cmdStop(opts: StopOptions): Promise<void> {
             ? "Worker process sweep failed (process table unreadable) — check for orphaned processes."
             : survivors === 0
               ? `Worker process tree terminated (${targets.size} process${targets.size === 1 ? "" : "es"}).`
-              : `Warning: ${survivors} worker process(es) survived termination — see dev doctor --kill-runners.`,
+              : `Warning: ${survivors} worker process(es) survived termination — see fader doctor --kill-runners.`,
         );
       }
     } catch {

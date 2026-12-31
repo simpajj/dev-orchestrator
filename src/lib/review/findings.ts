@@ -1,8 +1,8 @@
 /**
- * Review-findings ingestion for `dev retry <slug> --from-review`.
+ * Review-findings ingestion for `fader retry <slug> --from-review`.
  *
  * A completed review records its assessment in
- * `~/.dev/reviews/<task-id>/<started-at>/findings.md` (format contract in
+ * `~/.fader/reviews/<task-id>/<started-at>/findings.md` (format contract in
  * lib/review/workflow.ts reviewPrompt): one `### [blocking|minor|info]
  * <title>` section per finding under `## Findings`, preceded by a
  * `## Summary`. `--from-review` feeds the blocking findings back into the
@@ -209,7 +209,7 @@ function selectFindings(doc: FindingsDoc, only: readonly number[], ignore: reado
 }
 
 /**
- * Decide whether `dev retry <slug> --from-review` may run, and with what
+ * Decide whether `fader retry <slug> --from-review` may run, and with what
  * prompt. Refusals, in order — each with an actionable message:
  * no review run → review still running/starting → active implementation
  * worker → findings file missing → no blocking findings → attempt cap.
@@ -222,7 +222,7 @@ export function planReviewFix(input: ReviewFixInput): ReviewFixPlan {
     return {
       ok: false,
       reason:
-        `task "${task.id}" has no review run — launch one with: dev review ${task.id} --force ` +
+        `task "${task.id}" has no review run — launch one with: fader review ${task.id} --force ` +
         `(or re-spawn with --review)`,
     };
   }
@@ -230,25 +230,25 @@ export function planReviewFix(input: ReviewFixInput): ReviewFixPlan {
   if (reviewStatus === "running" || reviewStatus === "starting") {
     return {
       ok: false,
-      reason: `review is ${reviewStatus === "running" ? "still running" : "launching"} for "${task.id}" — check dev review ${task.id}`,
+      reason: `review is ${reviewStatus === "running" ? "still running" : "launching"} for "${task.id}" — check fader review ${task.id}`,
     };
   }
   if (!input.allowActive && (task.status === "running" || task.status === "starting")) {
     return {
       ok: false,
-      reason: `worker for "${task.id}" appears active — check dev status ${task.id} --deep`,
+      reason: `worker for "${task.id}" appears active — check fader status ${task.id} --deep`,
     };
   }
   if (!input.allowActive && task.status === "needs_input") {
     return {
       ok: false,
-      reason: `worker for "${task.id}" is waiting for input — run: dev answer ${task.id} "<response>"`,
+      reason: `worker for "${task.id}" is waiting for input — run: fader answer ${task.id} "<response>"`,
     };
   }
   if (findingsText === null) {
     return {
       ok: false,
-      reason: `review run of "${task.id}" wrote no findings file (${reviewRun.dir}/findings.md missing) — check dev review ${task.id}`,
+      reason: `review run of "${task.id}" wrote no findings file (${reviewRun.dir}/findings.md missing) — check fader review ${task.id}`,
     };
   }
   const doc = parseFindings(findingsText);
@@ -279,7 +279,7 @@ export function planReviewFix(input: ReviewFixInput): ReviewFixPlan {
       reason:
         `review of "${task.id}" found no blocking findings ` +
         `(${doc.counts.minor} minor, ${doc.counts.info} info) — nothing to fix; ` +
-        `if it looks mergeable: dev merge ${task.id}`,
+        `if it looks mergeable: fader merge ${task.id}`,
     };
   }
   const selected = selectFindings(doc, only.indexes, ignore.indexes);
@@ -299,7 +299,7 @@ export function planReviewFix(input: ReviewFixInput): ReviewFixPlan {
       reason:
         `review-fix attempt cap reached for "${task.id}" (${attempts} of max ${maxAttempts}) — ` +
         `address the remaining findings yourself, or raise ` +
-        `execution.recovery.maxReviewFixAttempts in ~/.dev/config.json`,
+        `execution.recovery.maxReviewFixAttempts in ~/.fader/config.json`,
     };
   }
   return { ok: true, prompt: reviewFixPrompt(task.id, reviewRun.dir, selected), reviewDir: reviewRun.dir };

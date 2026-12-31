@@ -7,12 +7,12 @@ import type { Task } from "../src/lib/state.ts";
 function task(overrides: Partial<Task> = {}): Task {
   return {
     id: "fix-login",
-    branch: "dev/fix-login",
+    branch: "fader/fix-login",
     worktree: "/repo/.worktrees/fix-login",
     base: "main",
     status: "stopped",
     createdAt: "2025-01-01T00:00:00.000Z",
-    repos: [{ repoRoot: "/repo", worktree: "/repo/.worktrees/fix-login", branch: "dev/fix-login", base: "main" }],
+    repos: [{ repoRoot: "/repo", worktree: "/repo/.worktrees/fix-login", branch: "fader/fix-login", base: "main" }],
     ...overrides,
   };
 }
@@ -36,7 +36,7 @@ test("planRetry: a plan-only run re-enters plan mode — it must never retry int
   assert.equal(plan.planOnly, true, "a failed planning run retries as a PLAN run");
 });
 
-test("planRetry: a completed planning run belongs to dev approve, not dev spawn", () => {
+test("planRetry: a completed planning run belongs to fader approve, not fader spawn", () => {
   const t = task({
     status: "awaiting_approval",
     plan: { file: "/plans/fix-login.md" },
@@ -44,7 +44,7 @@ test("planRetry: a completed planning run belongs to dev approve, not dev spawn"
   });
   const plan = planRetry(t, "completed");
   assert.ok(!plan.ok);
-  assert.match(plan.reason, /dev approve/);
+  assert.match(plan.reason, /fader approve/);
 });
 
 test("planRetry: workflow enabled → retry keeps the review flag", () => {
@@ -64,7 +64,7 @@ test("planRetry: refuses completed runs — new work belongs to spawn", () => {
   const plan = planRetry(t, "completed");
   assert.ok(!plan.ok);
   assert.match(plan.reason, /completed/);
-  assert.match(plan.reason, /dev spawn/);
+  assert.match(plan.reason, /fader spawn/);
 });
 
 test("planRetry: refuses active workers and running reviews", () => {

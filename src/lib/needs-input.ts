@@ -3,7 +3,7 @@
  *
  * The worker extension writes the IPC request into its run dir; the detached
  * supervisor calls markTaskNeedsInput() to persist the question and flip the
- * task to `needs_input`. `dev answer` calls deliverHumanInputAnswer() under
+ * task to `needs_input`. `fader answer` calls deliverHumanInputAnswer() under
  * the same state lock: it writes the answer file first (so the blocked tool
  * can resume) and then clears needsInput + restores `running`.
  */

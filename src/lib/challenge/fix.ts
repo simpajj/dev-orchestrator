@@ -1,5 +1,5 @@
 /**
- * `dev retry <slug> --from-challenge` prompt composition.
+ * `fader retry <slug> --from-challenge` prompt composition.
  *
  * Pure (artifacts in, decision/prompt out) so the gating rules and the exact
  * follow-up assignment are unit-testable without a repository or worker.
@@ -136,18 +136,18 @@ export function planChallengeFix(input: ChallengeFixInput): ChallengeFixPlan {
     return { ok: false, reason: `task "${task.id}" is already merged — create a new task for more work` };
   }
   if (task.status === "running" || task.status === "starting") {
-    return { ok: false, reason: `worker for "${task.id}" appears active — check dev status ${task.id} --deep` };
+    return { ok: false, reason: `worker for "${task.id}" appears active — check fader status ${task.id} --deep` };
   }
   if (task.status === "needs_input") {
     return {
       ok: false,
-      reason: `worker for "${task.id}" is waiting for input — run: dev answer ${task.id} "<response>"`,
+      reason: `worker for "${task.id}" is waiting for input — run: fader answer ${task.id} "<response>"`,
     };
   }
   if (!task.challenge) {
     return {
       ok: false,
-      reason: `task "${task.id}" has no challenge — run: dev challenge ${task.id}`,
+      reason: `task "${task.id}" has no challenge — run: fader challenge ${task.id}`,
     };
   }
   if (task.challenge.verdict === "survived") {
@@ -168,7 +168,7 @@ export function planChallengeFix(input: ChallengeFixInput): ChallengeFixPlan {
       ok: false,
       reason:
         `challenge artifacts for "${task.id}" are missing or empty — inspect ` +
-        `${task.challenge.report} or re-run: dev challenge ${task.id}`,
+        `${task.challenge.report} or re-run: fader challenge ${task.id}`,
     };
   }
   return {

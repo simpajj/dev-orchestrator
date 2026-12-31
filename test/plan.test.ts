@@ -31,7 +31,7 @@ function initRepo(parent: string, name: string): string {
 function planTask(id: string, repoRoot: string, status: Task["status"], prompt?: string): Task {
   return {
     id,
-    branch: `dev/${id}`,
+    branch: `fader/${id}`,
     worktree: join(repoRoot, ".worktrees", id),
     base: "main",
     status,
@@ -52,7 +52,7 @@ function planTask(id: string, repoRoot: string, status: Task["status"], prompt?:
 }
 
 function stateRootDir(): string {
-  return process.env.DEV_STATE_ROOT!;
+  return process.env.FADER_STATE_ROOT!;
 }
 
 /**
@@ -160,7 +160,7 @@ test("extractPlan: null when the stream is missing or has no assistant text", ()
 test("finalizePlan: persists the plan under <state-root>/projects/<key>/plans/<task-id>.md and flips running → awaiting_approval", () => {
   const parent = mkdtempSync(join(tmpdir(), "plan-finalize-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "plan-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   try {
     const repoRoot = initRepo(parent, "core");
     const task = planTask("plan-fin", repoRoot, "running");
@@ -192,7 +192,7 @@ test("finalizePlan: persists the plan under <state-root>/projects/<key>/plans/<t
 test("finalizePlan: CAS — no transition when the task is no longer running (idempotent re-entry)", () => {
   const parent = mkdtempSync(join(tmpdir(), "plan-finalize-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "plan-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   try {
     const repoRoot = initRepo(parent, "core");
     const task = planTask("plan-cas", repoRoot, "awaiting_approval");
@@ -213,7 +213,7 @@ test("finalizePlan: CAS — no transition when the task is no longer running (id
 test("finalizePlan: refuses to write an empty plan (no assistant text)", () => {
   const parent = mkdtempSync(join(tmpdir(), "plan-finalize-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "plan-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   try {
     const repoRoot = initRepo(parent, "core");
     const task = planTask("plan-empty", repoRoot, "running");
@@ -237,7 +237,7 @@ test("finalizePlan: refuses to write an empty plan (no assistant text)", () => {
 test("approveTask: stamps approvedAt; a concurrent approve loses the CAS once stamped", () => {
   const parent = mkdtempSync(join(tmpdir(), "plan-approve-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "plan-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   try {
     const repoRoot = initRepo(parent, "core");
     const task = planTask("plan-ok", repoRoot, "awaiting_approval");
@@ -261,7 +261,7 @@ test("approveTask: stamps approvedAt; a concurrent approve loses the CAS once st
 test("approveTask: once the implementation launch started (status moved on), approval is closed for good", () => {
   const parent = mkdtempSync(join(tmpdir(), "plan-approve-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "plan-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   try {
     const repoRoot = initRepo(parent, "core");
     const task = planTask("plan-live", repoRoot, "awaiting_approval");
@@ -284,7 +284,7 @@ test("approveTask: once the implementation launch started (status moved on), app
 test("approveTask: restamp recovers a stamp whose launch failed (status still awaiting_approval)", () => {
   const parent = mkdtempSync(join(tmpdir(), "plan-approve-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "plan-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   try {
     const repoRoot = initRepo(parent, "core");
     const task = planTask("plan-stale", repoRoot, "awaiting_approval");
@@ -304,7 +304,7 @@ test("approveTask: restamp recovers a stamp whose launch failed (status still aw
   }
 });
 
-// --- prompt composition on dev approve --------------------------------------
+// --- prompt composition on fader approve --------------------------------------
 
 test("approvedPrompt: pins the plan after the original prompt with an unambiguous heading", () => {
   const raw = "Split auth.ts into modules.";
@@ -318,12 +318,12 @@ test("approvedPrompt: pins the plan after the original prompt with an unambiguou
   assert.equal(pinned.trimEnd(), `${raw}\n\n---\n\n## Approved plan (follow this exactly)\n\n${PLAN_TEXT}`);
 });
 
-// --- dev approve gates --------------------------------------------------------
+// --- fader approve gates --------------------------------------------------------
 
-test("dev approve: refuses tasks without a plan, not awaiting approval, or without a plan file", async () => {
+test("fader approve: refuses tasks without a plan, not awaiting approval, or without a plan file", async () => {
   const parent = mkdtempSync(join(tmpdir(), "plan-approve-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "plan-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const prevCwd = process.cwd();
   process.chdir(parent);
   const exit = stubExit();
@@ -351,10 +351,10 @@ test("dev approve: refuses tasks without a plan, not awaiting approval, or witho
   }
 });
 
-test("dev approve: transitions out of awaiting_approval (stamped) before the launch fails", async () => {
+test("fader approve: transitions out of awaiting_approval (stamped) before the launch fails", async () => {
   const parent = mkdtempSync(join(tmpdir(), "plan-approve-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "plan-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const prevCwd = process.cwd();
   const exit = stubExit();
   try {
@@ -385,7 +385,7 @@ test("dev approve: transitions out of awaiting_approval (stamped) before the lau
 test("spawn --plan dry run: reports plan mode, composes the planning prompt (no closing), creates nothing", async () => {
   const parent = mkdtempSync(join(tmpdir(), "plan-spawn-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "plan-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   writeFileSync(join(stateRoot, "config.json"), JSON.stringify({ defaultModel: "cfg-model" } satisfies Config));
   const prevCwd = process.cwd();
@@ -415,7 +415,7 @@ test("spawn --plan dry run: reports plan mode, composes the planning prompt (no 
 test("spawn --plan --raw: the planning instruction survives --raw (without it there is no plan)", async () => {
   const parent = mkdtempSync(join(tmpdir(), "plan-spawn-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "plan-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   const prevCwd = process.cwd();
   process.chdir(core);

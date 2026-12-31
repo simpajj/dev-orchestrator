@@ -47,7 +47,7 @@ function entryFor(task: Task, repoRoot: string, project: string): DashboardEntry
 /**
  * Read dashboard task state without touching the TTY. With repoRoot set it is
  * scoped to that project's tasks.json; otherwise it scans every project under
- * the state root (the same source `dev list` uses). Never mutates state.
+ * the state root (the same source `fader list` uses). Never mutates state.
  */
 export function loadDashboardEntries(opts: DashboardLoadOptions = {}): DashboardLoadResult {
   const entries: DashboardEntry[] = [];

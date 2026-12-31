@@ -1,11 +1,11 @@
 {
-  "name": "dev-orchestrator",
+  "name": "fader",
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
   "description": "Composable developer orchestration: git worktrees + Rex + Pi + OpenRouter",
   "bin": {
-    "dev": "./bin/dev"
+    "fader": "./bin/fader"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

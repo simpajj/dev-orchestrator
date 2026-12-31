@@ -61,7 +61,7 @@ function eventsWithFinalMessage(finalMessage: string): string {
 // --- Seatbelt: read-only worktrees are explicitly denied writes ---------------
 
 test("seatbeltProfile: readOnlyPaths emit explicit write denies after all write allows", () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "dev-ro-sb-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "fader-ro-sb-")));
   try {
     const runDir = join(root, "run");
     const wt = join(root, "worktree");
@@ -89,9 +89,9 @@ test("seatbeltProfile: readOnlyPaths emit explicit write denies after all write 
 });
 
 test("seatbeltProfile: re-opened paths get metadata-only ancestor allows", () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "dev-ro-ancestor-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "fader-ro-ancestor-")));
   try {
-    const denied = join(root, ".dev");
+    const denied = join(root, ".fader");
     const runDir = join(denied, "projects", "p", "run");
     mkdirSync(runDir, { recursive: true });
     const policy: SandboxPolicy = {
@@ -155,11 +155,11 @@ test("reportConventionsDocument: prompts.report replaces the default section", (
 });
 
 test("spawn dry-run: readOnly profile uses report conventions, forces closing none", async () => {
-  const parent = mkdtempSync(join(tmpdir(), "dev-ro-spawn-"));
-  const stateRoot = mkdtempSync(join(tmpdir(), "dev-ro-spawn-state-"));
-  const prevState = process.env.DEV_STATE_ROOT;
+  const parent = mkdtempSync(join(tmpdir(), "fader-ro-spawn-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "fader-ro-spawn-state-"));
+  const prevState = process.env.FADER_STATE_ROOT;
   const prevCwd = process.cwd();
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   try {
     const repo = initRepo(parent, "core");
     const config: Config = {
@@ -213,8 +213,8 @@ test("spawn dry-run: readOnly profile uses report conventions, forces closing no
     assert.ok(!plainOut.includes(REPORT_INSTRUCTION), plainOut);
   } finally {
     process.chdir(prevCwd);
-    if (prevState === undefined) delete process.env.DEV_STATE_ROOT;
-    else process.env.DEV_STATE_ROOT = prevState;
+    if (prevState === undefined) delete process.env.FADER_STATE_ROOT;
+    else process.env.FADER_STATE_ROOT = prevState;
     rmSync(parent, { recursive: true, force: true });
     rmSync(stateRoot, { recursive: true, force: true });
   }
@@ -222,11 +222,11 @@ test("spawn dry-run: readOnly profile uses report conventions, forces closing no
 
 // --- report persistence and retrieval ---------------------------------------
 
-test("finalizeReport + dev report: saves the final assistant text and prints it", async () => {
-  const parent = mkdtempSync(join(tmpdir(), "dev-report-"));
-  const stateRoot = mkdtempSync(join(tmpdir(), "dev-report-state-"));
-  const prevState = process.env.DEV_STATE_ROOT;
-  process.env.DEV_STATE_ROOT = stateRoot;
+test("finalizeReport + fader report: saves the final assistant text and prints it", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "fader-report-"));
+  const stateRoot = mkdtempSync(join(tmpdir(), "fader-report-state-"));
+  const prevState = process.env.FADER_STATE_ROOT;
+  process.env.FADER_STATE_ROOT = stateRoot;
   try {
     const repo = initRepo(parent, "core");
     saveConfig({ defaultModel: "m", defaultThinking: "max" });
@@ -257,8 +257,8 @@ test("finalizeReport + dev report: saves the final assistant text and prints it"
     if (!missing.ok) assert.match(missing.reason, /no report found/);
     assert.equal(existsSync(reportPath(repo, "empty")), false);
   } finally {
-    if (prevState === undefined) delete process.env.DEV_STATE_ROOT;
-    else process.env.DEV_STATE_ROOT = prevState;
+    if (prevState === undefined) delete process.env.FADER_STATE_ROOT;
+    else process.env.FADER_STATE_ROOT = prevState;
     rmSync(parent, { recursive: true, force: true });
     rmSync(stateRoot, { recursive: true, force: true });
   }

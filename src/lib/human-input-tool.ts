@@ -4,7 +4,7 @@
  * This is small and dependency-free beyond the IPC protocol so
  * it can be loaded by the worker extension (inside the sandbox) and unit
  * tested with a fake Pi registry. The tool blocks its own execution until
- * `dev answer` writes an answer; meanwhile the supervisor marks the task
+ * `fader answer` writes an answer; meanwhile the supervisor marks the task
  * `needs_input` and pauses execution-monitor timers.
  */
 
@@ -57,7 +57,7 @@ export function registerAskHumanTool(
       "missing or conflicting requirements, an unsafe choice between materially different designs, " +
       "or a decision that cannot be inferred from the repository. Do NOT use this for routine " +
       "implementation decisions you can make yourself. The task pauses until the developer answers " +
-      `(dev answer ${options.taskId}).`,
+      `(fader answer ${options.taskId}).`,
     promptSnippet: "Ask the developer when a genuine ambiguity blocks progress",
     promptGuidelines: [
       "Use ask_human only when you are genuinely blocked by an ambiguity or a human-only decision. " +

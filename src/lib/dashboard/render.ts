@@ -106,7 +106,7 @@ function borderSegment(width: number, title: string): string {
 }
 
 function renderTooSmall(columns: number, rows: number): string[] {
-  const message = "Terminal too small for dev ui";
+  const message = "Terminal too small for fader ui";
   const out: string[] = [];
   for (let i = 0; i < rows; i++) {
     out.push(fitAnsi(i === Math.floor(rows / 2) ? message : "", columns));
@@ -128,7 +128,7 @@ function renderTaskPane(
   const cardHeight = taskCardViewportHeight(listHeight);
   if (snapshot.entries.length === 0) {
     lines.push(fitAnsi(dim(" No tasks."), width));
-    if (lines.length < height) lines.push(fitAnsi(dim(" Create one: dev new <slug>"), width));
+    if (lines.length < height) lines.push(fitAnsi(dim(" Create one: fader new <slug>"), width));
     return lines;
   }
   if (cardHeight === 0) return lines;
@@ -171,8 +171,8 @@ interface NormalizedPreview {
   loading: boolean;
 }
 
-function withoutDevPrefix(text: string): string {
-  return text.trim().replace(/^dev:\s*/i, "").trim();
+function withoutFaderPrefix(text: string): string {
+  return text.trim().replace(/^fader:\s*/i, "").trim();
 }
 
 function isNoOutputError(text: string): boolean {
@@ -203,8 +203,8 @@ export function normalizePreview(preview: DashboardPreview, slug: string | null)
   let lines = rawLines;
   const keptError = error;
   if (keptError !== null) {
-    const target = withoutDevPrefix(keptError);
-    lines = lines.filter((line) => withoutDevPrefix(line) !== target);
+    const target = withoutFaderPrefix(keptError);
+    lines = lines.filter((line) => withoutFaderPrefix(line) !== target);
   }
 
   if (lines.every(isBlank)) {
@@ -531,7 +531,7 @@ function renderEmptyDashboard(
   const inner = Math.max(0, columns - 2);
   const total = snapshot.totalEntries ?? snapshot.entries.length;
   const title =
-    kind === "home" ? "dev ui" : taskPaneTitle(0, total, snapshot.filter);
+    kind === "home" ? "fader ui" : taskPaneTitle(0, total, snapshot.filter);
   const content = emptyStateContent({
     width: inner,
     height: Math.max(0, rows - 2),

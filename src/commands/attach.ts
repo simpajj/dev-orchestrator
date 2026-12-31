@@ -11,7 +11,7 @@ export interface AttachOptions {
 }
 
 /**
- * dev attach: bring the task's session to the foreground.
+ * fader attach: bring the task's session to the foreground.
  *
  * Backend semantics differ:
  * - rex: focus the pane in the CLI, then best-effort ask the Rex app to
@@ -26,13 +26,13 @@ export async function cmdAttach(opts: AttachOptions): Promise<void> {
   const resolution = resolveTask(opts.slug, await repoRootFrom(process.cwd()));
   if (resolution.kind !== "found") fail(resolutionError(opts.slug, resolution)!);
   const task = resolution.task;
-  if (!task.sessionId) fail(`task "${opts.slug}" not started (dev start ${opts.slug})`);
+  if (!task.sessionId) fail(`task "${opts.slug}" not started (fader start ${opts.slug})`);
 
   const backend = backendForTask(task);
   const kind = backendKindOfTask(task);
   const alive = await backend.sessionAlive(task.sessionId);
   if (!alive) {
-    fail(`${kind} session ${task.sessionId} is gone (status will update on next dev status)`);
+    fail(`${kind} session ${task.sessionId} is gone (status will update on next fader status)`);
   }
 
   // Focus the agent pane if it still exists; fall back to the shell pane.

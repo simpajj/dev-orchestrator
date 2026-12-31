@@ -40,41 +40,60 @@ Pi agents require `OPENROUTER_API_KEY` in your **login shell** (or a Pi-stored c
 zsh -l -c 'test -n "$OPENROUTER_API_KEY" && echo ok'
 ```
 
-### Install `dev`
+### Install `fader`
 
 ```sh
-cd dev-orchestrator
+cd fader
 npm install
 npm link
 
 # Volta: npm link puts the bin inside the Node image, which isn't on PATH.
 # Mirror the launcher into Volta's bin directory too.
 if command -v volta >/dev/null 2>&1; then
-  ln -sf "$PWD/bin/dev" "$(dirname "$(command -v volta)")/dev"
+  ln -sf "$PWD/bin/fader" "$(dirname "$(command -v volta)")/fader"
 fi
 ```
 
-Optional: enable Zsh tab completion with `source /path/to/dev-orchestrator/completions/dev.zsh` ([details](reference.md#shell-completion)).
+Optional: enable Zsh tab completion with `source /path/to/fader/completions/fader.zsh` ([details](reference.md#shell-completion)).
 
-## 2. Your daily homebase: `dev ui`
+### Upgrading from `dev`
 
-Once `dev` is installed, start from the dashboard rather than memorizing flags:
+`fader` replaces `dev`: config and state live in `~/.fader/`, sessions use the
+`fader-` prefix, task branches use `fader/<slug>`, and environment variables
+use the `FADER_` prefix. `fader` never reads, moves, or deletes `~/.dev/`.
+
+To keep existing config and tasks, move it manually:
 
 ```sh
-dev ui
+mv ~/.dev ~/.fader
 ```
 
-`dev ui` is the recommended homebase for Linear-first work. It is a zero-dependency
-view/dispatcher over the normal `dev` commands. On an empty install it shows a
+Re-run `npm link` after updating your checkout. If you use the `gh` grant, run
+`fader sandbox trust --install` once to trust the new CA in `~/.fader/tls`
+(the old CA under `~/.dev/tls` is left untouched). Existing `dev/*` branches
+are not renamed automatically. The legacy `DEV_GH_TOKEN` and
+`DEV_LINEAR_API_KEY` variables are still read as fallbacks; other `DEV_*`
+variables are renamed to `FADER_*`.
+
+## 2. Your daily homebase: `fader ui`
+
+Once `fader` is installed, start from the dashboard rather than memorizing flags:
+
+```sh
+fader ui
+```
+
+`fader ui` is the recommended homebase for Linear-first work. It is a zero-dependency
+view/dispatcher over the normal `fader` commands. On an empty install it shows a
 centered home panel; press `n` to start your first task. The guided launcher
 opens in the dashboard and asks for (headless flow shown; interactive mode asks
 for a task slug):
 
-1. **Mode** — headless worker (`dev spawn`, the default) or an interactive session
-   (`dev new` + `dev start`).
+1. **Mode** — headless worker (`fader spawn`, the default) or an interactive session
+   (`fader new` + `fader start`).
 2. **Linear issue or slug** — paste a Linear issue ID/URL (`--issue`) or enter a
    manual task slug (the slug stays optional in headless mode when an issue is given).
-3. **Profile** — profiles from `~/.dev/config.json` are listed by number (`0` = none);
+3. **Profile** — profiles from `~/.fader/config.json` are listed by number (`0` = none);
    each profile's params are prompted with their description and default.
 4. **Prompt and options** — inline instructions unless the profile supplies a prompt,
    plus quick `--plan`, `--review` and `--adversarial` toggles for headless runs.
@@ -86,8 +105,8 @@ inside the alternate screen; commands stream into an in-UI Activity panel. Only
 terminal to the session/editor/confirmation.
 
 Everyday keys after your first task: `/` filters by task slug or repo name (`Enter`
-keeps it, `Esc` clears it), `x` runs an adversarial `dev challenge`, `S` syncs PR
-feedback with `dev sync-pr`, and `h` shows all shortcuts. When a challenge verdict
+keeps it, `Esc` clears it), `x` runs an adversarial `fader challenge`, `S` syncs PR
+feedback with `fader sync-pr`, and `h` shows all shortcuts. When a challenge verdict
 is `broken` or `weak_tests`, the CTA strip recommends `[f] Fix challenge`.
 
 ## 3. Run a 3-minute smoke test
@@ -95,55 +114,55 @@ is `broken` or `weak_tests`, the CTA strip recommends `[f] Fix challenge`.
 Create a scratch repo and start a sandboxed interactive session:
 
 ```sh
-mkdir -p /tmp/dev-test && cd /tmp/dev-test
+mkdir -p /tmp/fader-test && cd /tmp/fader-test
 git init -q -b main && git commit -q --allow-empty -m init
 
-dev new smoke && dev list
-dev start smoke
+fader new smoke && fader list
+fader start smoke
 ```
 
 A Pi session opens in a sandboxed pane. Ask it to create a file, then inspect and merge the result:
 
 ```sh
-dev diff smoke --stat
-dev merge smoke --yes
-dev stop smoke && dev clean smoke --yes
+fader diff smoke --stat
+fader merge smoke --yes
+fader stop smoke && fader clean smoke --yes
 git log --oneline
 ```
 
 Clean up the scratch repo:
 
 ```sh
-rm -rf /tmp/dev-test /tmp/dev-test.worktrees
-rm -rf ~/.dev/projects/dev-test-*
+rm -rf /tmp/fader-test /tmp/fader-test.worktrees
+rm -rf ~/.fader/projects/fader-test-*
 ```
 
-If anything looks off, run `dev doctor` to diagnose lifecycle or backend issues (`dev doctor --fix` applies safe repairs).
+If anything looks off, run `fader doctor` to diagnose lifecycle or backend issues (`fader doctor --fix` applies safe repairs).
 
 ### What you just saw
 
 - **Network approval dialogs:** All worker egress goes through a task-scoped localhost proxy. The first time an agent contacts an unknown host (such as `registry.npmjs.org`), macOS prompts you to allow it for this run, for this task, or globally (`sandbox.allowedHosts` in `config.json`). No response within 60 seconds denies the connection.
 - **No `.env` access:** Workers cannot read `.env` files in worktrees or top-level environment files in read-only context directories.
-- **Cost tracking:** Every headless run records token and cost usage. Run `dev cost` to view totals across projects.
+- **Cost tracking:** Every headless run records token and cost usage. Run `fader cost` to view totals across projects.
 
 ## 4. Connect GitHub, Linear, and 1Password (for PR workflows)
 
 You only need this section when you want workers to read Linear issues, push branches, or open draft PRs.
 
-### Fastest path: `dev init`
+### Fastest path: `fader init`
 
 Run the onboarding wizard once the prerequisites above are installed:
 
 ```sh
-# Detect dependencies and write ~/.dev/config.json. It asks for the
+# Detect dependencies and write ~/.fader/config.json. It asks for the
 # default model/thinking, terminal backend, GitHub/Linear credential
 # source (skip, 1Password op:// refs, or env vars) and APFS clone dirs.
-dev init
+fader init
 
-dev init --yes   # accept the existing/default values non-interactively
+fader init --yes   # accept the existing/default values non-interactively
 ```
 
-The wizard pre-fills every question from your current `~/.dev/config.json`, preserves unrelated fields (`profiles`, `sandbox.allowedHosts`, `prompts`, `execution`, …), writes the file atomically with mode `0600`, and never stores literal secrets. It finishes with `dev doctor` and a two-line next-step hint (`dev spawn` / `dev ui`). If `gh` is configured but the local MITM CA is not trusted, it prints the one-line fix — it never opens a keychain dialog by itself.
+The wizard pre-fills every question from your current `~/.fader/config.json`, preserves unrelated fields (`profiles`, `sandbox.allowedHosts`, `prompts`, `execution`, …), writes the file atomically with mode `0600`, and never stores literal secrets. It finishes with `fader doctor` and a two-line next-step hint (`fader spawn` / `fader ui`). If `gh` is configured but the local MITM CA is not trusted, it prints the one-line fix — it never opens a keychain dialog by itself.
 
 The manual reference below covers the same settings, including 1Password and environment-variable auth.
 
@@ -176,7 +195,7 @@ op item create --category=password --vault=Dev --title=Linear \
 
 Sign in once (`op signin`) so `op read` can resolve references without prompting.
 
-If you prefer environment variables over 1Password, set `DEV_GH_TOKEN` and `DEV_LINEAR_API_KEY` instead and skip the `op://` refs below. Env vars keep secrets in your shell environment; literal values in `config.json` sit on disk in plaintext.
+If you prefer environment variables over 1Password, set `FADER_GH_TOKEN` and `FADER_LINEAR_API_KEY` instead and skip the `op://` refs below. Env vars keep secrets in your shell environment; literal values in `config.json` sit on disk in plaintext.
 
 ### Enable 1Password SSH agent and commit signing
 
@@ -192,7 +211,7 @@ git config --global user.signingkey "$(op read op://Dev/GitHub/ssh-signing-publi
 
 Every signature triggers 1Password approval, and the private key never leaves the app.
 
-### Configure `~/.dev/config.json`
+### Configure `~/.fader/config.json`
 
 ```json
 {
@@ -208,15 +227,15 @@ Every signature triggers 1Password approval, and the private key never leaves th
 }
 ```
 
-- **Tool grants** are enabled by default. Without the two token refs, `gh` runs unauthenticated and Linear calls fail (`dev` logs the exact missing key).
+- **Tool grants** are enabled by default. Without the two token refs, `gh` runs unauthenticated and Linear calls fail (`fader` logs the exact missing key).
 - **Trust the local MITM CA once per machine** so `gh stack` works inside the sandbox:
 
   ```sh
-  dev sandbox trust --install
+  fader sandbox trust --install
   ```
 
-  macOS shows an authorization dialog — approve it; no sudo is needed. `gh` itself works without this step, but `gh stack` (built with Go 1.26) uses the macOS platform verifier, which ignores `SSL_CERT_FILE` and only trusts keychain anchors. The CA is name-constrained to `api.github.com`/`uploads.github.com` and can be revoked with `dev sandbox trust --remove`.
-- **Optional merge policy:** Create `~/.dev/policy.json` to enforce reviews or interactive merges:
+  macOS shows an authorization dialog — approve it; no sudo is needed. `gh` itself works without this step, but `gh stack` (built with Go 1.26) uses the macOS platform verifier, which ignores `SSL_CERT_FILE` and only trusts keychain anchors. The CA is name-constrained to `api.github.com`/`uploads.github.com` and can be revoked with `fader sandbox trust --remove`.
+- **Optional merge policy:** Create `~/.fader/policy.json` to enforce reviews or interactive merges:
 
   ```json
   { "requireReview": true, "forbidYes": true }
@@ -226,11 +245,11 @@ Every signature triggers 1Password approval, and the private key never leaves th
 
 ## Where to go next
 
-- Delegate a task: [`dev spawn`](workflows.md#headless-workers)
+- Delegate a task: [`fader spawn`](workflows.md#headless-workers)
 - Turn Linear issues into PRs: [Linear integration](workflows.md#linear-integration)
 - Run agents in parallel: [Parallel workers](workflows.md#parallel-workers)
 - Automated review: [Review workflow](workflows.md#review-workflow)
-- Interactive dashboard: [`dev ui`](reference.md#observe-and-monitor)
-- Semantic diff walkthroughs: [`dev walkthrough`](workflows.md#semantic-review-walkthroughs)
-- Adversarial verification: [`dev challenge`](workflows.md#adversarial-verification)
+- Interactive dashboard: [`fader ui`](reference.md#observe-and-monitor)
+- Semantic diff walkthroughs: [`fader walkthrough`](workflows.md#semantic-review-walkthroughs)
+- Adversarial verification: [`fader challenge`](workflows.md#adversarial-verification)
 - Monitor and recover: [Execution](execution.md)

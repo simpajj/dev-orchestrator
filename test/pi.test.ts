@@ -61,7 +61,7 @@ test("semver: tested range is inclusive at the minimum and exclusive at the next
 });
 
 test("probe: classifies missing, ok, out_of_range and unparseable output", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-pi-probe-"));
+  const dir = mkdtempSync(join(tmpdir(), "fader-pi-probe-"));
   const previousPath = process.env.PATH;
   const bin = join(dir, "pi");
   try {

@@ -125,7 +125,7 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
       if (!trust.trusted) {
         grants.notes.push(
           `grant gh: the local MITM CA is not trusted by macOS (${trust.detail}) — gh works, but gh-stack ` +
-            `and other Go <1.27 tools will fail with a certificate error. Run: dev sandbox trust --install`,
+            `and other Go <1.27 tools will fail with a certificate error. Run: fader sandbox trust --install`,
         );
       }
     } catch (err) {
@@ -204,7 +204,7 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
     }
     if (mitmTls && caCertPath) {
       // Dummy token so gh attempts the call; the gateway's MITM swaps in the
-      // real Bearer token. The bundle contains the dev CA + macOS system
+      // real Bearer token. The bundle contains the fader CA + macOS system
       // roots: Go >= 1.27 replaces its roots with SSL_CERT_FILE, so a
       // CA-only file would break tunneled (non-MITM) HTTPS. Go < 1.27
       // ignores SSL_CERT_FILE and uses the login-keychain trust instead.
@@ -261,7 +261,7 @@ export async function prepareSandbox(ctx: SandboxLaunchContext): Promise<Prepare
       linearBrokerPort: gw.linearBrokerPort,
       unixSockets: grants?.unixSockets,
       readPaths: grants?.readPaths,
-      deniedReadPaths: [join(homedir(), ".dev")],
+      deniedReadPaths: [join(homedir(), ".fader"), join(homedir(), ".dev")],
       deniedReadPatterns: [WORKTREE_READ_DENY_PATTERN],
       readPathSubpaths: [...new Set(readable)],
       // .env copies in worktrees/snapshots/context dirs are for developers

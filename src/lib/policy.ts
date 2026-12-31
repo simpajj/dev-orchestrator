@@ -1,7 +1,7 @@
 /**
  * Local approval policy for merge operations.
  *
- * Policy is stored in ~/.dev/policy.json. It lets the user declare rules
+ * Policy is stored in ~/.fader/policy.json. It lets the user declare rules
  * that the CLI enforces before a merge, independent of the interactive
  * confirmation prompt.
  */
@@ -17,7 +17,7 @@ export interface ApprovalPolicy {
   /** Refuse merges made with --yes (insist on interactive confirmation). */
   forbidYes?: boolean;
   /** Additional hosts that do not require gateway approval. Kept here for
-   *  visibility; the canonical network allowlist is in ~/.dev/config.json. */
+   *  visibility; the canonical network allowlist is in ~/.fader/config.json. */
   allowedHosts?: string[];
 }
 
@@ -28,7 +28,7 @@ const DEFAULT_POLICY: Required<ApprovalPolicy> = {
 };
 
 function policyPath(): string {
-  return join(process.env.DEV_STATE_ROOT ?? join(homedir(), ".dev"), "policy.json");
+  return join(process.env.FADER_STATE_ROOT ?? join(homedir(), ".fader"), "policy.json");
 }
 
 /** Load policy; missing file means the default (permissive) policy. */

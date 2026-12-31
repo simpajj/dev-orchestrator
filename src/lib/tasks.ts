@@ -37,8 +37,8 @@ export interface CreateTaskOptions {
 /**
  * --base value syntax: a bare ref applies to every repo in the task; a
  * `name:ref` entry scopes a ref to the repo whose directory basename is
- * `name` (e.g. --base core:dev/stack — other repos keep their default merge
- * target). Entries are comma-separated: --base core:dev/x,web-app:dev/y.
+ * `name` (e.g. --base core:fader/stack — other repos keep their default merge
+ * target). Entries are comma-separated: --base core:fader/x,web-app:fader/y.
  * Refs never contain colons (git forbids them), so the first colon always
  * separates scope from ref.
  */
@@ -102,11 +102,11 @@ function reportFetchOutcome(repoRoot: string, outcome: FetchOutcome): void {
 /**
  * Validate, create the worktree + branch, and persist a new task.
  *
- * Existing dev/<slug> branches are adopted, not rejected: a missing worktree
+ * Existing fader/<slug> branches are adopted, not rejected: a missing worktree
  * is checked out from the branch; a worktree already at the standard path is
  * registered as-is. The recorded base is the explicit --base when given, else
  * the merge base with the default merge target. An already-registered task
- * record still fails — callers (dev new) surface that as "already exists".
+ * record still fails — callers (fader new) surface that as "already exists".
  */
 export async function createTask(
   repoRoot: string,
@@ -115,10 +115,10 @@ export async function createTask(
   cloneDirs: readonly string[] = [],
 ): Promise<Task> {
   validateSlug(slug);
-  const branch = `dev/${slug}`;
+  const branch = `fader/${slug}`;
   const worktree = siblingWorktreePath(repoRoot, slug);
 
-  if (findTask(repoRoot, slug)) throw new Error(`task "${slug}" already exists (dev list to see tasks)`);
+  if (findTask(repoRoot, slug)) throw new Error(`task "${slug}" already exists (fader list to see tasks)`);
 
   const branchTaken = await branchExists(repoRoot, branch);
   const worktreeTaken = await worktreePathExists(repoRoot, worktree);
@@ -195,11 +195,11 @@ export async function createTask(
 /**
  * Multi-repo task: one branch + worktree per repo, one task record owned by
  * the primary (first) repo. Base refs may be scoped per repo via
- * `--base <repo>:<ref>` (see parseBaseEntries). Existing dev/<slug> branches
+ * `--base <repo>:<ref>` (see parseBaseEntries). Existing fader/<slug> branches
  * are adopted per repo (worktree checked out or registered as-is). Every
  * repo's resolved base is validated before any mutation — a bad ref fails
  * atomically with a per-repo report instead of leaving earlier repos
- * half-created with no task record for `dev clean` to find. (Residual risk:
+ * half-created with no task record for `fader clean` to find. (Residual risk:
  * a non-base mid-flight failure, e.g. disk full, still leaves earlier
  * worktrees in place.)
  */
@@ -232,7 +232,7 @@ export async function createMultiRepoTask(
   cloneDirs: readonly string[] = [],
 ): Promise<Task> {
   validateSlug(slug);
-  const branch = `dev/${slug}`;
+  const branch = `fader/${slug}`;
   const baseSpecs = parseBaseEntries(base);
 
   // Resolve and classify every repo first — no mutations until all checks

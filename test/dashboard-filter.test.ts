@@ -20,7 +20,7 @@ import { keyToAction } from "../src/lib/dashboard/input.ts";
 function entry(slug: string, repoRoot: string): DashboardEntry {
   const task: Task = {
     id: slug,
-    branch: `dev/${slug}`,
+    branch: `fader/${slug}`,
     worktree: `/tmp/${slug}`,
     base: "main",
     status: "stopped",

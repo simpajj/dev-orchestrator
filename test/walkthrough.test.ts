@@ -79,9 +79,9 @@ function git(cwd: string, args: string[]): string {
 // --- cache invalidation -----------------------------------------------------
 
 test("walkthrough cache: a HEAD SHA change invalidates the cached entry", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-walkthrough-cache-"));
-  const previousState = process.env.DEV_STATE_ROOT;
-  process.env.DEV_STATE_ROOT = join(dir, "state");
+  const dir = mkdtempSync(join(tmpdir(), "fader-walkthrough-cache-"));
+  const previousState = process.env.FADER_STATE_ROOT;
+  process.env.FADER_STATE_ROOT = join(dir, "state");
   try {
     const repo = join(dir, "repo");
     execFileSync("git", ["init", "-q", "-b", "main", repo]);
@@ -89,7 +89,7 @@ test("walkthrough cache: a HEAD SHA change invalidates the cached entry", async 
     git(repo, ["add", "."]);
     git(repo, ["commit", "-q", "-m", "one"]);
 
-    const repoInput = { repoRoot: repo, worktree: repo, branch: "dev/t", base: "main" };
+    const repoInput = { repoRoot: repo, worktree: repo, branch: "fader/t", base: "main" };
     const headA = await collectTaskHeadKey([repoInput]);
     assert.match(headA, /^[0-9a-f]{40}$/);
 
@@ -119,8 +119,8 @@ test("walkthrough cache: a HEAD SHA change invalidates the cached entry", async 
     assert.equal(stale.status, "stale");
     if (stale.status === "stale") assert.equal(stale.entry.head, headA);
   } finally {
-    if (previousState === undefined) delete process.env.DEV_STATE_ROOT;
-    else process.env.DEV_STATE_ROOT = previousState;
+    if (previousState === undefined) delete process.env.FADER_STATE_ROOT;
+    else process.env.FADER_STATE_ROOT = previousState;
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -147,7 +147,7 @@ test("walkthrough cache: multi-repo keys change when any repo moves; unborn is s
 });
 
 test("walkthrough cache: corrupt JSON is reported, never thrown", () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-walkthrough-corrupt-"));
+  const dir = mkdtempSync(join(tmpdir(), "fader-walkthrough-corrupt-"));
   try {
     const file = join(dir, "t.json");
     writeFileSync(file, "{not json");
@@ -236,15 +236,15 @@ test("walkthrough rendering: empty changes and cache prompts stay clean", () => 
 });
 
 test("walkthrough generation: invalid model output falls back to file order", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-walkthrough-generate-"));
-  const previousState = process.env.DEV_STATE_ROOT;
-  process.env.DEV_STATE_ROOT = dir;
+  const dir = mkdtempSync(join(tmpdir(), "fader-walkthrough-generate-"));
+  const previousState = process.env.FADER_STATE_ROOT;
+  process.env.FADER_STATE_ROOT = dir;
   try {
     const repo: CollectedRepoDiff = {
       name: "core",
       repoRoot: "/repo",
       worktree: "/repo",
-      branch: "dev/t",
+      branch: "fader/t",
       base: "main",
       mergeBase: "mb",
       head: "a".repeat(40),
@@ -267,7 +267,7 @@ test("walkthrough generation: invalid model output falls back to file order", as
       },
     });
     // The run dir (and its seeded auth.json) stays under the protected state
-    // tree. Seatbelt denies ~/.dev to every other task; the profile allows
+    // tree. Seatbelt denies ~/.fader to every other task; the profile allows
     // only ancestor metadata for Pi's realpath/lock lstat.
     assert.ok(seenRunDir.startsWith(dir), seenRunDir);
     assert.match(seenRunDir, /\/walkthroughs\/runs\//);
@@ -299,8 +299,8 @@ test("walkthrough generation: invalid model output falls back to file order", as
     assert.equal(valid.walkthrough.steps.length, 2);
     rmSync(seenRunDir, { recursive: true, force: true });
   } finally {
-    if (previousState === undefined) delete process.env.DEV_STATE_ROOT;
-    else process.env.DEV_STATE_ROOT = previousState;
+    if (previousState === undefined) delete process.env.FADER_STATE_ROOT;
+    else process.env.FADER_STATE_ROOT = previousState;
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -328,15 +328,15 @@ test("walkthrough rendering: long paths are clipped so every line fits", () => {
 });
 
 test("walkthrough Q&A: the read-only runner receives the question and diff", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-walkthrough-ask-"));
-  const previousState = process.env.DEV_STATE_ROOT;
-  process.env.DEV_STATE_ROOT = dir;
+  const dir = mkdtempSync(join(tmpdir(), "fader-walkthrough-ask-"));
+  const previousState = process.env.FADER_STATE_ROOT;
+  process.env.FADER_STATE_ROOT = dir;
   try {
     const repo: CollectedRepoDiff = {
       name: "core",
       repoRoot: "/repo",
       worktree: "/repo",
-      branch: "dev/t",
+      branch: "fader/t",
       base: "main",
       mergeBase: "mb",
       head: "a".repeat(40),
@@ -381,17 +381,17 @@ test("walkthrough Q&A: the read-only runner receives the question and diff", asy
     assert.match(failed.error ?? "", /model unavailable/);
     rmSync(seenRunDir, { recursive: true, force: true });
   } finally {
-    if (previousState === undefined) delete process.env.DEV_STATE_ROOT;
-    else process.env.DEV_STATE_ROOT = previousState;
+    if (previousState === undefined) delete process.env.FADER_STATE_ROOT;
+    else process.env.FADER_STATE_ROOT = previousState;
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test("cmdWalkthrough --cached: renders the cache and prompts after HEAD moves", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-walkthrough-cmd-"));
-  const previousState = process.env.DEV_STATE_ROOT;
+  const dir = mkdtempSync(join(tmpdir(), "fader-walkthrough-cmd-"));
+  const previousState = process.env.FADER_STATE_ROOT;
   const previousCwd = process.cwd();
-  process.env.DEV_STATE_ROOT = join(dir, "state");
+  process.env.FADER_STATE_ROOT = join(dir, "state");
   try {
     const repoPath = join(dir, "repo");
     mkdirSync(repoPath);
@@ -443,8 +443,8 @@ test("cmdWalkthrough --cached: renders the cache and prompts after HEAD moves", 
     assert.match(stale, /Press w to regenerate/);
   } finally {
     process.chdir(previousCwd);
-    if (previousState === undefined) delete process.env.DEV_STATE_ROOT;
-    else process.env.DEV_STATE_ROOT = previousState;
+    if (previousState === undefined) delete process.env.FADER_STATE_ROOT;
+    else process.env.FADER_STATE_ROOT = previousState;
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -466,14 +466,14 @@ test("dashboard walkthrough: progress and generation outcomes stay visible", () 
   const fallback = walkthroughRunPresentation(
     {
       stdout: JSON.stringify(fallbackWalkthrough(["src/a.ts"])),
-      stderr: "dev walkthrough: fallback file order shown; nothing was cached\n",
+      stderr: "fader walkthrough: fallback file order shown; nothing was cached\n",
       error: null,
     },
     60,
   );
   assert.equal(fallback.error, null);
   assert.equal(fallback.hold, true, "a fallback warning must survive the 2s refresh");
-  assert.ok(fallback.lines.some((line) => line.includes("! dev walkthrough: fallback")));
+  assert.ok(fallback.lines.some((line) => line.includes("! fader walkthrough: fallback")));
 
   const invalid = walkthroughRunPresentation({ stdout: "not json", stderr: "", error: null }, 60);
   assert.equal(invalid.hold, true);
@@ -484,7 +484,7 @@ test("dashboard walkthrough: progress and generation outcomes stay visible", () 
     60,
   );
   assert.equal(failed.hold, true);
-  assert.match(failed.error ?? "", /dev walkthrough: exit 1/);
+  assert.match(failed.error ?? "", /fader walkthrough: exit 1/);
 
   assert.equal(parseWalkthroughJson(JSON.stringify(sampleWalkthrough())).ok, true);
   assert.equal(parseWalkthroughJson("{}").ok, false);

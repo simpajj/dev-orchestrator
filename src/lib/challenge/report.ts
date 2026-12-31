@@ -30,7 +30,7 @@ export interface ChallengeArtifacts {
 
 /**
  * Strip terminal control sequences from model/source-derived evidence. The
- * artifacts are not rendered by dev today, but users cat them and future
+ * artifacts are not rendered by fader today, but users cat them and future
  * previews must not inherit an ANSI escape injection primitive.
  */
 export function stripTerminalControls(text: string): string {
@@ -60,7 +60,7 @@ export function survivingMutantsJson(mutants: readonly MutantResult[]): string {
   return `${JSON.stringify(redactJsonValue(records), null, 2)}\n`;
 }
 
-/** Render the human-readable challenge report (artifact + dev status target). */
+/** Render the human-readable challenge report (artifact + fader status target). */
 export function renderChallengeReport(artifacts: ChallengeArtifacts): string {
   const summary = summarizeMutants(artifacts.mutants);
   const surviving = survivingMutants(artifacts.mutants);

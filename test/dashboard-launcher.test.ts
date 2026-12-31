@@ -72,14 +72,14 @@ test("launcher: a Linear issue can supply the slug; params and toggles stay inde
   ]);
 });
 
-test("launcher: slug-only headless work and adversarial runs use dev spawn", () => {
+test("launcher: slug-only headless work and adversarial runs use fader spawn", () => {
   assert.deepEqual(
     buildLauncherCommands(answers({ slug: "manual-task", prompt: "Do the thing", adversarial: true })),
     [["spawn", "manual-task", "--prompt", "Do the thing", "--adversarial"]],
   );
 });
 
-test("launcher: interactive mode is dev new followed by dev start", () => {
+test("launcher: interactive mode is fader new followed by fader start", () => {
   assert.deepEqual(
     buildLauncherCommands(answers({ mode: "interactive", slug: "explore-cache" })),
     [
@@ -129,7 +129,7 @@ test("launcher: profile picker metadata is deterministic and exposes params", ()
     profiles: {
       zebra: { prompt: "z" },
       "bug-fix": {
-        promptFile: "~/.dev/profiles/bug-fix.md",
+        promptFile: "~/.fader/profiles/bug-fix.md",
         params: {
           target: { description: "Files to change", default: "src" },
           ticket: { required: true, description: "Linear ticket key" },

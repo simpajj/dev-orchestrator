@@ -22,7 +22,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       { keys: "1/2/3/4, Tab", description: "Switch preview tab" },
       { keys: "/", description: "Filter task slug or repo (Esc clears)" },
       { keys: "h, R", description: "Help / refresh (Esc or q closes)" },
-      { keys: "q, Ctrl-C", description: "Quit dev ui" },
+      { keys: "q, Ctrl-C", description: "Quit fader ui" },
     ],
   },
   {

@@ -30,15 +30,15 @@ interface Fixture {
 }
 
 function fixture(slug = "fix-login"): Fixture {
-  const root = mkdtempSync(join(tmpdir(), "dev-human-input-"));
-  process.env["DEV_STATE_ROOT"] = root;
+  const root = mkdtempSync(join(tmpdir(), "fader-human-input-"));
+  process.env["FADER_STATE_ROOT"] = root;
   const repoRoot = join(root, "repo");
   mkdirSync(repoRoot, { recursive: true });
   const runDir = join(root, "projects", projectKey(repoRoot), "workers", slug, "run-1");
   mkdirSync(runDir, { recursive: true });
   const task: Task = {
     id: slug,
-    branch: `dev/${slug}`,
+    branch: `fader/${slug}`,
     worktree: join(root, `${slug}.worktree`),
     base: "main",
     status: "running",
@@ -165,7 +165,7 @@ test("ask_human blocks until an answer, then returns it as the tool result", asy
   assert.deepEqual(written.options, ["main", "release/2.1"]);
   assert.ok(logs.some((entry) => entry["type"] === "human-input-requested"));
 
-  // The answer file is written by dev answer (or the equivalent delivery);
+  // The answer file is written by fader answer (or the equivalent delivery);
   // the blocked promise resolves only after it appears.
   writeHumanInputAnswer(runDir, {
     requestId: "req-blocking",

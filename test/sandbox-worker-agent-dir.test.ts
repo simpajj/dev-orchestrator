@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { seedWorkerAgentDir } from "../src/lib/sandbox/launch.ts";
 
 function withFixture(fn: (host: string, runDir: string) => void): void {
-  const root = mkdtempSync(join(tmpdir(), "dev-seed-"));
+  const root = mkdtempSync(join(tmpdir(), "fader-seed-"));
   try {
     const host = join(root, "host");
     mkdirSync(host, { recursive: true });

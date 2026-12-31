@@ -84,7 +84,7 @@ test("launcher overlay: param step shows description and default", () => {
   assert.match(text, /default: src/);
 });
 
-test("launcher overlay: confirm shows the exact dev command", () => {
+test("launcher overlay: confirm shows the exact fader command", () => {
   let state = startLauncher(profiles);
   state = press(state, "\r"); // headless
   state = type(state, "ENG-1");
@@ -100,7 +100,7 @@ test("launcher overlay: confirm shows the exact dev command", () => {
   assert.equal(state.step, "confirm");
   const text = plain(launcherFormBody(state, 90));
   assert.match(text, /Ready to launch/);
-  assert.match(text, /\$ dev spawn eng-1-fix --issue ENG-1 --profile bug-fix/);
+  assert.match(text, /\$ fader spawn eng-1-fix --issue ENG-1 --profile bug-fix/);
   assert.match(text, /--param target=src/);
   assert.match(text, /--prompt Fix it/);
 });

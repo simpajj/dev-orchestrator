@@ -48,7 +48,7 @@ test("dashboard keys: tabs switch directly and with Tab", () => {
   assert.deepEqual(keyToAction({ name: "tab" }, "walkthrough"), { type: "tab", tab: "logs" });
 });
 
-test("dashboard keys: action keys dispatch existing dev commands", () => {
+test("dashboard keys: action keys dispatch existing fader commands", () => {
   const expected = {
     a: "attach",
     m: "merge",

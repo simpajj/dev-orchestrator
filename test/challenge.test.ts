@@ -86,7 +86,7 @@ test("challenge worktree: detached at HEAD, removed on success and on error", as
     let created = "";
     await assert.rejects(
       withEphemeralWorktrees(
-        [{ repoRoot: repo, worktree: join(parent, "core.worktrees", "task"), branch: "dev/task" }],
+        [{ repoRoot: repo, worktree: join(parent, "core.worktrees", "task"), branch: "fader/task" }],
         async (worktrees) => {
           created = worktrees[0]!.path;
           assert.ok(existsSync(created));
@@ -359,7 +359,7 @@ test("challenge config and dashboard/status labels surface the verdict", () => {
 
   const task: Task = {
     id: "demo",
-    branch: "dev/demo",
+    branch: "fader/demo",
     worktree: "/tmp/demo",
     base: "main",
     status: "stopped",
@@ -473,13 +473,13 @@ test("challenge evidence strips terminal control sequences", () => {
   assert.match(clean, /okred\s+bell/);
 });
 
-test("dev clean removes the task's challenge artifact tree", async () => {
+test("fader clean removes the task's challenge artifact tree", async () => {
   const parent = realpathSync(mkdtempSync(join(tmpdir(), "challenge-clean-")));
   const stateRoot = realpathSync(mkdtempSync(join(tmpdir(), "challenge-clean-state-")));
-  const previousStateRoot = process.env.DEV_STATE_ROOT;
+  const previousStateRoot = process.env.FADER_STATE_ROOT;
   const previousCwd = process.cwd();
   const previousLog = console.log;
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   console.log = () => {};
   try {
     const repo = initRepo(parent);
@@ -495,8 +495,8 @@ test("dev clean removes the task's challenge artifact tree", async () => {
   } finally {
     console.log = previousLog;
     process.chdir(previousCwd);
-    if (previousStateRoot === undefined) delete process.env.DEV_STATE_ROOT;
-    else process.env.DEV_STATE_ROOT = previousStateRoot;
+    if (previousStateRoot === undefined) delete process.env.FADER_STATE_ROOT;
+    else process.env.FADER_STATE_ROOT = previousStateRoot;
     rmSync(parent, { recursive: true, force: true });
     rmSync(stateRoot, { recursive: true, force: true });
   }

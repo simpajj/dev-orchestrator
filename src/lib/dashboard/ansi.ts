@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 /**
  * ANSI-aware text helpers for the dashboard.
  *
- * Terminal output from `dev diff` / `dev logs` can contain SGR colors. The
+ * Terminal output from `fader diff` / `fader logs` can contain SGR colors. The
  * dashboard measures with Node's stripVTControlCharacters (never a hand-rolled
  * regex) and preserves escape sequences while truncating, so a colored line can
  * never bleed through a pane border. Styled lines are reset before padding.

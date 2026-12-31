@@ -1,5 +1,5 @@
 /**
- * Pure state for the `dev ui` review-fix checklist (the `f` key).
+ * Pure state for the `fader ui` review-fix checklist (the `f` key).
  *
  * The picker lists blocking and minor findings (info findings are never sent
  * to the fix prompt). Every item starts selected; unchecked findings are

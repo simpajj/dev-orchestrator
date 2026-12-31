@@ -49,7 +49,7 @@ function assertNothingCreated(parent: string, stateRoot: string): void {
 test("spawn --dry-run: profile settings are resolved and reported; nothing is created", async () => {
   const parent = mkdtempSync(join(tmpdir(), "spawn-dry-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "spawn-dry-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   writeConfig(stateRoot, {
     defaultModel: "cfg-model",
@@ -71,7 +71,7 @@ test("spawn --dry-run: profile settings are resolved and reported; nothing is cr
   try {
     const logs = await captureLog(() => cmdSpawn({ slug: "dryrun-a", profile: "bug-fix", dryRun: true }));
     const out = logs.join("\n");
-    assert.ok(out.includes("dev spawn (dry run) — nothing will be created and no session started"), out);
+    assert.ok(out.includes("fader spawn (dry run) — nothing will be created and no session started"), out);
     assert.match(out, /task:\s+dryrun-a — NEW \(worktree \+ branch would be created\)/, out);
     assert.match(out, /profile:\s+bug-fix/, out);
     assert.match(out, /prompt:\s+profile prompt \(inline\)/, out);
@@ -83,7 +83,7 @@ test("spawn --dry-run: profile settings are resolved and reported; nothing is cr
     // Profile repos are listed with their planned worktrees.
     assert.ok(out.includes(`core (${core})`), out);
     assert.ok(out.includes(join(parent, "core.worktrees", "dryrun-a")), out);
-    assert.match(out, /branch:\s+dev\/dryrun-a from main/, out);
+    assert.match(out, /branch:\s+fader\/dryrun-a from main/, out);
     // The composed prompt contains the resolved task prompt, the conventions
     // document and the pr closing instruction (closing: "pr").
     assert.ok(out.includes("Fix the login loop"), out);
@@ -91,7 +91,7 @@ test("spawn --dry-run: profile settings are resolved and reported; nothing is cr
     assert.ok(out.includes("create a DRAFT pull request"), out);
     // Nothing was created: no worktree, no branch, no task state, no session.
     assertNothingCreated(parent, stateRoot);
-    assert.equal(git(core, ["branch", "--list", "dev/dryrun-a"]).trim(), "");
+    assert.equal(git(core, ["branch", "--list", "fader/dryrun-a"]).trim(), "");
   } finally {
     process.chdir(prevCwd);
     rmSync(parent, { recursive: true, force: true });
@@ -102,7 +102,7 @@ test("spawn --dry-run: profile settings are resolved and reported; nothing is cr
 test("spawn --dry-run: explicit flags override the profile; --raw drops conventions and closing", async () => {
   const parent = mkdtempSync(join(tmpdir(), "spawn-dry2-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "spawn-dry2-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   const web = initRepo(parent, "web-app");
   writeConfig(stateRoot, {
@@ -157,7 +157,7 @@ test("spawn --dry-run: explicit flags override the profile; --raw drops conventi
 test("spawn --dry-run --issue: resolves the issue, derives the slug, substitutes placeholders", async () => {
   const parent = mkdtempSync(join(tmpdir(), "spawn-dry3-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "spawn-dry3-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
 
   // Fake `linear` CLI on PATH: the exact JSON shape parseIssueJson expects.
@@ -220,7 +220,7 @@ test("spawn --dry-run: unknown placeholders fail the dry run like a real spawn (
     execFileSync("node", [cli, "spawn", "--issue", "ACME-9", "--prompt", "Use {{issues}}", "--dry-run"], {
       cwd: core,
       encoding: "utf8",
-      env: { ...process.env, DEV_STATE_ROOT: stateRoot, PATH: `${shim}:${process.env.PATH}` },
+      env: { ...process.env, FADER_STATE_ROOT: stateRoot, PATH: `${shim}:${process.env.PATH}` },
     });
     status = 0;
   } catch (err) {
@@ -246,9 +246,9 @@ test("spawn --dry-run: the CLI flag resolves and prints without creating anythin
   const stdout = execFileSync("node", [cli, "spawn", "dryrun-cli", "--prompt", "hello", "--dry-run"], {
     cwd: core,
     encoding: "utf8",
-    env: { ...process.env, DEV_STATE_ROOT: stateRoot },
+    env: { ...process.env, FADER_STATE_ROOT: stateRoot },
   });
-  assert.ok(stdout.includes("dev spawn (dry run) — nothing will be created and no session started"), stdout);
+  assert.ok(stdout.includes("fader spawn (dry run) — nothing will be created and no session started"), stdout);
   assert.ok(stdout.includes("hello"), stdout);
   assert.equal(existsSync(join(parent, "core.worktrees")), false);
   assert.equal(existsSync(join(stateRoot, "projects")), false);
@@ -260,7 +260,7 @@ test("spawn --dry-run: the CLI flag resolves and prints without creating anythin
 test("spawn --dry-run: an existing task is reported as reused, with its real worktree", async () => {
   const parent = mkdtempSync(join(tmpdir(), "spawn-dry6-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "spawn-dry6-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   const task = await createTask(core, "dryrun-exists");
 
@@ -271,7 +271,7 @@ test("spawn --dry-run: an existing task is reported as reused, with its real wor
     const out = logs.join("\n");
     assert.match(out, /task:\s+dryrun-exists — EXISTS \(would reuse the task and worktree\)/, out);
     assert.ok(out.includes(task.worktree), out);
-    assert.match(out, /branch:\s+dev\/dryrun-exists from main/, out);
+    assert.match(out, /branch:\s+fader\/dryrun-exists from main/, out);
     // The task record is untouched (still the creation-time state) and no
     // new worktree or run artifacts appeared.
     assert.equal(existsSync(task.worktree), true);
@@ -285,7 +285,7 @@ test("spawn --dry-run: an existing task is reported as reused, with its real wor
 test("spawn --dry-run: parameterized profile reports resolved params and merged allowed hosts", async () => {
   const parent = mkdtempSync(join(tmpdir(), "spawn-dry7-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "spawn-dry7-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   writeConfig(stateRoot, {
     defaultModel: "cfg-model",
@@ -363,7 +363,7 @@ test("spawn --dry-run: missing required param and unknown param fail before crea
       execFileSync("node", [cli, "spawn", "dryrun-bad", "--profile", "pentest", "--dry-run", ...args], {
         cwd: core,
         encoding: "utf8",
-        env: { ...process.env, DEV_STATE_ROOT: stateRoot },
+        env: { ...process.env, FADER_STATE_ROOT: stateRoot },
       });
       return { status: 0, stderr: "" };
     } catch (err) {

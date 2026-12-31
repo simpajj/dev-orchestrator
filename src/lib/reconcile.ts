@@ -21,7 +21,7 @@ function isTerminalOutcome(s: WorkerStatus): s is TerminalOutcome {
  * Safety rules:
  * - orphan sessions are identified, never killed
  * - orphaned test-runner processes are identified; killed only with
- *   killRunners=true (dev doctor --kill-runners) — runners own no durable
+ *   killRunners=true (fader doctor --kill-runners) — runners own no durable
  *   state, and only provably-detached ones (no agent ancestor) are touched
  * - worktrees and branches are never touched
  * - merged tasks are never mutated
@@ -60,7 +60,7 @@ export interface ReconcileResult {
 
 export interface ReconcileOptions {
   fix: boolean;
-  /** Terminate orphaned test-runner processes (dev doctor --kill-runners). */
+  /** Terminate orphaned test-runner processes (fader doctor --kill-runners). */
   killRunners?: boolean;
   /** Only reconcile the task with this id. */
   slug?: string;
@@ -171,7 +171,7 @@ export async function reconcile(opts: ReconcileOptions): Promise<ReconcileResult
             scope: "task",
             taskId: task.id,
             message: `worktree missing: ${r.worktree} (branch ${r.branch} may still exist)`,
-            fix: isMerged ? undefined : "none — run `dev clean " + task.id + "` to drop the task record if desired",
+            fix: isMerged ? undefined : "none — run `fader clean " + task.id + "` to drop the task record if desired",
           });
         }
       }
@@ -461,17 +461,17 @@ export async function reconcile(opts: ReconcileOptions): Promise<ReconcileResult
   // --- orphan sessions (report only; never killed) ---
   for (const s of await snap.sessions()) {
     if (referencedSessions.has(s.sessionId)) continue;
-    if (!s.label.startsWith("dev-")) continue; // not created by this tool
+    if (!s.label.startsWith("fader-")) continue; // not created by this tool
     const slug = s.label.slice(4).replace(/-review$/, "");
     const relation = taskIds.has(slug)
       ? `matches task "${slug}" but a different session id (task was restarted?)`
-      : `label suggests a dev task "${slug}" matching no task record (crashed during creation?)`;
+      : `label suggests a fader task "${slug}" matching no task record (crashed during creation?)`;
     problems.push({
       scope: "session",
       message:
         `orphan session ${s.sessionId} (label ${s.label}, backend ${s.backend}) — ${relation}\n` +
         `    inspect with: ${inspectHint(s.backend, s.sessionId)}\n` +
-        `    remove manually if unwanted: ${killHint(s.backend, s.sessionId)}   (dev doctor never kills)`,
+        `    remove manually if unwanted: ${killHint(s.backend, s.sessionId)}   (fader doctor never kills)`,
     });
   }
 
@@ -493,7 +493,7 @@ export async function reconcile(opts: ReconcileOptions): Promise<ReconcileResult
         message:
           `orphaned test-runner process ${o.pid} (no agent ancestor): ${o.command.slice(0, 100)}` +
           (o.ppid === 1 ? " [reparented to launchd]" : ""),
-        fix: opts.killRunners ? "terminate (SIGTERM → SIGKILL)" : "terminate manually: kill <pid> — or run: dev doctor --kill-runners",
+        fix: opts.killRunners ? "terminate (SIGTERM → SIGKILL)" : "terminate manually: kill <pid> — or run: fader doctor --kill-runners",
         fixed: opts.killRunners && !survived.includes(o.pid) ? true : undefined,
       });
     }

@@ -148,7 +148,7 @@ interface WatchedCommand {
  * request. Returns the request while it exists — the caller must pause all
  * execution-monitor timers and wait. The answer file may already exist while
  * the extension is still clearing the request; in that case the task state
- * was already restored by dev answer, so do not re-mark needs_input.
+ * was already restored by fader answer, so do not re-mark needs_input.
  */
 function pendingHumanInput(
   taskId: string,
@@ -175,7 +175,7 @@ function pendingHumanInput(
   if (pending && !notified.has(request.requestId)) {
     notified.add(request.requestId);
     deps.log(
-      `[supervise] ${taskId}: needs input — ${summarizeQuestion(request.question)} (dev answer ${taskId})`,
+      `[supervise] ${taskId}: needs input — ${summarizeQuestion(request.question)} (fader answer ${taskId})`,
     );
     deps.notify?.(taskId, `needs input — ${summarizeQuestion(request.question)}`);
   }
@@ -412,7 +412,7 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
         if (runtimeClock.pause()) {
           deps.log(
             `[supervise] ${taskId}: execution-monitor timers paused while awaiting human input ` +
-              `(dev answer ${taskId})`,
+              `(fader answer ${taskId})`,
           );
         }
         const wait = await deps.awaitWorkerExit(sessionId, paneId, POLL_SECONDS);
@@ -454,7 +454,7 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
         if (runtimeClock.pause()) {
           deps.log(
             `[supervise] ${taskId}: execution-monitor timers paused while awaiting human input ` +
-              `(dev answer ${taskId})`,
+              `(fader answer ${taskId})`,
           );
         }
         if (wait.kind === "exited") {
@@ -517,7 +517,7 @@ export async function superviseImplRun(taskId: string, deps: SuperviseDeps): Pro
       summary.conventionDeviations = Math.max(summary.conventionDeviations, monitorLogConventionDeviations);
 
       // 2b. Research sub-agents: attribute their token/cost usage to this
-      // parent run so limits, dev cost and dev diff include delegated work.
+      // parent run so limits, fader cost and fader diff include delegated work.
       const subagentUsage = readSubagentUsage(run.dir);
       const snapUsage = engine.snapshot();
       summary.usage = {
@@ -913,8 +913,8 @@ async function performRecovery(
     // the recovery run's extension would append its evidence to the old
     // run's monitor.jsonl where the supervisor is not looking.
     rewriteEnvSh(trustedEnvShPath(newRunDir), {
-      DEV_MONITOR_LOG: join(newRunDir, "monitor.jsonl"),
-      DEV_RUN_DIR: newRunDir,
+      FADER_MONITOR_LOG: join(newRunDir, "monitor.jsonl"),
+      FADER_RUN_DIR: newRunDir,
     });
 
     // 5. Recovery prompt: original task + recovery instructions + evidence
@@ -983,7 +983,7 @@ async function performRecovery(
       if (fresh.status === "starting") fresh.status = "running";
     });
     if (!recorded) {
-      deps.log(`[supervise] ${taskId}: lost the recovery bookkeeping race — task state may need dev doctor`);
+      deps.log(`[supervise] ${taskId}: lost the recovery bookkeeping race — task state may need fader doctor`);
       return false;
     }
     deps.notify?.(taskId, `recovered (${decision.kind}) — fresh session with ${model}`);

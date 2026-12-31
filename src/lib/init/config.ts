@@ -2,10 +2,10 @@ import { isAbsolute, normalize } from "node:path";
 import { CONFIG_DEFAULTS, type Config } from "../config.ts";
 
 /**
- * Pure config-composition rules for `dev init`.
+ * Pure config-composition rules for `fader init`.
  *
  * The command layer asks the questions and performs the atomic write; this
- * module decides what the resulting `~/.dev/config.json` contains. Every
+ * module decides what the resulting `~/.fader/config.json` contains. Every
  * key that init does not own (profiles, sandbox.allowedHosts, prompts,
  * execution, notify, …) is preserved untouched.
  */
@@ -61,7 +61,7 @@ export function assertSecretRef(field: string, value: string | undefined): void 
   if (!isSecretRef(trimmed)) {
     throw new Error(
       `${field} must be a 1Password op:// reference (got a literal value). ` +
-        "Use an op:// ref or the DEV_GH_TOKEN / DEV_LINEAR_API_KEY environment variables — " +
+        "Use an op:// ref or the FADER_GH_TOKEN / FADER_LINEAR_API_KEY environment variables — " +
         "literal secrets are never written to config.json.",
     );
   }
@@ -194,7 +194,7 @@ export function mergeInitConfig(existing: Partial<Config>, answers: InitAnswers)
     }
     merged.sandbox = { ...(existing.sandbox ?? {}), toolGrants: grants };
   } else if (answers.credentialMode === "env") {
-    // Credentials come from DEV_GH_TOKEN / DEV_LINEAR_API_KEY: never keep
+    // Credentials come from FADER_GH_TOKEN / FADER_LINEAR_API_KEY: never keep
     // stale op:// refs that would mask an unset env var. Other grants and
     // network allowlist entries stay as configured.
     const grants = { ...(existing.sandbox?.toolGrants ?? {}) };

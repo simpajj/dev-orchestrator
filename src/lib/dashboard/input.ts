@@ -132,7 +132,7 @@ export function keyToAction(
   }
 
   // The help overlay owns the keyboard until dismissed. `q` closes the
-  // overlay instead of quitting dev ui; Ctrl-C above still exits.
+  // overlay instead of quitting fader ui; Ctrl-C above still exits.
   if (context.helpOpen === true) {
     const dismiss =
       sequence === "\u001b" ||

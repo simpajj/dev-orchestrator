@@ -10,8 +10,8 @@ const run = promisify(execFile);
  *
  * Worktrees never contain untracked files, so `node_modules` means a fresh
  * install per task. When configured (`worktree.cloneDirs` in
- * ~/.dev/config.json, per-profile override `profiles.<name>.cloneDirs`),
- * `dev new` / `dev spawn` clone listed directories from the main repo into
+ * ~/.fader/config.json, per-profile override `profiles.<name>.cloneDirs`),
+ * `fader new` / `fader spawn` clone listed directories from the main repo into
  * each new worktree with `cp -c -R` (macOS APFS clonefile: near-zero cost,
  * no data duplication).
  *
@@ -93,7 +93,7 @@ export function isEnvBlockedPath(norm: string): boolean {
 
 /**
  * Plan which entries would be cloned from repoRoot into worktree. Pure
- * (existsSync only) so `dev new --dry-run` and tests can use it. Invalid and
+ * (existsSync only) so `fader new --dry-run` and tests can use it. Invalid and
  * env-blocked entries are reported as skips with their reason; the plan
  * never throws.
  */
@@ -230,7 +230,7 @@ export interface CloneDryRun {
   problems: CloneSkip[];
 }
 
-/** Summarize a plan for `dev new --dry-run`. */
+/** Summarize a plan for `fader new --dry-run`. */
 export function dryRunCloneSummary(plans: ClonePlan[]): CloneDryRun {
   const would: string[] = [];
   const problems: CloneSkip[] = [];

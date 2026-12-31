@@ -8,8 +8,8 @@ import { TESTED_PI_VERSION_RANGE, type PiVersionResult } from "../src/lib/pi.ts"
 import type { ReconcileResult } from "../src/lib/reconcile.ts";
 
 // Keep the CA trust check out of the machine's real state.
-const stateRoot = mkdtempSync(join(tmpdir(), "dev-doctor-pi-"));
-process.env.DEV_STATE_ROOT = stateRoot;
+const stateRoot = mkdtempSync(join(tmpdir(), "fader-doctor-pi-"));
+process.env.FADER_STATE_ROOT = stateRoot;
 test.after(() => rmSync(stateRoot, { recursive: true, force: true }));
 
 const CLEAN: ReconcileResult = {

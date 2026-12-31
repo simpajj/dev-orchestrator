@@ -234,7 +234,7 @@ test("cloneDirsIntoWorktree: a failed cp warns and continues with the rest", asy
 test("cmdNew --dry-run: reports which directories would be cloned", async () => {
   const parent = mkdtempSync(join(tmpdir(), "clone-dry-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "clone-dry-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   mkdirSync(join(core, "node_modules"), { recursive: true });
   writeFileSync(join(core, "node_modules", "pkg"), "x");
@@ -275,7 +275,7 @@ test("cmdNew --dry-run: reports which directories would be cloned", async () => 
 test("createTask: clones configured dirs into the NEW worktree", async () => {
   const parent = mkdtempSync(join(tmpdir(), "clone-task-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "clone-task-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   mkdirSync(join(core, "node_modules", "leftpad"), { recursive: true });
   writeFileSync(join(core, "node_modules", "leftpad", "index.js"), "module.exports = 1;\n");
@@ -297,7 +297,7 @@ test("createTask: clones configured dirs into the NEW worktree", async () => {
 test("createTask: adopted (already existing) worktrees are not cloned into", async () => {
   const parent = mkdtempSync(join(tmpdir(), "clone-adopt-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "clone-adopt-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const core = initRepo(parent, "core");
   mkdirSync(join(core, "node_modules"), { recursive: true });
   writeFileSync(join(core, "node_modules", "pkg"), "x");
@@ -305,8 +305,8 @@ test("createTask: adopted (already existing) worktrees are not cloned into", asy
   // Pre-register the worktree at the standard path on the standard branch —
   // createTask adopts it in place instead of creating a new worktree.
   const wt = join(parent, "core.worktrees", "adopted-clone");
-  git(core, ["branch", "dev/adopted-clone", "main"]);
-  git(core, ["worktree", "add", "-q", wt, "dev/adopted-clone"]);
+  git(core, ["branch", "fader/adopted-clone", "main"]);
+  git(core, ["worktree", "add", "-q", wt, "fader/adopted-clone"]);
 
   await createTask(core, "adopted-clone", undefined, ["node_modules"]);
   assert.equal(existsSync(join(wt, "node_modules")), false);
@@ -316,8 +316,8 @@ test("createTask: adopted (already existing) worktrees are not cloned into", asy
 });
 
 test("config round-trips worktree.cloneDirs", () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-config-clone-"));
-  process.env.DEV_STATE_ROOT = dir;
+  const dir = mkdtempSync(join(tmpdir(), "fader-config-clone-"));
+  process.env.FADER_STATE_ROOT = dir;
   try {
     saveConfig({
       defaultModel: "m",
@@ -326,7 +326,7 @@ test("config round-trips worktree.cloneDirs", () => {
     });
     assert.deepEqual(loadConfig().worktree?.cloneDirs, ["node_modules", "vendor"]);
   } finally {
-    delete process.env.DEV_STATE_ROOT;
+    delete process.env.FADER_STATE_ROOT;
     rmSync(dir, { recursive: true, force: true });
   }
 });

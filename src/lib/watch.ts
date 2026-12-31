@@ -162,7 +162,7 @@ export async function runWatch(deps: WatchDeps, opts: WatchOptions): Promise<voi
       ev.payload?.session?.session_id ?? ev.payload?.session_id ?? undefined;
     const label = ev.payload?.session?.label;
     if (ev.type === "session_created") {
-      if (label?.startsWith("dev-")) {
+      if (label?.startsWith("fader-")) {
         deps.log(`[watch] session created: ${label}${sessionId ? ` (${sessionId})` : ""}`);
       }
       return;
@@ -177,7 +177,7 @@ export async function runWatch(deps: WatchDeps, opts: WatchOptions): Promise<voi
 }
 
 /**
- * Polling fallback for `dev wait` when event streaming is unavailable
+ * Polling fallback for `fader wait` when event streaming is unavailable
  * (server down, rex wait failed). Same 2s cadence as the previous
  * implementation; injectable for tests.
  */

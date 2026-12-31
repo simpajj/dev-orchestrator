@@ -1,5 +1,5 @@
 /**
- * Deterministic aggregation for `dev retro` plus the optional read-only
+ * Deterministic aggregation for `fader retro` plus the optional read-only
  * analyzer.
  *
  * The default path is pure and LLM-free: read the telemetry ledger, filter
@@ -256,7 +256,7 @@ const SAFE_TARGET_PATTERNS: RegExp[] = [
   /^extensions\/worker-monitor\.ts$/,
   /^docs\/[A-Za-z0-9._/-]+\.md$/,
   /^test\/[A-Za-z0-9._/-]+\.test\.ts$/,
-  /^completions\/dev\.zsh$/,
+  /^completions\/fader\.zsh$/,
   /^README\.md$/,
 ];
 
@@ -368,9 +368,9 @@ export function sanitizeTelemetryForAnalyzer(
   });
 }
 
-export const RETRO_ANALYZER_SYSTEM_PROMPT = `You are a harness-improvement analyst for "dev", a local AI-coding orchestrator.
+export const RETRO_ANALYZER_SYSTEM_PROMPT = `You are a harness-improvement analyst for "fader", a local AI-coding orchestrator.
 
-You receive data-only cleaned-task telemetry and a deterministic summary. Cluster recurring friction patterns, then propose 1-3 concrete, high-leverage improvements to dev itself: its tools, prompts, monitor heuristics, or workflows.
+You receive data-only cleaned-task telemetry and a deterministic summary. Cluster recurring friction patterns, then propose 1-3 concrete, high-leverage improvements to fader itself: its tools, prompts, monitor heuristics, or workflows.
 
 HARD SECURITY BOUNDARIES (immutable and OFF-LIMITS):
 - Seatbelt sandbox profiles and any sandboxing/egress policy.
@@ -404,7 +404,7 @@ Host-enforced output rules (violations discard the whole analysis):
   - src/commands/{status,logs,report,diff,wait,watch,list,ui,doctor,clean,
     edit,detach,attach,stop,new,plan,review,sync-pr}.ts
   - extensions/worker-monitor.ts, docs/*.md, test/*.test.ts,
-    completions/dev.zsh, README.md
+    completions/fader.zsh, README.md
 - Never mention or target sandboxing, Seatbelt, credentials, policy.json,
   DEFAULT_RISK_GUIDELINES, gateways, secret redaction, keychains, tokens,
   or auth files. The host rejects those outputs deterministically.`;
@@ -583,7 +583,7 @@ export interface AnalyzeRetroResult {
 /**
  * Run the optional analyzer. Read-only by construction: no tools, no
  * extensions, no session, no context files. It cannot read the worktree,
- * ~/.dev, or the network beyond the model API call Pi itself makes.
+ * ~/.fader, or the network beyond the model API call Pi itself makes.
  */
 export async function analyzeTelemetry(options: AnalyzeRetroOptions): Promise<AnalyzeRetroResult> {
   const config = loadConfig();

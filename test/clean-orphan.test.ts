@@ -15,7 +15,7 @@ function git(cwd: string, args: string[]): string {
 test("cmdClean: task whose repoRoot (a worktree) was deleted out from under it", async () => {
   const parent = mkdtempSync(join(tmpdir(), "clean-orphan-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "clean-orphan-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const corePath = join(parent, "core");
   mkdirSync(corePath, { recursive: true });
   const core = realpathSync(corePath);
@@ -24,17 +24,17 @@ test("cmdClean: task whose repoRoot (a worktree) was deleted out from under it",
   git(core, ["add", "."]);
   git(core, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"]);
 
-  // A parent task worktree (as `dev new` would create inside core), then a
+  // A parent task worktree (as `fader new` would create inside core), then a
   // child task created from inside it — the child's recorded repoRoot is the
   // parent worktree.
   const wtA = join(parent, "core.worktrees", "parent-task");
-  git(core, ["worktree", "add", "-q", "-b", "dev/parent-task", wtA, "main"]);
+  git(core, ["worktree", "add", "-q", "-b", "fader/parent-task", wtA, "main"]);
   const child = await createTask(wtA, "child-task");
   assert.equal(child.worktree, join(parent, "core.worktrees", "parent-task.worktrees", "child-task"));
 
   // Delete the parent worktree and the child worktree out from under git.
   rmSync(join(parent, "core.worktrees"), { recursive: true, force: true });
-  assert.ok(git(core, ["branch", "--list", "dev/child-task"]), "child branch still registered in core");
+  assert.ok(git(core, ["branch", "--list", "fader/child-task"]), "child branch still registered in core");
 
   // clean used to die here with `spawn git ENOENT` (git spawned with a
   // nonexistent cwd = the deleted repoRoot).
@@ -50,9 +50,9 @@ test("cmdClean: task whose repoRoot (a worktree) was deleted out from under it",
     process.chdir(prevCwd);
   }
   assert.ok(logs.some((l) => /Task child-task removed/.test(l)), logs.join("\n"));
-  assert.equal(git(core, ["branch", "--list", "dev/child-task"]), "", "branch deleted via fallback repo");
+  assert.equal(git(core, ["branch", "--list", "fader/child-task"]), "", "branch deleted via fallback repo");
   assert.equal(findTaskAnywhere("child-task"), undefined, "record removed");
-  assert.ok(git(core, ["branch", "--list", "dev/parent-task"]), "unrelated branch untouched");
+  assert.ok(git(core, ["branch", "--list", "fader/parent-task"]), "unrelated branch untouched");
 
   rmSync(parent, { recursive: true, force: true });
   rmSync(stateRoot, { recursive: true, force: true });

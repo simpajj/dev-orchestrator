@@ -48,7 +48,7 @@ function originWithClone(parent: string): { origin: string; core: string } {
 test("createTask: fetches first; a stale local default base resolves to origin/main", async () => {
   const parent = mkdtempSync(join(tmpdir(), "fetch-default-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "fetch-default-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const { origin, core } = originWithClone(parent);
 
   // A teammate advances origin/main after core was cloned.
@@ -71,27 +71,27 @@ test("createTask: fetches first; a stale local default base resolves to origin/m
 test("createTask: an explicit --base behind its remote resolves to origin/<ref>", async () => {
   const parent = mkdtempSync(join(tmpdir(), "fetch-stack-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "fetch-stack-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const { origin, core } = originWithClone(parent);
   const teammate = join(parent, "teammate");
   git(parent, ["clone", "-q", origin, teammate]);
 
   // The stacked branch exists on origin; core gets a local tracking branch.
-  git(teammate, ["checkout", "-q", "-b", "dev/stack"]);
-  commitAndPush(teammate, "stack-1.txt", "stack one", "dev/stack");
+  git(teammate, ["checkout", "-q", "-b", "fader/stack"]);
+  commitAndPush(teammate, "stack-1.txt", "stack one", "fader/stack");
   git(core, ["fetch", "-q", "origin"]);
-  git(core, ["branch", "dev/stack", "origin/dev/stack"]);
-  git(core, ["branch", "--set-upstream-to=origin/dev/stack", "dev/stack"]);
-  const staleStack = git(core, ["rev-parse", "dev/stack"]);
+  git(core, ["branch", "fader/stack", "origin/fader/stack"]);
+  git(core, ["branch", "--set-upstream-to=origin/fader/stack", "fader/stack"]);
+  const staleStack = git(core, ["rev-parse", "fader/stack"]);
 
-  // Teammate advances origin/dev/stack; core has not fetched since.
-  const latest = commitAndPush(teammate, "stack-2.txt", "stack two", "dev/stack");
+  // Teammate advances origin/fader/stack; core has not fetched since.
+  const latest = commitAndPush(teammate, "stack-2.txt", "stack two", "fader/stack");
 
-  const task = await createTask(core, "fetch-stack-1", "dev/stack");
-  assert.equal(task.base, "origin/dev/stack");
+  const task = await createTask(core, "fetch-stack-1", "fader/stack");
+  assert.equal(task.base, "origin/fader/stack");
   assert.equal(git(task.worktree, ["rev-parse", "HEAD"]), latest);
   assert.notEqual(latest, staleStack);
-  assert.equal(git(core, ["rev-parse", "dev/stack"]), staleStack, "local branch is not moved");
+  assert.equal(git(core, ["rev-parse", "fader/stack"]), staleStack, "local branch is not moved");
 
   rmSync(parent, { recursive: true, force: true });
   rmSync(stateRoot, { recursive: true, force: true });
@@ -100,7 +100,7 @@ test("createTask: an explicit --base behind its remote resolves to origin/<ref>"
 test("createTask: unpushed local commits still win over a behind remote", async () => {
   const parent = mkdtempSync(join(tmpdir(), "fetch-ahead-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "fetch-ahead-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const { origin, core } = originWithClone(parent);
 
   // core's main gains a local commit that origin does not have.
@@ -121,7 +121,7 @@ test("createTask: unpushed local commits still win over a behind remote", async 
 test("createTask: a failed fetch warns and falls back to local refs", async () => {
   const parent = mkdtempSync(join(tmpdir(), "fetch-fail-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "fetch-fail-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
   const { core } = originWithClone(parent);
   git(core, ["remote", "set-url", "origin", join(parent, "missing-origin.git")]);
 
@@ -144,7 +144,7 @@ test("createTask: a failed fetch warns and falls back to local refs", async () =
 test("createMultiRepoTask: every repo is fetched and gets its own fresh base", async () => {
   const parent = mkdtempSync(join(tmpdir(), "fetch-multi-"));
   const stateRoot = mkdtempSync(join(tmpdir(), "fetch-multi-state-"));
-  process.env.DEV_STATE_ROOT = stateRoot;
+  process.env.FADER_STATE_ROOT = stateRoot;
 
   const origins: string[] = [];
   const cores: string[] = [];

@@ -10,28 +10,28 @@ export interface PlanOptions {
 }
 
 /**
- * dev plan <slug> [--edit]: print the plan saved by a plan-only worker
- * (dev spawn --plan), or open it in the user's editor. Editing changes what
- * dev approve pins to the implementation worker's prompt.
+ * fader plan <slug> [--edit]: print the plan saved by a plan-only worker
+ * (fader spawn --plan), or open it in the user's editor. Editing changes what
+ * fader approve pins to the implementation worker's prompt.
  */
 export async function cmdPlan(opts: PlanOptions): Promise<void> {
   const resolution = resolveTask(opts.slug, null);
   if (resolution.kind !== "found") fail(resolutionError(opts.slug, resolution)!);
   const { task } = resolution;
   if (!task.plan) {
-    fail(`task "${task.id}" has no plan — spawn it with --plan first (dev spawn ${task.id} --plan --prompt ...)`);
+    fail(`task "${task.id}" has no plan — spawn it with --plan first (fader spawn ${task.id} --plan --prompt ...)`);
   }
   const planFile = task.plan.file;
   if (!existsSync(planFile)) {
     fail(
       `plan file missing: ${planFile}` +
         (task.status === "running" || task.status === "starting"
-          ? " — the planning worker may still be running (dev status)"
-          : " — the planning run may have failed; dev retry re-runs it"),
+          ? " — the planning worker may still be running (fader status)"
+          : " — the planning run may have failed; fader retry re-runs it"),
     );
   }
   if (opts.edit === true) {
-    const editor = process.env.DEV_EDITOR ?? process.env.VISUAL ?? process.env.EDITOR ?? "vi";
+    const editor = process.env.FADER_EDITOR ?? process.env.VISUAL ?? process.env.EDITOR ?? "vi";
     const result = spawnSync(editor, [planFile], { stdio: "inherit" });
     if (result.error) {
       fail(`cannot launch editor "${editor}": ${result.error.message}`);

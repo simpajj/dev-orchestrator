@@ -18,10 +18,10 @@ export interface ChallengeOptions {
 }
 
 /**
- * dev challenge: try to break the implementation and prove whether its tests
+ * fader challenge: try to break the implementation and prove whether its tests
  * are real. Runs diff-scoped mutation testing and an adversarial
  * attack/matrix pass in disposable detached worktrees, then records the
- * verdict on the task for dev status / dev ui / retry --from-challenge.
+ * verdict on the task for fader status / fader ui / retry --from-challenge.
  */
 export async function cmdChallenge(opts: ChallengeOptions): Promise<void> {
   const resolution = resolveTask(opts.slug, await repoRootFrom(process.cwd()));
@@ -34,11 +34,11 @@ export async function cmdChallenge(opts: ChallengeOptions): Promise<void> {
   if (task.status === "running" || task.status === "starting") {
     fail(
       `worker for "${task.id}" is still active — wait for it to finish ` +
-        `(dev wait ${task.id}) or stop it before challenging`,
+        `(fader wait ${task.id}) or stop it before challenging`,
     );
   }
   if (task.status === "needs_input") {
-    fail(`worker for "${task.id}" is waiting for input — run: dev answer ${task.id} "<response>"`);
+    fail(`worker for "${task.id}" is waiting for input — run: fader answer ${task.id} "<response>"`);
   }
 
   const result = await runChallenge({
@@ -78,7 +78,7 @@ export async function cmdChallenge(opts: ChallengeOptions): Promise<void> {
   const fixable = result.verdict !== "survived";
   info(
     fixable
-      ? `Next: dev retry ${task.id} --from-challenge`
-      : `Next: dev merge ${task.id} (or keep reviewing)`,
+      ? `Next: fader retry ${task.id} --from-challenge`
+      : `Next: fader merge ${task.id} (or keep reviewing)`,
   );
 }

@@ -7,7 +7,7 @@
  * The extension therefore writes `input-request.json` there and blocks; the
  * detached supervisor (outside the sandbox) notices it, persists the pending
  * question on the task record, transitions the task to `needs_input`, sends
- * the notification, and pauses execution-monitor timers. `dev answer` writes
+ * the notification, and pauses execution-monitor timers. `fader answer` writes
  * `input-answer.json` into the same run directory and clears the task state.
  * The extension polls for the answer and returns it as the tool result.
  *
@@ -35,7 +35,7 @@ export interface HumanInputRequest {
   askedAt: string;
 }
 
-/** What `dev answer` writes for the waiting worker. */
+/** What `fader answer` writes for the waiting worker. */
 export interface HumanInputAnswer {
   requestId: string;
   response: string;
@@ -175,7 +175,7 @@ function waitForAbortableSleep(ms: number, signal: AbortSignal | undefined): Pro
 }
 
 /**
- * Block until `dev answer` writes a matching answer, or the signal aborts.
+ * Block until `fader answer` writes a matching answer, or the signal aborts.
  * Returns null on abort. Never throws for missing files; malformed files are
  * ignored so a partial write can never satisfy the wrong question.
  */

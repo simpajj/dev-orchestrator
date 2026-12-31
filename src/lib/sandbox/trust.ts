@@ -4,9 +4,9 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import {
-  DEV_CA_COMMON_NAME,
-  devCaCertPath,
-  ensureDevCa,
+  FADER_CA_COMMON_NAME,
+  faderCaCertPath,
+  ensureFaderCa,
   generateTaskCert,
 } from "./ca.ts";
 import { GH_CREDENTIAL_HOST, GH_UPLOADS_HOST } from "./gateway.ts";
@@ -53,11 +53,11 @@ function isAuthCancelled(text: string): boolean {
 /**
  * Ground-truth trust check: ask the same platform verifier Go < 1.27 uses
  * (Security.framework, via `security verify-cert`) to validate a fresh leaf
- * signed by the dev CA. This covers both install mechanisms (user keychain
+ * signed by the fader CA. This covers both install mechanisms (user keychain
  * trust settings) and catches expired/broken CAs.
  */
 export async function verifyPlatformTrust(leafCertPem: string): Promise<{ trusted: boolean; detail: string }> {
-  const dir = mkdtempSync(join(tmpdir(), "dev-trust-check-"));
+  const dir = mkdtempSync(join(tmpdir(), "fader-trust-check-"));
   const leaf = join(dir, "leaf.pem");
   writeFileSync(leaf, leafCertPem, { mode: 0o600 });
   try {
@@ -84,12 +84,12 @@ export async function verifyPlatformTrust(leafCertPem: string): Promise<{ truste
 }
 
 /**
- * Is the dev CA currently trusted for SSL by this user? Generates a fresh
+ * Is the fader CA currently trusted for SSL by this user? Generates a fresh
  * leaf and asks the platform verifier — no reliance on parsing trust dumps.
  * A missing CA means "not installed yet" (it is created on first use).
  */
-export async function devCaTrustStatus(): Promise<TrustStatus> {
-  const caPath = devCaCertPath();
+export async function faderCaTrustStatus(): Promise<TrustStatus> {
+  const caPath = faderCaCertPath();
   if (!existsSync(caPath)) {
     return {
       installed: false,
@@ -114,7 +114,7 @@ function installFailure(err: unknown): Error {
   const text = failureText(err);
   if (isAuthCancelled(text)) {
     return new Error(
-      "macOS canceled the trust authorization. Run `dev sandbox trust --install` from a Terminal window " +
+      "macOS canceled the trust authorization. Run `fader sandbox trust --install` from a Terminal window " +
         "and approve the dialog (Touch ID or your password). No sudo is needed.",
     );
   }
@@ -124,13 +124,13 @@ function installFailure(err: unknown): Error {
 }
 
 /**
- * Install (once) the dev CA as a user-domain SSL trust root. This is the only
+ * Install (once) the fader CA as a user-domain SSL trust root. This is the only
  * step in the gh grant that needs human approval; it is done once per
  * machine, not per task.
  */
-export async function installDevCaTrust(): Promise<TrustStatus> {
-  const ca = await ensureDevCa();
-  const before = await devCaTrustStatus();
+export async function installFaderCaTrust(): Promise<TrustStatus> {
+  const ca = await ensureFaderCa();
+  const before = await faderCaTrustStatus();
   if (before.installed) return before;
   try {
     await run(
@@ -141,7 +141,7 @@ export async function installDevCaTrust(): Promise<TrustStatus> {
   } catch (err) {
     throw installFailure(err);
   }
-  const after = await devCaTrustStatus();
+  const after = await faderCaTrustStatus();
   if (!after.installed) {
     throw new Error(
       `trust settings were written but the platform verifier still rejects the CA (${after.detail}). ` +
@@ -153,11 +153,11 @@ export async function installDevCaTrust(): Promise<TrustStatus> {
 
 /**
  * Revoke the trust settings and remove the cert from the login keychain.
- * The CA key material under ~/.dev/tls is left in place (delete it manually
+ * The CA key material under ~/.fader/tls is left in place (delete it manually
  * for a full reset; the next spawn then generates a fresh CA).
  */
-export async function removeDevCaTrust(): Promise<{ removed: boolean; detail: string }> {
-  const certPath = devCaCertPath();
+export async function removeFaderCaTrust(): Promise<{ removed: boolean; detail: string }> {
+  const certPath = faderCaCertPath();
   if (!existsSync(certPath)) {
     return { removed: false, detail: "no local MITM CA exists — nothing to remove" };
   }
@@ -169,7 +169,7 @@ export async function removeDevCaTrust(): Promise<{ removed: boolean; detail: st
     const text = failureText(err);
     if (isAuthCancelled(text)) {
       throw new Error(
-        "macOS canceled the authorization. Run `dev sandbox trust --remove` from a Terminal window " +
+        "macOS canceled the authorization. Run `fader sandbox trust --remove` from a Terminal window " +
           "and approve the dialog to revoke the CA trust.",
       );
     }
@@ -177,14 +177,14 @@ export async function removeDevCaTrust(): Promise<{ removed: boolean; detail: st
     // the certificate itself.
   }
   try {
-    await run("security", ["delete-certificate", "-c", DEV_CA_COMMON_NAME, "-t", loginKeychainPath()], {
+    await run("security", ["delete-certificate", "-c", FADER_CA_COMMON_NAME, "-t", loginKeychainPath()], {
       timeout: 60_000,
     });
     removed = true;
   } catch {
     // cert absent, or trust settings already removed — nothing else to do
   }
-  const after = await devCaTrustStatus();
+  const after = await faderCaTrustStatus();
   return {
     removed,
     detail: after.installed

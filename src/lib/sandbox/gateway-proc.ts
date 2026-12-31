@@ -88,7 +88,7 @@ export async function spawnGatewayDetached(
     stdio: withSecrets ? ["pipe", "ignore", "ignore"] : "ignore",
     // The approval dialog is only shown when the orchestrator spawned the
     // gateway (a user is watching). Manual gateway runs fail closed.
-    env: { ...process.env, DEV_SANDBOX_APPROVE: "true" },
+    env: { ...process.env, FADER_SANDBOX_APPROVE: "true" },
   });
   child.unref();
   // One-time stdin handshake: the child reads a single JSON blob at startup

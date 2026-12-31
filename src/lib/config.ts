@@ -50,7 +50,7 @@ export interface ExecutionLimits {
   maxEstimatedCostUsd: number | null;
 }
 
-/** Adversarial challenge settings (dev challenge / dev spawn --adversarial). */
+/** Adversarial challenge settings (fader challenge / fader spawn --adversarial). */
 export interface ChallengeConfig {
   /** Maximum diff-scoped mutants to try per challenge (default 25). */
   maxMutants?: number;
@@ -86,7 +86,7 @@ export interface ExecutionConfig {
   limits?: Partial<ExecutionLimits>;
   /** Read-only research sub-agents (subagent_research tool). */
   subagent?: SubagentConfig;
-  /** Adversarial verification (dev challenge). */
+  /** Adversarial verification (fader challenge). */
   challenge?: ChallengeConfig;
 }
 
@@ -104,13 +104,13 @@ export interface Config {
      * model: gh auth is injected by the gateway's TLS-interception MITM and
      * linear by the localhost GraphQL broker; workers hold no credentials.
      * Secret refs (`op://…` read via the 1Password CLI) go in
-     * toolGrants.ghToken / toolGrants.linearToken; DEV_GH_TOKEN /
-     * DEV_LINEAR_API_KEY env vars override them.
+     * toolGrants.ghToken / toolGrants.linearToken; FADER_GH_TOKEN /
+     * FADER_LINEAR_API_KEY env vars override them.
      */
     toolGrants?: ToolGrants;
   };
   /**
-   * Terminal backend for sessions created by dev start/spawn. "auto" picks
+   * Terminal backend for sessions created by fader start/spawn. "auto" picks
    * rex when its server is reachable, else tmux; see lib/backends/index.ts.
    */
   terminal?: {
@@ -118,7 +118,7 @@ export interface Config {
   };
   /**
    * Completion notifications (terminal bell + macOS notification via
-   * osascript) from dev watch/wait and the review supervisor. Default: on.
+   * osascript) from fader watch/wait and the review supervisor. Default: on.
    */
   notify?: boolean;
   /**
@@ -146,7 +146,7 @@ export interface Config {
   /**
    * Worktree-creation behavior: untracked directories APFS-cloned
    * (`cp -c -R`) from the main repo into each new worktree created by
-   * `dev new` / `dev spawn` — e.g. ["node_modules"] avoids a fresh install
+   * `fader new` / `fader spawn` — e.g. ["node_modules"] avoids a fresh install
    * per task. Relative paths inside the repo only; env-protected paths
    * (.env*) are never cloned. See lib/clone-dirs.ts. Default: [].
    */
@@ -154,7 +154,7 @@ export interface Config {
     cloneDirs?: string[];
   };
   /**
-   * Named workflow profiles for `dev spawn --profile <name>`: presets for
+   * Named workflow profiles for `fader spawn --profile <name>`: presets for
    * repos, prompt template, closing instruction, review opt-in and model.
    * Explicit CLI flags override profile values. See docs/workflows.md "Profiles".
    */
@@ -197,7 +197,7 @@ export interface ProfileConfig {
   /** Path to a prompt template file. Mutually exclusive with prompt. */
   promptFile?: string;
   /**
-   * Custom template parameters for `dev spawn --param <key>=<value>`.
+   * Custom template parameters for `fader spawn --param <key>=<value>`.
    * Declared params may be required and/or provide a default. The reserved
    * --issue placeholders (issue, title, slug, linearBranch) are rejected.
    */
@@ -215,7 +215,7 @@ export interface ProfileConfig {
   review?: boolean;
   /**
    * Plan-first execution (like --plan): the spawn produces a reviewable plan
-   * and stops — a human approves with dev approve before implementation.
+   * and stops — a human approves with fader approve before implementation.
    */
   plan?: boolean;
   /**
@@ -224,7 +224,7 @@ export interface ProfileConfig {
    * the closing instruction is forced to "none".
    */
   readOnly?: boolean;
-  /** Run dev challenge automatically when implementation completes. */
+  /** Run fader challenge automatically when implementation completes. */
   adversarial?: boolean;
   /** Default model override for tasks spawned with this profile. */
   model?: string;
@@ -238,7 +238,7 @@ export interface ProfileConfig {
   cloneDirs?: string[];
 }
 
-/** Built-in config defaults (no file overrides). Exported for `dev init`. */
+/** Built-in config defaults (no file overrides). Exported for `fader init`. */
 export const CONFIG_DEFAULTS: Readonly<Config> = {
   defaultModel: "z-ai/glm-5.3-flash",
   defaultThinking: "max",
@@ -342,7 +342,7 @@ export function resolveCloneDirs(config: Config, profile?: { cloneDirs?: string[
 }
 
 function globalConfigPath(): string {
-  return join(process.env.DEV_STATE_ROOT ?? join(homedir(), ".dev"), "config.json");
+  return join(process.env.FADER_STATE_ROOT ?? join(homedir(), ".fader"), "config.json");
 }
 
 /** Exposed for tests and for callers that need the path. */
@@ -350,7 +350,7 @@ export function configPath(): string {
   return globalConfigPath();
 }
 
-/** Load config: built-in defaults, overridden by ~/.dev/config.json if present. */
+/** Load config: built-in defaults, overridden by ~/.fader/config.json if present. */
 export function loadConfig(): Config {
   try {
     const raw = JSON.parse(readFileSync(globalConfigPath(), "utf8")) as Partial<Config>;
@@ -360,7 +360,7 @@ export function loadConfig(): Config {
     // network allowlist and missing tool grants (gateways 403 all egress,
     // tokens never resolve). Never silent.
     console.error(
-      `[dev config] ${globalConfigPath()} unreadable — using defaults. ` +
+      `[fader config] ${globalConfigPath()} unreadable — using defaults. ` +
         `Fix or remove it: ${err instanceof Error ? err.message : String(err)}`,
     );
     return { ...DEFAULTS };
@@ -369,7 +369,7 @@ export function loadConfig(): Config {
 
 /**
  * Save config atomically: tmp file in the same directory, fsync, rename.
- * Creates ~/.dev if needed. Never leaves a partial config file.
+ * Creates ~/.fader if needed. Never leaves a partial config file.
  */
 export function saveConfig(config: Config): void {
   const path = globalConfigPath();

@@ -5,15 +5,15 @@
  * worker children, vitest), the run outlives the agent — the agent is
  * stopped, crashes, or its bash tool times out and the kill misses piped
  * children. On macOS orphans reparent to launchd (pid 1) and burn CPU
- * forever; real cases have survived for days (see `dev doctor`).
+ * forever; real cases have survived for days (see `fader doctor`).
  *
  * Detection is ancestry-based, not name-based: a runner process is
  * orphaned only when its ancestor chain reaches pid 1 without passing
- * through a live agent process (pi, the dev CLI, a workflow supervisor).
+ * through a live agent process (pi, the fader CLI, a workflow supervisor).
  * A runner under a live session is never reported — agents are allowed
  * to run slow suites.
  *
- * Killing is always opt-in (dev doctor --kill-runners). Test runners own
+ * Killing is always opt-in (fader doctor --kill-runners). Test runners own
  * no durable state, so SIGTERM → SIGKILL is safe; sessions, worktrees
  * and branches are never touched.
  */
@@ -33,7 +33,7 @@ export const RUNNER_PATTERN =
 
 /**
  * Agent-side processes that make a runner "owned": pi (interactive or worker)
- * and the dev CLI itself (incl. workflow supervisors).
+ * and the fader CLI itself (incl. workflow supervisors).
  */
 function ownedByAgent(command: string): boolean {
   const tokens = command.split(/[\s/]+/);
@@ -42,9 +42,9 @@ function ownedByAgent(command: string): boolean {
       t === "pi" ||
       t === "pi-coding-agent" ||
       t === "cli.ts" ||
-      t === "bin/dev" ||
+      t === "bin/fader" ||
       t === "_workflow-supervisor" ||
-      t.startsWith("dev."),
+      t.startsWith("fader."),
   );
 }
 

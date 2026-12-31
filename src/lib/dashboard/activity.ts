@@ -12,7 +12,7 @@ import {
 
 /**
  * In-dashboard command activity: a scrollback-style modal for a dispatched
- * `dev` command. The TTY layer streams child output into this pure state so
+ * `fader` command. The TTY layer streams child output into this pure state so
  * the dashboard never has to leave the alternate screen to show progress.
  */
 export type ActivityStatus = "running" | "done" | "failed" | "cancelled";
@@ -213,5 +213,5 @@ export function activityHint(activity: CommandActivity): string {
 
 /** Small helper for the activity title from a command argv. */
 export function activityCommandLine(args: readonly string[]): string {
-  return `$ dev ${args.join(" ")}`;
+  return `$ fader ${args.join(" ")}`;
 }

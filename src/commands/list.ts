@@ -11,7 +11,7 @@ export interface ListOptions {
 
 /**
  * Global task list: scans every project's state file under the state root,
- * so cross-repo work is visible from anywhere. `dev list <pattern>` filters
+ * so cross-repo work is visible from anywhere. `fader list <pattern>` filters
  * by task id substring.
  */
 export async function cmdList(opts: ListOptions = {}): Promise<void> {
@@ -20,7 +20,7 @@ export async function cmdList(opts: ListOptions = {}): Promise<void> {
   try {
     entries = readdirSync(projectsDir);
   } catch {
-    info("No tasks yet. Create one with: dev new <slug>");
+    info("No tasks yet. Create one with: fader new <slug>");
     return;
   }
 
@@ -51,7 +51,7 @@ export async function cmdList(opts: ListOptions = {}): Promise<void> {
   }
 
   if (rows.length === 0 && corrupt.length === 0) {
-    info("No tasks. Create one with: dev new <slug>");
+    info("No tasks. Create one with: fader new <slug>");
     return;
   }
 
@@ -63,5 +63,5 @@ export async function cmdList(opts: ListOptions = {}): Promise<void> {
     ),
   );
   for (const c of corrupt) {
-    info(`⚠ ${c}  (run: dev doctor)`);
+    info(`⚠ ${c}  (run: fader doctor)`);
   }}

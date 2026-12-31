@@ -21,7 +21,7 @@ test("dashboard empty state: 0 tasks is a centered home panel with launch CTAs",
   assert.equal(lines.length, 16);
   for (const line of lines) assert.equal(visibleLength(line), 90);
   const text = plain(lines);
-  assert.match(text, /Welcome to dev ui/);
+  assert.match(text, /Welcome to fader ui/);
   assert.match(text, /\[n\] Start a new task \(Linear issue or prompt\)/);
   assert.match(text, /\[h\] View all shortcuts/);
 
@@ -42,7 +42,7 @@ test("dashboard empty state: an active filter with no matches offers Esc to clea
   const text = plain(lines);
   assert.match(text, /No tasks matching "missing"/);
   assert.match(text, /\[Esc\] Clear filter/);
-  assert.doesNotMatch(text, /Welcome to dev ui/);
+  assert.doesNotMatch(text, /Welcome to fader ui/);
 });
 
 test("dashboard empty state: short terminals keep the calls to action", () => {

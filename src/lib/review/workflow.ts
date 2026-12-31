@@ -25,7 +25,7 @@ import {
  *   the supervisor).
  * - failed/interrupted/unknown impl outcomes never trigger review.
  * - A review that fails or is interrupted stays failed; retries are
- *   explicit (dev review --retry).
+ *   explicit (fader review --retry).
  */
 
 export interface WorkflowResult {
@@ -73,7 +73,7 @@ export interface WorkflowDeps {
   monitorImpl?(taskId: string): Promise<{ status: string; reason?: string } | null>;
   /**
    * Optional adversarial challenge after a completed implementation and
-   * before the review launches (dev spawn --adversarial). Failures are
+   * before the review launches (fader spawn --adversarial). Failures are
    * logged by the implementation; they never block the review.
    */
   runAdversarial?(taskId: string, task: Task): Promise<void>;
@@ -191,7 +191,7 @@ export function latestOutcomeOf(task: Task, role: "implementation" | "review"): 
   return runs.at(-1)?.outcome ?? null;
 }
 
-/** Result of the manual review-override claim (dev review --force). */
+/** Result of the manual review-override claim (fader review --force). */
 export type ForceClaimResult =
   | { ok: true; /** true: the task had no workflow record — one was created. */ created: boolean }
   | { ok: false; reason: string };
@@ -199,7 +199,7 @@ export type ForceClaimResult =
 /** A worker run entry as persisted on the task record. */
 export type TaskWorkerRun = NonNullable<Task["workers"]>[number];
 
-/** Result of the manual review restart claim (`dev review --restart`). */
+/** Result of the manual review restart claim (`fader review --restart`). */
 export type RestartClaimResult =
   | {
       ok: true;
@@ -245,14 +245,14 @@ export function forceReviewClaim(task: Task): ForceClaimResult {
         };
       },
     );
-    return created ? { ok: true, created: true } : { ok: false, reason: "workflow state changed concurrently; check dev status" };
+    return created ? { ok: true, created: true } : { ok: false, reason: "workflow state changed concurrently; check fader status" };
   }
   const wf = task.workflow;
-  if (wf.stage === "done") return { ok: false, reason: 'workflow already done — use "dev review <slug> --restart"' };
-  if (wf.reviewStatus === "running") return { ok: false, reason: 'review already running — use "dev review <slug> --restart" to replace it' };
-  if (wf.reviewStatus === "starting") return { ok: false, reason: 'review launch already in progress — use "dev review <slug> --restart" to replace it' };
-  if (wf.reviewStatus === "failed") return { ok: false, reason: 'review failed — use "dev review <slug> --retry"' };
-  if (wf.reviewStatus === "skipped") return { ok: false, reason: 'review skipped — use "dev review <slug> --restart"' };
+  if (wf.stage === "done") return { ok: false, reason: 'workflow already done — use "fader review <slug> --restart"' };
+  if (wf.reviewStatus === "running") return { ok: false, reason: 'review already running — use "fader review <slug> --restart" to replace it' };
+  if (wf.reviewStatus === "starting") return { ok: false, reason: 'review launch already in progress — use "fader review <slug> --restart" to replace it' };
+  if (wf.reviewStatus === "failed") return { ok: false, reason: 'review failed — use "fader review <slug> --retry"' };
+  if (wf.reviewStatus === "skipped") return { ok: false, reason: 'review skipped — use "fader review <slug> --restart"' };
   const mutated = mutateTaskIf(
     root,
     task.id,
@@ -266,7 +266,7 @@ export function forceReviewClaim(task: Task): ForceClaimResult {
       };
     },
   );
-  return mutated ? { ok: true, created: false } : { ok: false, reason: "workflow state changed concurrently; check dev status" };
+  return mutated ? { ok: true, created: false } : { ok: false, reason: "workflow state changed concurrently; check fader status" };
 }
 
 /**
@@ -312,7 +312,7 @@ export function restartReviewClaim(task: Task): RestartClaimResult {
       };
     },
   );
-  if (!mutated) return { ok: false, reason: `task "${task.id}" disappeared; check dev status` };
+  if (!mutated) return { ok: false, reason: `task "${task.id}" disappeared; check fader status` };
   return {
     ok: true,
     created,
@@ -322,7 +322,7 @@ export function restartReviewClaim(task: Task): RestartClaimResult {
   };
 }
 
-/** Run the workflow to a terminal state (supervisor / dev wait). */
+/** Run the workflow to a terminal state (supervisor / fader wait). */
 export async function runWorkflow(taskId: string, deps: WorkflowDeps): Promise<WorkflowResult> {
   for (;;) {
     const task = deps.loadTask(taskId);

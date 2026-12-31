@@ -18,8 +18,8 @@ import {
 } from "../trusted.ts";
 
 /**
- * Review worker launch — shared by the detached supervisor, `dev wait`
- * (workflow mode), and `dev doctor --fix`. The persisted stage gate
+ * Review worker launch — shared by the detached supervisor, `fader wait`
+ * (workflow mode), and `fader doctor --fix`. The persisted stage gate
  * (reviewStatus starting/running) keeps concurrent callers safe;
  * launchReview is called only after the gate has been flipped atomically.
  */
@@ -82,9 +82,9 @@ export async function launchReviewWorker(task: Task): Promise<void> {
     {
       // Review workers have no grants, but the launcher env (telemetry and
       // version-check disabled) must still apply to every pi invocation.
-      // DEV_RUN_DIR keeps RUN_CACHE in the worker-writable run dir now that
+      // FADER_RUN_DIR keeps RUN_CACHE in the worker-writable run dir now that
       // events live in the trusted tree.
-      env: { ...sandbox.env, DEV_RUN_DIR: runDir },
+      env: { ...sandbox.env, FADER_RUN_DIR: runDir },
     },
   );
   const workerArgs = [
@@ -101,7 +101,7 @@ export async function launchReviewWorker(task: Task): Promise<void> {
   let sessionId = task.sessionId;
   let anchor: string | undefined = task.shellPaneId;
   if (!sessionId || !(await backend.sessionAlive(sessionId))) {
-    const created = await backend.newSession(`dev-${task.id}-review`, primary.worktree, "Workspace");
+    const created = await backend.newSession(`fader-${task.id}-review`, primary.worktree, "Workspace");
     sessionId = created.sessionId;
     anchor = created.shellPaneId;
   }

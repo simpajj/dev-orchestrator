@@ -6,7 +6,7 @@ import { validatePatches, validateWalkthrough } from "./validate.ts";
 
 export const WALKTHROUGH_CACHE_VERSION = 1;
 
-/** Per-project walkthrough cache (~/.dev/projects/<repo-key>/walkthroughs). */
+/** Per-project walkthrough cache (~/.fader/projects/<repo-key>/walkthroughs). */
 export function walkthroughsDir(repoRoot: string): string {
   return join(projectDir(repoRoot), "walkthroughs");
 }

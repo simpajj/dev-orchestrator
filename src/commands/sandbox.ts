@@ -1,5 +1,5 @@
-import { devCaCertPath } from "../lib/sandbox/ca.ts";
-import { devCaTrustStatus, installDevCaTrust, removeDevCaTrust } from "../lib/sandbox/trust.ts";
+import { faderCaCertPath } from "../lib/sandbox/ca.ts";
+import { faderCaTrustStatus, installFaderCaTrust, removeFaderCaTrust } from "../lib/sandbox/trust.ts";
 import { fail, info } from "../lib/ui.ts";
 
 export interface SandboxTrustOptions {
@@ -9,7 +9,7 @@ export interface SandboxTrustOptions {
 }
 
 /**
- * dev sandbox trust — manage the machine-local MITM CA used by the gh grant.
+ * fader sandbox trust — manage the machine-local MITM CA used by the gh grant.
  *
  * Workers never see the GitHub token: the gateway terminates TLS for
  * api.github.com/uploads.github.com and injects the Authorization header.
@@ -25,7 +25,7 @@ export async function cmdSandboxTrust(opts: SandboxTrustOptions): Promise<void> 
     info("Installing the local MITM CA as a user SSL trust root…");
     info("macOS will show an authorization dialog — approve it (no sudo needed).");
     try {
-      const status = await installDevCaTrust();
+      const status = await installFaderCaTrust();
       info(`✔ local MITM CA is trusted (${status.caPath})`);
       info("  gh-stack and other Go <1.27 tools now accept gateway-intercepted GitHub traffic.");
       info("  Restart any running workers/gateways to pick up the current leaf certificate.");
@@ -37,9 +37,9 @@ export async function cmdSandboxTrust(opts: SandboxTrustOptions): Promise<void> 
 
   if (opts.remove) {
     try {
-      const result = await removeDevCaTrust();
+      const result = await removeFaderCaTrust();
       info(result.removed ? `✔ ${result.detail}` : `ℹ ${result.detail}`);
-      info("  The CA key stays at " + devCaCertPath().replace(/dev-ca\.pem$/, "") + " — delete it for a full reset.");
+      info("  The CA key stays at " + faderCaCertPath().replace(/fader-ca\.pem$/, "") + " — delete it for a full reset.");
       info("  Restart running workers: their gateways still serve leaves from the old CA.");
       return;
     } catch (err) {
@@ -47,7 +47,7 @@ export async function cmdSandboxTrust(opts: SandboxTrustOptions): Promise<void> 
     }
   }
 
-  const status = await devCaTrustStatus();
+  const status = await faderCaTrustStatus();
   if (opts.json) {
     info(JSON.stringify(status));
     return;
@@ -55,12 +55,12 @@ export async function cmdSandboxTrust(opts: SandboxTrustOptions): Promise<void> 
   if (status.installed) {
     info(`✔ local MITM CA is trusted (${status.caPath})`);
     info("  gh-stack and other Go <1.27 tools accept gateway-intercepted GitHub traffic.");
-    info("  Remove with: dev sandbox trust --remove");
+    info("  Remove with: fader sandbox trust --remove");
   } else {
     info(`⚠ local MITM CA is NOT trusted (${status.detail})`);
     info("  gh works (Go >= 1.27 reads SSL_CERT_FILE), but gh-stack — which ships Go 1.26 —");
     info("  will fail with \"certificate is not trusted\" inside the sandbox.");
-    info("  Fix once per machine: dev sandbox trust --install");
+    info("  Fix once per machine: fader sandbox trust --install");
     info("  (macOS shows an authorization dialog; no sudo needed.)");
   }
 }

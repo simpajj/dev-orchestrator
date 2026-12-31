@@ -16,7 +16,7 @@ import type { Config } from "../src/lib/config.ts";
 import { validateSlug } from "../src/lib/tasks.ts";
 
 // A captured (trimmed) `linear issue view --json` payload from linear-cli
-// 3.1.0 — the shape dev parses. Large comment bodies are never touched.
+// 3.1.0 — the shape fader parses. Large comment bodies are never touched.
 const LINEAR_ISSUE_JSON = `{
   "identifier": "ACME-1",
   "title": "List all transactions",
@@ -46,7 +46,7 @@ test("parseIssueJson: missing identifier throws (unexpected CLI shape), branchNa
 test("slugFromIssue: flat Linear branch names pass through as the task slug", () => {
   const slug = slugFromIssue({ identifier: "ACME-1", title: "List all transactions", branchName: "acme-1-list-all-transactions" });
   assert.equal(slug, "acme-1-list-all-transactions");
-  // must satisfy dev's slug charset — the real validation createTask applies
+  // must satisfy fader's slug charset — the real validation createTask applies
   assert.doesNotThrow(() => validateSlug(slug));
 });
 
@@ -93,7 +93,7 @@ test("resolveProfile: applies defaults and tilde-expands repo paths and promptFi
     profiles: {
       "bug-fix": {
         repos: ["~/projects/core", "~/projects/web-app"],
-        promptFile: "~/.dev/profiles/bug-fix.md",
+        promptFile: "~/.fader/profiles/bug-fix.md",
       },
     },
   };

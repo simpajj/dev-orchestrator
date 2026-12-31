@@ -10,14 +10,14 @@ import {
 } from "../src/lib/audit.ts";
 
 test("audit: append, read, and verify a single entry", () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-audit-"));
-  process.env.DEV_STATE_ROOT = dir;
+  const dir = mkdtempSync(join(tmpdir(), "fader-audit-"));
+  process.env.FADER_STATE_ROOT = dir;
   try {
     const entry = appendMergeAudit({
       ts: new Date().toISOString(),
       taskId: "task-1",
       repoRoot: "/tmp/repo",
-      branch: "dev/task-1",
+      branch: "fader/task-1",
       target: "main",
       commits: ["abc123"],
       approvedBy: "user",
@@ -33,20 +33,20 @@ test("audit: append, read, and verify a single entry", () => {
     assert.equal(verify.valid, true);
     assert.equal(verify.count, 1);
   } finally {
-    delete process.env.DEV_STATE_ROOT;
+    delete process.env.FADER_STATE_ROOT;
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test("audit: hash chain links consecutive entries", () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-audit-"));
-  process.env.DEV_STATE_ROOT = dir;
+  const dir = mkdtempSync(join(tmpdir(), "fader-audit-"));
+  process.env.FADER_STATE_ROOT = dir;
   try {
     const first = appendMergeAudit({
       ts: new Date().toISOString(),
       taskId: "task-1",
       repoRoot: "/tmp/repo",
-      branch: "dev/task-1",
+      branch: "fader/task-1",
       target: "main",
       commits: ["abc123"],
       approvedBy: "user",
@@ -55,7 +55,7 @@ test("audit: hash chain links consecutive entries", () => {
       ts: new Date().toISOString(),
       taskId: "task-2",
       repoRoot: "/tmp/repo",
-      branch: "dev/task-2",
+      branch: "fader/task-2",
       target: "main",
       commits: ["def456"],
       approvedBy: "yes-flag",
@@ -67,20 +67,20 @@ test("audit: hash chain links consecutive entries", () => {
     assert.equal(verify.valid, true);
     assert.equal(verify.count, 2);
   } finally {
-    delete process.env.DEV_STATE_ROOT;
+    delete process.env.FADER_STATE_ROOT;
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test("audit: tampering is detected", () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-audit-"));
-  process.env.DEV_STATE_ROOT = dir;
+  const dir = mkdtempSync(join(tmpdir(), "fader-audit-"));
+  process.env.FADER_STATE_ROOT = dir;
   try {
     appendMergeAudit({
       ts: new Date().toISOString(),
       taskId: "task-1",
       repoRoot: "/tmp/repo",
-      branch: "dev/task-1",
+      branch: "fader/task-1",
       target: "main",
       commits: ["abc123"],
       approvedBy: "user",
@@ -95,7 +95,7 @@ test("audit: tampering is detected", () => {
     assert.equal(verify.valid, false);
     assert.equal(verify.firstBadIndex, 0);
   } finally {
-    delete process.env.DEV_STATE_ROOT;
+    delete process.env.FADER_STATE_ROOT;
     rmSync(dir, { recursive: true, force: true });
   }
 });

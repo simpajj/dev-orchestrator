@@ -72,7 +72,7 @@ async function excludeFromStaging(repoRoot: string, files: string[]): Promise<vo
   }
   const lines: string[] = [];
   for (const f of files) {
-    const marker = `# added by dev-orchestrator (worktree env file, do not commit): ${f}`;
+    const marker = `# added by fader (worktree env file, do not commit): ${f}`;
     if (current.includes(marker)) continue;
     lines.push(marker, f);
   }

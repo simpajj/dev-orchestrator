@@ -54,7 +54,7 @@ export interface WalkthroughCacheEntry extends WalkthroughData {
   patches?: WalkthroughPatch[];
 }
 
-/** One repo's diff slice, gathered exactly like `dev diff <slug>`. */
+/** One repo's diff slice, gathered exactly like `fader diff <slug>`. */
 export interface CollectedRepoDiff {
   /** Directory basename, used in the prompt and fallback headings. */
   name: string;

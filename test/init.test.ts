@@ -33,8 +33,8 @@ const OK_PROBE: EnvironmentProbe = {
   ghVersion: "gh version 2.62.0",
   opVersion: "2.30.0",
   typescriptLanguageServer: true,
-  devGhToken: false,
-  devLinearApiKey: false,
+  faderGhToken: false,
+  faderLinearApiKey: false,
 };
 
 const MISSING_PROBE: EnvironmentProbe = {
@@ -46,8 +46,8 @@ const MISSING_PROBE: EnvironmentProbe = {
   openRouterEnv: false,
   openRouterStored: false,
   typescriptLanguageServer: false,
-  devGhToken: false,
-  devLinearApiKey: false,
+  faderGhToken: false,
+  faderLinearApiKey: false,
 };
 
 const BASE_ANSWERS: InitAnswers = {
@@ -59,27 +59,27 @@ const BASE_ANSWERS: InitAnswers = {
 };
 
 function withStateRoot<T>(fn: (root: string) => T): T {
-  const root = mkdtempSync(join(tmpdir(), "dev-init-test-"));
-  const previous = process.env.DEV_STATE_ROOT;
-  process.env.DEV_STATE_ROOT = root;
+  const root = mkdtempSync(join(tmpdir(), "fader-init-test-"));
+  const previous = process.env.FADER_STATE_ROOT;
+  process.env.FADER_STATE_ROOT = root;
   try {
     return fn(root);
   } finally {
-    if (previous === undefined) delete process.env.DEV_STATE_ROOT;
-    else process.env.DEV_STATE_ROOT = previous;
+    if (previous === undefined) delete process.env.FADER_STATE_ROOT;
+    else process.env.FADER_STATE_ROOT = previous;
     rmSync(root, { recursive: true, force: true });
   }
 }
 
 async function withStateRootAsync<T>(fn: (root: string) => Promise<T>): Promise<T> {
-  const root = mkdtempSync(join(tmpdir(), "dev-init-test-"));
-  const previous = process.env.DEV_STATE_ROOT;
-  process.env.DEV_STATE_ROOT = root;
+  const root = mkdtempSync(join(tmpdir(), "fader-init-test-"));
+  const previous = process.env.FADER_STATE_ROOT;
+  process.env.FADER_STATE_ROOT = root;
   try {
     return await fn(root);
   } finally {
-    if (previous === undefined) delete process.env.DEV_STATE_ROOT;
-    else process.env.DEV_STATE_ROOT = previous;
+    if (previous === undefined) delete process.env.FADER_STATE_ROOT;
+    else process.env.FADER_STATE_ROOT = previous;
     rmSync(root, { recursive: true, force: true });
   }
 }
@@ -113,15 +113,15 @@ test("init environment: required and optional checks, install commands", () => {
     "gh",
     "op",
     "tls",
-    "dev-gh-token",
-    "dev-linear-key",
+    "fader-gh-token",
+    "fader-linear-key",
   ]) {
     assert.ok(keys.includes(key), `missing environment check: ${key}`);
   }
 
   const report = renderEnvironmentReport(checks);
   assert.match(report, /Environment/);
-  assert.match(report, /Missing required — install, then re-run dev init:/);
+  assert.match(report, /Missing required — install, then re-run fader init:/);
   assert.match(report, /npm install -g --ignore-scripts @earendil-works\/pi-coding-agent/);
   assert.match(report, /brew install tmux/);
   assert.match(report, /export OPENROUTER_API_KEY=/);
@@ -313,7 +313,7 @@ test("init non-TTY guard: refuses cleanly without --yes", async () => {
         },
       },
     ),
-    /dev init needs an interactive terminal.*--yes/,
+    /fader init needs an interactive terminal.*--yes/,
   );
 });
 

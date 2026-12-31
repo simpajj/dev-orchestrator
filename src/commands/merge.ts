@@ -36,7 +36,7 @@ export async function cmdMerge(opts: MergeOptions): Promise<void> {
   if (!repoRoot) fail("not inside a git repository (run from your project, or use --repo)");
 
   const task: Task | undefined = findTask(repoRoot, opts.slug) ?? findTaskAnywhere(opts.slug);
-  if (!task) fail(`no task "${opts.slug}" (dev list to see tasks)`);
+  if (!task) fail(`no task "${opts.slug}" (fader list to see tasks)`);
 
   const repos = reposOf(task, repoRoot);
 

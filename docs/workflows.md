@@ -4,21 +4,21 @@ Delegate work to background workers, turn Linear issues into pull requests, run 
 
 ## Headless workers
 
-`dev spawn` runs Pi in JSON mode, streams events into the pane, and exits when the run finishes. The default closing instruction asks the worker to commit with `git add -A && git commit` and stop; a profile's `closing: "pr"` pushes and opens draft pull requests instead. Whether a worker can push at all depends on the `gh` tool grant and the token's write access — workers never see credentials; pushes authenticate orchestrator-side.
+`fader spawn` runs Pi in JSON mode, streams events into the pane, and exits when the run finishes. The default closing instruction asks the worker to commit with `git add -A && git commit` and stop; a profile's `closing: "pr"` pushes and opens draft pull requests instead. Whether a worker can push at all depends on the `gh` tool grant and the token's write access — workers never see credentials; pushes authenticate orchestrator-side.
 
 Workers branch from the default merge target, or from `--base` when supplied. New task worktrees are created after a best-effort fetch of each repo's remotes: a local base branch that is behind its remote-tracking counterpart forks from the remote ref instead (for example `main` → `origin/main`), while unpushed local commits still win. A failed fetch (offline) warns and falls back to local refs.
 
 ```sh
-dev spawn fix-login --prompt-file prompts/login.md
+fader spawn fix-login --prompt-file prompts/login.md
 
 # Each worker gets its own worktree, branch, and session.
-dev spawn bug-1 --prompt "Fix the off-by-one in quota.ts and add a test."
-dev spawn bug-2 --prompt "Fix the stale cache in user.ts."
+fader spawn bug-1 --prompt "Fix the off-by-one in quota.ts and add a test."
+fader spawn bug-2 --prompt "Fix the stale cache in user.ts."
 
-dev status --deep
-dev wait bug-1
-dev diff bug-1
-dev merge bug-1 --yes
+fader status --deep
+fader wait bug-1
+fader diff bug-1
+fader merge bug-1 --yes
 ```
 
 Workers can be merged independently when their changes do not overlap.
@@ -32,16 +32,16 @@ exposes an `ask_human(question, context?, options?)` tool that blocks the
 run until a human answers:
 
 ```sh
-# The worker is blocked at status needs_input; dev status/watch/ui show it.
-dev status
-dev watch
-dev ui                     # press A on the selected task
+# The worker is blocked at status needs_input; fader status/watch/ui show it.
+fader status
+fader watch
+fader ui                     # press A on the selected task
 
 # Deliver an answer — the blocked tool call resumes immediately.
-dev answer fix-login "Keep the legacy field; add a migration later."
+fader answer fix-login "Keep the legacy field; add a migration later."
 
 # Omit the response for an interactive prompt (numbered options included).
-dev answer fix-login
+fader answer fix-login
 ```
 
 When the tool is called, the extension writes the request into the
@@ -50,13 +50,13 @@ sandbox-writable worker run directory. The detached supervisor then:
 - persists the question, context and options on the task record in
   `tasks.json` and transitions the status to `needs_input`;
 - sends a macOS notification with the task slug and question summary
-  (respecting `notify` in `~/.dev/config.json`);
+  (respecting `notify` in `~/.fader/config.json`);
 - pauses execution-monitor timers (`PauseClock` excludes the waiting time
   from run limits and resets command-backstop windows). A blocked question
   is not a stall: no recovery, backstop, stall warning or budget limit can
   fire while the human is thinking.
 
-`dev answer` writes the response to the run directory, clears `needsInput`
+`fader answer` writes the response to the run directory, clears `needsInput`
 and restores `running`; the extension reads the answer and returns it as
 the tool result. If monitoring is disabled (`--monitor=off`), `ask_human`
 still works — only the monitor pause machinery is absent. If the worker is
@@ -71,18 +71,18 @@ denied for writes by the macOS Seatbelt sandbox. No commits are created and
 no pull request is opened.
 
 ```sh
-dev spawn auth-audit --read-only \
+fader spawn auth-audit --read-only \
   --prompt "Audit the authentication flow for authorization bypasses."
 
 # The read-only run appends report conventions instead of the commit/PR
 # conventions. Its final assistant response is saved verbatim to:
-#   ~/.dev/projects/<repo-key>/reports/auth-audit.md
-dev report auth-audit
+#   ~/.fader/projects/<repo-key>/reports/auth-audit.md
+fader report auth-audit
 ```
 
 `--read-only` implies `closing: "none"`. Report conventions come from
 `DEFAULT_REPORT_CONVENTIONS` in `src/lib/conventions.ts` and can be replaced with
-`prompts.report` in `~/.dev/config.json`, using the same precedence as
+`prompts.report` in `~/.fader/config.json`, using the same precedence as
 `prompts.commit` and `prompts.pullRequest`. They ask for the verdict first,
 exact `file:line` evidence, a compact table for 3+ findings, and a final
 `## Scope and gaps` section. A task prompt or profile that specifies another
@@ -104,12 +104,12 @@ A profile makes the flow repeatable:
 ```
 
 ```sh
-dev spawn auth-audit --profile security-audit
-dev wait auth-audit
-dev report auth-audit
+fader spawn auth-audit --profile security-audit
+fader wait auth-audit
+fader report auth-audit
 ```
 
-Failed read-only runs re-run read-only with `dev retry`. `dev report` prints
+Failed read-only runs re-run read-only with `fader retry`. `fader report` prints
 the saved Markdown report; it fails until the run completes or when the run
 produced no final text. Read-only cannot be combined with `--plan`.
 
@@ -120,23 +120,23 @@ changes — deserve a reviewable plan before any code is written. `--plan`
 (or `plan: true` in a profile) runs the worker plan-first:
 
 ```sh
-dev spawn big-refactor --plan --prompt "Split auth.ts into modules."
+fader spawn big-refactor --plan --prompt "Split auth.ts into modules."
 
 # The planning worker runs READ-ONLY: the sandbox denies writes to the
 # worktree, so nothing can be committed or edited. Its final response —
 # a concise Markdown plan with files to touch, key invariants, edge cases
 # and risk notes — is saved to:
-#   ~/.dev/projects/<repo-key>/plans/big-refactor.md
+#   ~/.fader/projects/<repo-key>/plans/big-refactor.md
 # and the task stops at status awaiting_approval.
 
-dev status big-refactor --deep
-dev plan big-refactor            # read the plan
-dev plan big-refactor --edit     # or adjust it in your editor
+fader status big-refactor --deep
+fader plan big-refactor            # read the plan
+fader plan big-refactor --edit     # or adjust it in your editor
 
-dev approve big-refactor         # implement the (possibly edited) plan
+fader approve big-refactor         # implement the (possibly edited) plan
 ```
 
-`dev approve` transitions the task out of `awaiting_approval` and spawns
+`fader approve` transitions the task out of `awaiting_approval` and spawns
 the implementation worker with the plan pinned to its prompt: the original
 task prompt, then the plan's full text, then the usual conventions and
 closing instruction. The planning run's model, thinking level and profile
@@ -144,10 +144,10 @@ are reused, so the approved worker behaves like the spawn you originally
 asked for.
 
 The gate is human: nothing is committed and no implementation starts until
-you approve. Failed planning runs re-run as plan runs (`dev retry`); a
-completed plan waits for approval. Approval is atomic — concurrent `dev
+you approve. Failed planning runs re-run as plan runs (`fader retry`); a
+completed plan waits for approval. Approval is atomic — concurrent `fader
 approve` invocations cannot double-spawn — and if the launch fails before
-any resource is created, the task stays awaiting approval and `dev approve`
+any resource is created, the task stays awaiting approval and `fader approve`
 can be re-run. Plan-first composes with profiles (a profile with `plan:
 true` plans every spawn; `--plan` on the command line always wins) and with
 `--review` (the review launches after the approved implementation
@@ -155,21 +155,21 @@ completes).
 
 ## Profiles
 
-A profile is a named workflow preset in `~/.dev/config.json` that turns a
+A profile is a named workflow preset in `~/.fader/config.json` that turns a
 repeatable headless flow into one command:
 
 ```sh
-dev spawn --issue acme-123 --profile bug-fix
+fader spawn --issue acme-123 --profile bug-fix
 ```
 
 ```jsonc
-// ~/.dev/config.json (profile shown with all fields; every field is
+// ~/.fader/config.json (profile shown with all fields; every field is
 // optional and explicit CLI flags win over profile values)
 {
   "profiles": {
     "bug-fix": {
       "repos": ["~/projects/core", "~/projects/web-app"],
-      "promptFile": "~/.dev/profiles/bug-fix.md",
+      "promptFile": "~/.fader/profiles/bug-fix.md",
       "closing": "pr",
       "review": false,
       "adversarial": false,
@@ -188,9 +188,9 @@ dev spawn --issue acme-123 --profile bug-fix
 | `sandbox.allowedHosts` | Additional exact network destinations for tasks spawned with this profile, unioned with the global `sandbox.allowedHosts`. Supports `{{param}}` interpolation; wildcards are rejected. |
 | `closing` | Closing instruction appended after the conventions document: `commit` (default) commits and stops; `pr` commits, pushes and opens **draft** pull requests; `none` omits the closing (the profile's prompt handles closure itself). `readOnly: true` forces `none`. |
 | `review` | Opt into the implementation → review workflow (like `--review`). |
-| `plan` | Plan-first execution (like `--plan`): the spawn produces a reviewable plan and stops at `awaiting_approval`; `dev approve` implements it. |
+| `plan` | Plan-first execution (like `--plan`): the spawn produces a reviewable plan and stops at `awaiting_approval`; `fader approve` implements it. |
 | `readOnly` | Read-only investigation/audit run (like `--read-only`): worktree writes denied, report conventions instead of commit/PR conventions, final response saved under `reports/`. Implies `closing: "none"`. |
-| `adversarial` | Run `dev challenge` automatically after a successful implementation (like `--adversarial`). |
+| `adversarial` | Run `fader challenge` automatically after a successful implementation (like `--adversarial`). |
 | `model` / `thinking` | Defaults for tasks spawned with this profile. |
 | `cloneDirs` | Untracked directories APFS-cloned into new worktrees (overrides `worktree.cloneDirs`). See [Reference](reference.md#configjson). |
 
@@ -230,7 +230,7 @@ and unknown keys fail rather than being silently ignored. `--param` without
 ```
 
 ```sh
-dev spawn api-pentest --profile pentest --param port=4199 \
+fader spawn api-pentest --profile pentest --param port=4199 \
   --param scope="tenant isolation"
 ```
 
@@ -245,14 +245,14 @@ Local Docker Compose pentest loop:
 2. Spawn the read-only profile against it:
 
    ```sh
-   dev spawn api-pentest --profile pentest --param port=4199
+   fader spawn api-pentest --profile pentest --param port=4199
    ```
 
 3. Wait for the worker, read the report, then tear the stack down:
 
    ```sh
-   dev wait api-pentest
-   dev report api-pentest
+   fader wait api-pentest
+   fader report api-pentest
    docker compose -f .dev/docker-compose.pentest.yml down -v
    ```
 
@@ -267,8 +267,8 @@ placeholders still fail the spawn. The same values interpolate into
 global `sandbox.allowedHosts` for this task only. Wildcards and malformed
 host/port strings are rejected.
 
-Resolved params are persisted on the task record. `dev retry` (and
-`dev approve` for plan-first tasks) reuses them automatically, so a failed
+Resolved params are persisted on the task record. `fader retry` (and
+`fader approve` for plan-first tasks) reuses them automatically, so a failed
 pentest run needs no repeated `--param` flags.
 
 ## Linear integration
@@ -306,12 +306,12 @@ Create one task per repo. `--repo` selects the project where the task lives; it 
 
 ```sh
 # Task 1: fix-api in core. Its worktree is ~/projects/core.worktrees/fix-api.
-dev --repo ~/projects/core spawn fix-api --prompt-file prompts/api.md
+fader --repo ~/projects/core spawn fix-api --prompt-file prompts/api.md
 
 # Task 2: fix-ui in web-app. --context adds the other worktree path to the
 # prompt as a read-only reference. This worker can read API shapes but cannot
 # modify the core worktree.
-dev --repo ~/projects/web-app spawn fix-ui --prompt-file prompts/ui.md \
+fader --repo ~/projects/web-app spawn fix-ui --prompt-file prompts/ui.md \
   --context ~/projects/core.worktrees/fix-api
 ```
 
@@ -319,7 +319,7 @@ Run the first task before the second so the referenced worktree exists. Review, 
 
 If a worker needs to build against an unreleased sibling (for example, with `npm install file:~/projects/core.worktrees/fix-api`), put the setup instructions in its prompt. It can install the dependency in its own worktree without modifying the other repo.
 
-Commands such as `dev diff`, `dev merge`, and `dev start` search all project state directories for a task. If a slug is ambiguous, specify `--repo`.
+Commands such as `fader diff`, `fader merge`, and `fader start` search all project state directories for a task. If a slug is ambiguous, specify `--repo`.
 
 ## Multiple repositories
 
@@ -330,13 +330,13 @@ Task state is stored per repo. Use the global `--repo` flag to target a project.
 Pass a colon-separated `--repos` list, with the primary repo first. One agent works through the repos in order and receives a workspace map and per-repo commit instructions.
 
 ```sh
-dev spawn fix-login --repos ~/projects/core:~/projects/web-app \
+fader spawn fix-login --repos ~/projects/core:~/projects/web-app \
   --prompt-file prompts/login.md
 
-dev wait fix-login
-dev diff fix-login
-dev merge fix-login --yes
-dev clean fix-login --yes
+fader wait fix-login
+fader diff fix-login
+fader merge fix-login --yes
+fader clean fix-login --yes
 ```
 
 The first repo is where the agent starts and the first one merged. Put dependencies first (for example, `core` before `web-app`).
@@ -348,65 +348,65 @@ All repos are validated before any worktrees are created. In an interactive sess
 In a multi-repo task a stacked branch often exists in only one repo. Scope a `--base` ref to a repo by its directory basename; repos without a match keep their default merge target:
 
 ```sh
-dev new acme-1234-move-totals-to-sql \
+fader new acme-1234-move-totals-to-sql \
   --repos ~/projects/core:~/projects/web-app \
-  --base core:dev/acme-1200-update-dashboard-values
+  --base core:fader/acme-1200-update-dashboard-values
 ```
 
-Comma-separate entries to scope several repos (`--base core:dev/x,web-app:dev/y`). Every repo's resolved base is validated before any worktree is created — an invalid ref fails atomically with a per-repo report instead of leaving earlier worktrees half-created with no task record for `dev clean` to find. Each repo is fetched first (best-effort); scoped local branches that are behind their remote counterparts resolve to `<remote>/<ref>`.
+Comma-separate entries to scope several repos (`--base core:fader/x,web-app:fader/y`). Every repo's resolved base is validated before any worktree is created — an invalid ref fails atomically with a per-repo report instead of leaving earlier worktrees half-created with no task record for `fader clean` to find. Each repo is fetched first (best-effort); scoped local branches that are behind their remote counterparts resolve to `<remote>/<ref>`.
 
 ### Empty (no-commit) repos
 
-A repo with no commits (`git init` only — unborn HEAD, no refs) has nothing to base a branch on, so `dev new` creates its worktree as an orphan: the `dev/<slug>` branch starts empty and gets its history from the first commit made in the worktree. The task record marks the repo `unborn` and its base names the not-yet-existing default branch. An explicit `--base` targeting an empty repo is rejected atomically — no ref can exist in it.
+A repo with no commits (`git init` only — unborn HEAD, no refs) has nothing to base a branch on, so `fader new` creates its worktree as an orphan: the `fader/<slug>` branch starts empty and gets its history from the first commit made in the worktree. The task record marks the repo `unborn` and its base names the not-yet-existing default branch. An explicit `--base` targeting an empty repo is rejected atomically — no ref can exist in it.
 
 ### Adopting existing branches
 
-`dev new` adopts an existing `dev/<slug>` branch instead of failing: a missing worktree is checked out from the branch, and a worktree already at the standard path is registered as-is. The recorded diff base is the explicit `--base` when given, otherwise the merge base with the default merge target (pass `--base` explicitly for stacked branches). Re-running `dev new` for an already-registered task reports it instead of erroring. This also recovers partial multi-repo runs: an orphan branch in one repo is adopted while missing branches are created fresh in the others.
+`fader new` adopts an existing `fader/<slug>` branch instead of failing: a missing worktree is checked out from the branch, and a worktree already at the standard path is registered as-is. The recorded diff base is the explicit `--base` when given, otherwise the merge base with the default merge target (pass `--base` explicitly for stacked branches). Re-running `fader new` for an already-registered task reports it instead of erroring. This also recovers partial multi-repo runs: an orphan branch in one repo is adopted while missing branches are created fresh in the others.
 
-Merges run sequentially and stop on the first failure. If the second repo conflicts, the first remains merged and the conflict must be resolved manually. If a worker fails partway through, earlier repos may be committed while later ones are incomplete. `dev diff` shows each repo's state.
+Merges run sequentially and stop on the first failure. If the second repo conflicts, the first remains merged and the conflict must be resolved manually. If a worker fails partway through, earlier repos may be committed while later ones are incomplete. `fader diff` shows each repo's state.
 
 ## Review workflow
 
-Use `--review` with `dev spawn` or `dev start` to run implementation followed by automated review.
+Use `--review` with `fader spawn` or `fader start` to run implementation followed by automated review.
 
 - Review starts only when implementation is classified as `completed`. For `spawn`, that is when the worker exits; for `start`, it is when you exit Pi.
-- A detached supervisor launches the reviewer. An atomic compare-and-swap under the state lock prevents duplicate launches after repeated events, restarts, or `dev doctor --fix`.
+- A detached supervisor launches the reviewer. An atomic compare-and-swap under the state lock prevents duplicate launches after repeated events, restarts, or `fader doctor --fix`.
 - Failed, interrupted, and unknown implementation runs are not reviewed.
 - The reviewer gets a frozen snapshot of each repo: committed state plus copies of uncommitted and untracked files as they were at launch. It can run read-only checks such as tests and typechecks, but can only modify `findings.md`.
 - Findings use one section per issue: `### [blocking | minor | info] <title>`. Cross-repo inconsistencies are blocking.
-- Findings are stored at `~/.dev/reviews/<task-id>/<run-start>/findings.md`. `dev review <slug>` shows the stage, status, and severity counts.
+- Findings are stored at `~/.fader/reviews/<task-id>/<run-start>/findings.md`. `fader review <slug>` shows the stage, status, and severity counts.
 - Review workers use the sandbox but receive no tool grants, gateway MITM, broker access, or tokens.
-- Failed reviews stay failed. Use `dev review <slug> --retry` to retry, `--force` to start a review regardless of implementation state, or `--restart` to replace a review that is running, stuck, finished, or failed.
-- A review stuck in `running` is replaced with `dev review <slug> --restart`. The old run is marked interrupted, its pane/process tree is stopped, and a new review generation is claimed so the old supervisor cannot record over the new run.
-- `dev wait` waits for both implementation and review unless `--impl-only` is supplied.
+- Failed reviews stay failed. Use `fader review <slug> --retry` to retry, `--force` to start a review regardless of implementation state, or `--restart` to replace a review that is running, stuck, finished, or failed.
+- A review stuck in `running` is replaced with `fader review <slug> --restart`. The old run is marked interrupted, its pane/process tree is stopped, and a new review generation is claimed so the old supervisor cannot record over the new run.
+- `fader wait` waits for both implementation and review unless `--impl-only` is supplied.
 
 ### Interactive pre-PR loop
 
-`dev review --wait` turns the review into a local pre-PR check: it blocks
+`fader review --wait` turns the review into a local pre-PR check: it blocks
 until the reviewer exits, prints the status, severity counts and
 `findings.md`, and exits non-zero when the review fails, times out, or has
 blocking findings (exit 2).
 
 ```sh
-dev review fix-login --force --wait     # review now; print findings
-dev restart fix-login --from-review     # seed the blocking findings as
+fader review fix-login --force --wait     # review now; print findings
+fader restart fix-login --from-review     # seed the blocking findings as
                                         # the next turn in the live session
 # fix the code with the agent, then:
-dev review fix-login --force --wait
+fader review fix-login --force --wait
 ```
 
 To leave part of the review for later, select findings by their 1-based
 position in `findings.md`:
 
 ```sh
-dev restart fix-login --from-review --ignore 2,4   # fix everything except 2 and 4
-dev retry fix-login --from-review --only 1,3       # fix only 1 and 3
+fader restart fix-login --from-review --ignore 2,4   # fix everything except 2 and 4
+fader retry fix-login --from-review --only 1,3       # fix only 1 and 3
 ```
 
 `--only` and `--ignore` are mutually exclusive and require `--from-review`.
 Minor findings that are not filtered out still ride along as optional.
 
-`dev start --from-review` is the same seed for a task whose session is not
+`fader start --from-review` is the same seed for a task whose session is not
 live yet. Both interactive forms resume the pi conversation by default
 (`--fresh` starts a new one) and do NOT enforce
 `execution.recovery.maxReviewFixAttempts` — that cap only bounds the
@@ -418,43 +418,43 @@ When a review reports blocking findings, feed them back into the
 implementation worker:
 
 ```sh
-dev retry fix-login --from-review
+fader retry fix-login --from-review
 ```
 
 The fix run is reviewed again, and the loop is bounded by
 `execution.recovery.maxReviewFixAttempts` (default 2).
 
-In `dev ui`, press `v` to restart the selected task's review (the Review
+In `fader ui`, press `v` to restart the selected task's review (the Review
 tab opens; this also works for a stuck review) and `f` to open the
 review-findings checklist. It lists blocking
 and minor findings with their suggested remediation, all checked initially.
 Use `j/k` to move, `J/K` to scroll long suggestions, `space` to toggle a
 finding, `a` to select/deselect all, `enter` to dispatch, and `esc` to
-cancel. The same fix pass runs (`dev restart
---from-review` for an interactive task, `dev retry --from-review` for a
+cancel. The same fix pass runs (`fader restart
+--from-review` for an interactive task, `fader retry --from-review` for a
 headless one), with unchecked findings passed as `--ignore`, so minor
 findings can be excluded individually. At least one blocking finding must
 stay checked. `f` shows a status message when the latest review has no
 blocking findings.
 
-Set `requireReview: true` in `~/.dev/policy.json` to prevent merges without a completed review workflow.
+Set `requireReview: true` in `~/.fader/policy.json` to prevent merges without a completed review workflow.
 
 ## Adversarial verification
 
 A passing test suite is not proof that the implementation is correct or that
-the tests are meaningful. `dev challenge` attacks a completed task from three
+the tests are meaningful. `fader challenge` attacks a completed task from three
 angles, all local-first and all inside a **disposable detached worktree** at
 the task's current HEAD. The task's real worktree and branch are never
 modified, and the ephemeral checkout is removed on exit or error.
 
 ```sh
-dev challenge fix-login
-dev challenge fix-login --focus "tenant isolation"
-dev challenge fix-login --mode mutate     # deterministic mutation testing only
-dev challenge fix-login --mode attack     # agentic attacks only
+fader challenge fix-login
+fader challenge fix-login --focus "tenant isolation"
+fader challenge fix-login --mode mutate     # deterministic mutation testing only
+fader challenge fix-login --mode attack     # agentic attacks only
 
 # Or run the whole challenge automatically after implementation:
-dev spawn fix-login --prompt "..." --adversarial
+fader spawn fix-login --prompt "..." --adversarial
 # a profile may set adversarial: true
 ```
 
@@ -505,8 +505,8 @@ The overall verdict is:
 - `weak_tests` — no verified break, but at least one surviving mutant;
 - `survived` — every attack repelled and every mutant killed.
 
-`dev status <slug>` and `dev ui` surface the verdict. Artifacts live under
-`~/.dev/projects/<repo-key>/challenges/<task-id>/`:
+`fader status <slug>` and `fader ui` surface the verdict. Artifacts live under
+`~/.fader/projects/<repo-key>/challenges/<task-id>/`:
 
 ```text
 report.md             verdict, verified breaks, surviving mutants, concerns
@@ -520,7 +520,7 @@ The artifact files are host-owned, written atomically with no-follow semantics,
 mode `0600`, and passed through the standard secret-redaction rules. The
 worker-writable attack/verification scratch dirs (including their seeded
 `pi-agent/auth.json` credential copies) are removed after the run; only the
-five artifact files remain. `dev clean <slug>` removes the challenge tree with
+five artifact files remain. `fader clean <slug>` removes the challenge tree with
 the rest of the task state. Both mutation tests and host re-verification run
 inside Seatbelt, never as raw host commands.
 
@@ -528,7 +528,7 @@ When the verdict is `broken` or `weak_tests`, feed everything back into the
 implementation worker:
 
 ```sh
-dev retry fix-login --from-challenge
+fader retry fix-login --from-challenge
 ```
 
 The follow-up contains the verified failing tests, matrix counterexamples,
@@ -539,24 +539,24 @@ artifacts.
 
 ## Semantic review walkthroughs
 
-A diff in path order is slow to review. `dev walkthrough` groups the same
-scope `dev diff` shows — the merge-base diff, uncommitted changes and
+A diff in path order is slow to review. `fader walkthrough` groups the same
+scope `fader diff` shows — the merge-base diff, uncommitted changes and
 untracked files — into a logical reading order: core design, policy and
 domain changes first, wiring and callers next, tests after the code they
 cover, and mechanical edits last.
 
 ```sh
-dev walkthrough fix-login
-dev walkthrough fix-login --json
-dev walkthrough fix-login --refresh
-dev walkthrough fix-login --ask "Where is the redirect target validated?"
+fader walkthrough fix-login
+fader walkthrough fix-login --json
+fader walkthrough fix-login --refresh
+fader walkthrough fix-login --ask "Where is the redirect target validated?"
 ```
 
 A read-only Pi pass does the grouping inside the read-only Seatbelt profile:
 the worktree is readable and never writable, and nothing is committed. Each
 cited file is followed by the relevant diff hunks, with git-style colors on
 an ANSI terminal. The result is cached at
-`~/.dev/projects/<repo-key>/walkthroughs/<task-id>.json`, keyed by the task's
+`~/.fader/projects/<repo-key>/walkthroughs/<task-id>.json`, keyed by the task's
 current HEAD commit. A new commit invalidates the cache automatically;
 `--refresh` regenerates it anyway, for example after uncommitted edits.
 `--ask` is never cached: it answers from the worktree and diff with exact
@@ -566,7 +566,7 @@ If the model pass fails or its output does not satisfy the walkthrough
 schema, the command lists the changed files in path order and does not cache
 the fallback. Nothing about the task or worktree changes.
 
-In `dev ui`, tab `4 Walkthrough` previews the cached walkthrough with
+In `fader ui`, tab `4 Walkthrough` previews the cached walkthrough with
 collapsed diff placeholders (`[1] ▸ diff: 100 lines`). Press `d` to toggle
 all diffs, or `d1`, `d12`, … (Enter commits immediately; a short pause
 auto-commits) to toggle one numbered diff. Clicking a numbered diff line
@@ -579,19 +579,19 @@ the terminal attached, and waits for Enter before restoring the dashboard.
 ## Pull request feedback
 
 Once a worker has opened a PR, reviewers and CI can find problems that need
-another pass. `dev sync-pr` turns that remote feedback into the next worker
+another pass. `fader sync-pr` turns that remote feedback into the next worker
 assignment instead of copy-pasting comments by hand:
 
 ```sh
-dev sync-pr fix-login                  # unresolved comments + failed CI
-dev sync-pr fix-login --comments-only  # review feedback only
-dev sync-pr fix-login --ci-only        # failed GitHub Actions only
-dev sync-pr fix-login --dry-run        # show the exact prompt, launch nothing
+fader sync-pr fix-login                  # unresolved comments + failed CI
+fader sync-pr fix-login --comments-only  # review feedback only
+fader sync-pr fix-login --ci-only        # failed GitHub Actions only
+fader sync-pr fix-login --dry-run        # show the exact prompt, launch nothing
 ```
 
-The command finds the open PR whose head is the task's branch (`dev/<slug>`)
+The command finds the open PR whose head is the task's branch (`fader/<slug>`)
 through the orchestrator's brokered `gh` credential — the same
-`ghToken`/`DEV_GH_TOKEN` used by the sandbox grant, never exposed to the
+`ghToken`/`FADER_GH_TOKEN` used by the sandbox grant, never exposed to the
 worker. It collects every unresolved review thread (file path, line, author,
 comment body) and every failed GitHub Actions check with a failure log,
 truncated per check so the prompt stays within a sensible token budget.
@@ -602,7 +602,7 @@ conversation. The composed follow-up asks the agent to address every finding,
 run the relevant tests, commit, and push to the existing PR branch. It does
 not open another PR or merge.
 
-`dev sync-pr` refuses rather than launching an empty run when there is no open
+`fader sync-pr` refuses rather than launching an empty run when there is no open
 PR, when `gh` is not configured, when the task's worker is active, when both
 filters are supplied, or when the selected feedback is empty. `--dry-run`
 fetches and formats the feedback but creates no session or worker run.
@@ -613,10 +613,10 @@ Give agents read-only reference to code outside the task's worktrees — a
 sibling change they depend on, API docs, generated schemas:
 
 ```sh
-dev start fix-login --context ~/projects/core.worktrees/fix-api:~/docs/api
-dev edit fix-login --add-context ~/projects/core.worktrees/fix-api-2
-dev edit fix-login                # list
-dev edit fix-login --rm-context ~/docs/api
+fader start fix-login --context ~/projects/core.worktrees/fix-api:~/docs/api
+fader edit fix-login --add-context ~/projects/core.worktrees/fix-api-2
+fader edit fix-login                # list
+fader edit fix-login --rm-context ~/docs/api
 ```
 
 Context dirs are injected as a system-prompt appendix (READ-only reference —
@@ -625,14 +625,14 @@ including nested ones, are unreadable to agents, same as in worktrees) and
 persist on the task record. Headless workers get the same note in their
 prompt.
 
-To apply `dev edit` changes to a live session:
+To apply `fader edit` changes to a live session:
 
 ```sh
-dev restart fix-login
+fader restart fix-login
 ```
 
-`dev restart` relaunches the agent pane in the SAME session and RESUMES the
+`fader restart` relaunches the agent pane in the SAME session and RESUMES the
 pi conversation — the chat survives (pi sessions are files; restart copies
 the session file into the new run's agent dir when sandboxing is on). Use
-`dev stop` + `dev start` only when you want a deliberately fresh
+`fader stop` + `fader start` only when you want a deliberately fresh
 conversation.

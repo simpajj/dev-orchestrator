@@ -23,7 +23,7 @@ async function gitWorktreeRemoveForce(repoRoot: string, path: string): Promise<v
  * recorded repoRoot — but a task created from inside another worktree records
  * that worktree as its repoRoot, and it can be deleted out from under the
  * task ("spawn git ENOENT": git was spawned with a nonexistent cwd). Fall
- * back to the owning repo via dev's sibling layout
+ * back to the owning repo via fader's sibling layout
  * (`<main>.worktrees/<slug>` → `<main>`, walking up through nesting).
  */
 async function gitRootFor(repoRoot: string): Promise<string | null> {
@@ -59,7 +59,7 @@ export async function cmdClean(opts: CleanOptions): Promise<void> {
   // and orphaned test/leftover tasks must be cleanable from anywhere.
   const task: Task | undefined =
     (repoRoot ? findTask(repoRoot, slug) : undefined) ?? findTaskAnywhere(slug);
-  if (!task) fail(`no task "${slug}" (dev list to see tasks)`);
+  if (!task) fail(`no task "${slug}" (fader list to see tasks)`);
 
   if (!repoRoot && (!task.repos || task.repos.length === 0)) {
     fail(
@@ -139,7 +139,7 @@ export async function cmdClean(opts: CleanOptions): Promise<void> {
     }
 
     if (await branchExists(root, r.branch)) {
-      // -D: agent branches are usually unmerged; merge is explicit (dev merge).
+      // -D: agent branches are usually unmerged; merge is explicit (fader merge).
       await deleteBranch(root, r.branch, true);
       info(`Deleted branch ${r.branch}`);
     } else {

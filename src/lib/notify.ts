@@ -6,10 +6,10 @@ import { loadConfig } from "./config.ts";
  * (osascript). Fire-and-forget: a failed notification must never
  * fail the command that produced the news.
  *
- * Enabled by default; `notify: false` in ~/.dev/config.json disables both
+ * Enabled by default; `notify: false` in ~/.fader/config.json disables both
  * channels. The bell only rings on a TTY (never pollutes piped output);
  * osascript notifications fire regardless, so detached supervisors and
- * piped `dev watch` runs still reach the user.
+ * piped `fader watch` runs still reach the user.
  */
 export function notifyCompletion(taskId: string, summary: string): void {
   if (process.platform !== "darwin") return;
@@ -28,7 +28,7 @@ export function notifyCompletion(taskId: string, summary: string): void {
   try {
     // JSON.stringify yields a double-quoted, backslash-escaped string —
     // exactly what AppleScript string literals require.
-    const script = `display notification ${JSON.stringify(`${taskId}: ${summary}`)} with title "dev"`;
+    const script = `display notification ${JSON.stringify(`${taskId}: ${summary}`)} with title "fader"`;
     const child = spawn("osascript", ["-e", script], { stdio: "ignore", detached: true });
     child.on("error", () => {}); // no osascript / headless — silently skip
     child.unref();

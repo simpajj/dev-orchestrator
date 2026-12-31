@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { loadConfig, saveConfig, addAllowedHost, configPath } from "../src/lib/config.ts";
 
 test("config: save and load round-trips", () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-config-"));
-  process.env.DEV_STATE_ROOT = dir;
+  const dir = mkdtempSync(join(tmpdir(), "fader-config-"));
+  process.env.FADER_STATE_ROOT = dir;
   try {
     saveConfig({ defaultModel: "x", defaultThinking: "y", sandbox: { allowedHosts: ["a.test"] } });
     const cfg = loadConfig();
@@ -15,14 +15,14 @@ test("config: save and load round-trips", () => {
     assert.deepEqual(cfg.sandbox?.allowedHosts, ["a.test"]);
     assert.ok(readFileSync(configPath(), "utf8").includes("a.test"));
   } finally {
-    delete process.env.DEV_STATE_ROOT;
+    delete process.env.FADER_STATE_ROOT;
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test("config: addAllowedHost appends uniquely and canonicalizes", () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-config-"));
-  process.env.DEV_STATE_ROOT = dir;
+  const dir = mkdtempSync(join(tmpdir(), "fader-config-"));
+  process.env.FADER_STATE_ROOT = dir;
   try {
     addAllowedHost("api.example.com");
     addAllowedHost("API.EXAMPLE.COM."); // duplicate via case + trailing dot
@@ -30,7 +30,7 @@ test("config: addAllowedHost appends uniquely and canonicalizes", () => {
     const cfg = loadConfig();
     assert.deepEqual(cfg.sandbox?.allowedHosts, ["api.example.com", "other.example.com"]);
   } finally {
-    delete process.env.DEV_STATE_ROOT;
+    delete process.env.FADER_STATE_ROOT;
     rmSync(dir, { recursive: true, force: true });
   }
 });

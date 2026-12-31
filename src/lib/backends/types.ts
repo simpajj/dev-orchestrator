@@ -1,5 +1,5 @@
 /**
- * Terminal-backend contract. Every multiplexer interaction in dev goes
+ * Terminal-backend contract. Every multiplexer interaction in fader goes
  * through this interface — callers never shell out to `rex` or `tmux`
  * directly. Two implementations exist: rex (GUI app + server) and tmux
  * (terminal multiplexer). Zellij was evaluated and skipped: no stable pane

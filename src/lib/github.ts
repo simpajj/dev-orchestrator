@@ -6,10 +6,10 @@ import { readSecretValue, toolGrantsFromConfig } from "./sandbox/grants.ts";
 const run = promisify(execFile);
 
 /**
- * GitHub PR feedback ingestion for `dev sync-pr`.
+ * GitHub PR feedback ingestion for `fader sync-pr`.
  *
  * The orchestrator talks to GitHub on the host through the gh CLI, using the
- * same brokered credential as the sandbox grant: DEV_GH_TOKEN or the
+ * same brokered credential as the sandbox grant: FADER_GH_TOKEN or the
  * configured sandbox.toolGrants.ghToken ref. Workers never see that token.
  * Parsing and prompt composition are pure (text in, data out) so the gh
  * response shapes and truncation rules are unit-testable without network.
@@ -398,12 +398,12 @@ export function planSyncPr(input: SyncPrPlanInput): SyncPrPlan {
     return { ok: false, reason: `task "${task.id}" is already merged — create a new task for more work` };
   }
   if (task.status === "running" || task.status === "starting") {
-    return { ok: false, reason: `worker for "${task.id}" appears active — check dev status ${task.id} --deep` };
+    return { ok: false, reason: `worker for "${task.id}" appears active — check fader status ${task.id} --deep` };
   }
   if (task.status === "needs_input") {
     return {
       ok: false,
-      reason: `worker for "${task.id}" is waiting for input — run: dev answer ${task.id} "<response>"`,
+      reason: `worker for "${task.id}" is waiting for input — run: fader answer ${task.id} "<response>"`,
     };
   }
   if (!pr) {
@@ -431,7 +431,7 @@ export function planSyncPr(input: SyncPrPlanInput): SyncPrPlan {
 
 /**
  * Resolve the orchestrator's brokered gh token. This mirrors the
- * sandbox grant resolution (DEV_GH_TOKEN first, then the configured op://
+ * sandbox grant resolution (FADER_GH_TOKEN first, then the configured op://
  * reference) and does not fall back to `gh auth token`: the user's full CLI
  * credential must never be forwarded somewhere the broker did not intend.
  */
@@ -439,15 +439,15 @@ export async function resolveGhToken(config: Config): Promise<string> {
   const grants = toolGrantsFromConfig(config);
   if (!grants.gh) {
     throw new Error(
-      "gh is not configured: the gh tool grant is disabled (sandbox.toolGrants.gh) — enable it in ~/.dev/config.json",
+      "gh is not configured: the gh tool grant is disabled (sandbox.toolGrants.gh) — enable it in ~/.fader/config.json",
     );
   }
-  const envToken = process.env.DEV_GH_TOKEN?.trim();
+  const envToken = (process.env.FADER_GH_TOKEN ?? process.env.DEV_GH_TOKEN)?.trim();
   const token = envToken || (await readSecretValue(grants.ghToken ?? ""))?.trim();
   if (!token) {
     throw new Error(
-      "gh is not configured: set sandbox.toolGrants.ghToken to an op:// reference or literal in ~/.dev/config.json, " +
-        "or set DEV_GH_TOKEN — dev sync-pr uses the same brokered gh credential as sandboxed workers",
+      "gh is not configured: set sandbox.toolGrants.ghToken to an op:// reference or literal in ~/.fader/config.json, " +
+        "or set FADER_GH_TOKEN — fader sync-pr uses the same brokered gh credential as sandboxed workers",
     );
   }
   return token;
@@ -476,7 +476,7 @@ async function gh(
   } catch (err) {
     const e = err as NodeJS.ErrnoException & { stderr?: string };
     if (e.code === "ENOENT") {
-      throw new Error("`gh` not found on PATH — install the GitHub CLI to use dev sync-pr");
+      throw new Error("`gh` not found on PATH — install the GitHub CLI to use fader sync-pr");
     }
     const detail = e.stderr?.trim() || e.message || String(err);
     throw new Error(`gh ${args.slice(0, 2).join(" ")} failed: ${detail}`);

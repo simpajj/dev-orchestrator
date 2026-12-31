@@ -20,7 +20,7 @@ import { previewBodyHeight } from "../src/lib/dashboard/view.ts";
 function task(id: string, status: Task["status"] = "stopped"): Task {
   return {
     id,
-    branch: `dev/${id}`,
+    branch: `fader/${id}`,
     worktree: `/tmp/${id}`,
     base: "main",
     status,
@@ -299,7 +299,7 @@ test("dashboard render: empty previews show one clean, tab-specific message", ()
 });
 
 test("dashboard render: no-output errors become an empty state instead of a banner plus stderr", () => {
-  const message = 'dev: no output available for task "alpha"';
+  const message = 'fader: no output available for task "alpha"';
   const snapshot: DashboardSnapshot = {
     entries: [entry("alpha")],
     preview: { tab: "logs", lines: [message], error: message },
@@ -313,7 +313,7 @@ test("dashboard render: no-output errors become an empty state instead of a bann
 });
 
 test("dashboard render: genuine errors are visible exactly once", () => {
-  const message = "dev: failed to inspect worktree";
+  const message = "fader: failed to inspect worktree";
   const snapshot: DashboardSnapshot = {
     entries: [entry("alpha")],
     preview: { tab: "review", lines: [message], error: message },
@@ -392,7 +392,7 @@ test("dashboard render: no tasks shows the first-run home panel", () => {
   };
   const frame = renderDashboard(snapshot, view(), { columns: 90, rows: 16 });
   const text = stripVTControlCharacters(frame.join("\n"));
-  assert.match(text, /Welcome to dev ui/);
+  assert.match(text, /Welcome to fader ui/);
   assert.match(text, /\[n\] Start a new task \(Linear issue or prompt\)/);
   assert.match(text, /\[h\] View all shortcuts/);
   assert.doesNotMatch(text, /No logs captured yet/);
@@ -505,7 +505,7 @@ test("dashboard render: h help overlay replaces the frame with grouped keybindin
     assert.match(text, new RegExp(title));
   }
   assert.match(text, /p, P\s+Edit \/ approve plan \(awaiting approval\)/);
-  assert.match(text, /q, Ctrl-C\s+Quit dev ui/);
+  assert.match(text, /q, Ctrl-C\s+Quit fader ui/);
   assert.match(text, /╭─ Help /);
   assert.match(text, /╰─+╯/);
 });

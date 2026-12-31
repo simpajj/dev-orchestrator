@@ -1,16 +1,16 @@
 # Security
 
-How `dev` lets agents do useful work without handing them unrestricted access to your environment: sandboxing, the network gateway, credential brokers, and the audit trail.
+How `fader` lets agents do useful work without handing them unrestricted access to your environment: sandboxing, the network gateway, credential brokers, and the audit trail.
 
 ## The model
 
-Workers never hold credentials. Secrets are resolved by the orchestrator and passed to server-side services over a one-time stdin handshake; workers see only dummy tokens, port numbers, and certificate paths. Network access and pushes go through orchestrator-side services. Merges require human approval and stay local: `dev merge` never pushes.
+Workers never hold credentials. Secrets are resolved by the orchestrator and passed to server-side services over a one-time stdin handshake; workers see only dummy tokens, port numbers, and certificate paths. Network access and pushes go through orchestrator-side services. Merges require human approval and stay local: `fader merge` never pushes.
 
 Workers can push when the `gh` tool grant is enabled and the token allows writes — or when you prompt an interactive agent to. What a worker can never do is read the token. Pushes use SSH through the audited sandbox gateway and require per-use 1Password approval.
 
 ## Merge policy
 
-The default policy is permissive. Configure stricter merge rules in `~/.dev/policy.json`:
+The default policy is permissive. Configure stricter merge rules in `~/.fader/policy.json`:
 
 ```json
 {
@@ -20,13 +20,13 @@ The default policy is permissive. Configure stricter merge rules in `~/.dev/poli
 ```
 
 - `requireReview` blocks merges without a completed review workflow.
-- `forbidYes` blocks `dev merge --yes` and requires interactive confirmation.
+- `forbidYes` blocks `fader merge --yes` and requires interactive confirmation.
 
 ## Merge audit
 
-Each successful `dev merge` appends a signed, hash-chained entry to `~/.dev/audit/merges.jsonl`. Run `dev audit --verify` to verify the log.
+Each successful `fader merge` appends a signed, hash-chained entry to `~/.fader/audit/merges.jsonl`. Run `fader audit --verify` to verify the log.
 
-The signing key is stored at `~/.dev/audit/key`. This protects against casual tampering, not an attacker with full access to the user account.
+The signing key is stored at `~/.fader/audit/key`. This protects against casual tampering, not an attacker with full access to the user account.
 
 ## Network sandbox
 
@@ -66,7 +66,7 @@ interpolated first, then every entry is normalized to an exact host or
 `host:port`; a full URL is reduced to its host and port. Wildcards,
 credential-bearing URLs, and malformed host/port strings are rejected before
 the task or gateway sees them. Profile entries are persisted on the task,
-so `dev retry` reuses them, and `host:port` entries extend the permitted
+so `fader retry` reuses them, and `host:port` entries extend the permitted
 ports for that task.
 
 Because profile entries are explicit and exact, they may name a private or
@@ -75,7 +75,7 @@ rejects IP literals and private DNS by default. No wildcard or broad range
 is accepted, and every connection is still audited in `net-log.jsonl`.
 
 Local test stacks (such as `.dev/docker-compose.pentest.yml`) are
-intentionally started by the developer on the host, not by `dev`. The
+intentionally started by the developer on the host, not by `fader`. The
 harness never executes repo-defined compose or test code outside Seatbelt;
 the profile only grants the worker network access to the running stack.
 
@@ -111,7 +111,7 @@ unsandboxed host execution. Artifact files are mode `0600` and redacted.
 
 Workers do not share a read boundary with other tasks:
 
-- `~/.dev` is denied except for the current run directory.
+- `~/.fader` is denied except for the current run directory.
 - Paths containing `.worktrees/` are denied, then the current task's
   worktree(s), review snapshot(s), run dir and context dirs are explicitly
   re-opened. Multi-repo runs keep every task worktree writable; plan/read-only
@@ -133,7 +133,7 @@ Credential helpers such as `osxkeychain` therefore cannot read or store secrets 
 
 ## Tool grants
 
-Tool grants are configured in `~/.dev/config.json` and are enabled by default. Workers receive capability pointers, not credentials; secrets stay in orchestrator-side services.
+Tool grants are configured in `~/.fader/config.json` and are enabled by default. Workers receive capability pointers, not credentials; secrets stay in orchestrator-side services.
 
 ```json
 {
@@ -151,17 +151,17 @@ Tool grants are configured in `~/.dev/config.json` and are enabled by default. W
 
 - **`gh`** — The task gateway terminates TLS for `api.github.com` and `uploads.github.com` using a short-lived per-task leaf certificate (two-day expiry), then adds the real `Authorization` header server-side. Workers receive a dummy `GH_TOKEN`; the PAT never enters worker memory. The leaf key is passed to the gateway over a one-time stdin handshake, never to disk or the environment.
 
-  The leaf is signed by one machine-local CA in `~/.dev/tls`. The public CA certificate plus the macOS system roots are written to the run directory as `task-ca.pem`; Go ≥ 1.27 and OpenSSL-based tools trust it through `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `CURL_CA_BUNDLE`, and related variables. **Go < 1.27 ignores `SSL_CERT_FILE` on macOS** and uses the platform verifier instead — `gh stack` v0.3.0 ships Go 1.26, so it needs the CA installed as a keychain trust anchor. Run `dev sandbox trust --install` once per machine (user login keychain, SSL policy only; macOS shows a one-time authorization dialog, no sudo). `dev sandbox trust --remove` revokes it, and `dev sandbox trust` prints status.
+  The leaf is signed by one machine-local CA in `~/.fader/tls`. The public CA certificate plus the macOS system roots are written to the run directory as `task-ca.pem`; Go ≥ 1.27 and OpenSSL-based tools trust it through `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `CURL_CA_BUNDLE`, and related variables. **Go < 1.27 ignores `SSL_CERT_FILE` on macOS** and uses the platform verifier instead — `gh stack` v0.3.0 ships Go 1.26, so it needs the CA installed as a keychain trust anchor. Run `fader sandbox trust --install` once per machine (user login keychain, SSL policy only; macOS shows a one-time authorization dialog, no sudo). `fader sandbox trust --remove` revokes it, and `fader sandbox trust` prints status.
 
-  The CA private key is mode `0600`, name-constrained to those two GitHub hosts (a leaked key cannot impersonate arbitrary sites), and the Seatbelt profile denies workers reads of `~/.dev/tls`.
+  The CA private key is mode `0600`, name-constrained to those two GitHub hosts (a leaked key cannot impersonate arbitrary sites), and the Seatbelt profile denies workers reads of `~/.fader/tls`.
 
   Each run gets a private `GH_CONFIG_DIR` because the host `~/.config/gh` is inaccessible inside the sandbox. GitHub HTTPS remotes are redirected to SSH, and a per-run SSH config routes connections through the gateway's CONNECT proxy. Connections are logged. Host keys are pinned from the host's `known_hosts`; unpinnable hosts are rejected.
 
   SSH authentication uses the 1Password agent socket through `IdentityAgent`, with per-use approval. No `~/.ssh` files or `SSH_AUTH_SOCK` are exposed.
 
-  The token comes from `DEV_GH_TOKEN` or `ghToken` (an op-read reference or literal; references are preferred). There is no fallback to `gh auth token`, which would expose the user's full CLI token to a compromised worker. Without a token, `gh` runs unauthenticated. SSH pushes can still work when the grant and agent socket are available.
+  The token comes from `FADER_GH_TOKEN` (the legacy `DEV_GH_TOKEN` name is still accepted as a fallback) or `ghToken` (an op-read reference or literal; references are preferred). There is no fallback to `gh auth token`, which would expose the user's full CLI token to a compromised worker. Without a token, `gh` runs unauthenticated. SSH pushes can still work when the grant and agent socket are available.
 
-- **`linear`** — `LINEAR_GRAPHQL_ENDPOINT` points the CLI to a localhost credential broker. The broker forwards requests to `api.linear.app` with the real key; the worker receives a dummy `LINEAR_API_KEY`. A per-run `XDG_CONFIG_HOME` avoids startup failures caused by the inaccessible host `credentials.toml`. Forwarded calls are logged in `net-log.jsonl`. The key comes from `DEV_LINEAR_API_KEY` or `linearToken`.
+- **`linear`** — `LINEAR_GRAPHQL_ENDPOINT` points the CLI to a localhost credential broker. The broker forwards requests to `api.linear.app` with the real key; the worker receives a dummy `LINEAR_API_KEY`. A per-run `XDG_CONFIG_HOME` avoids startup failures caused by the inaccessible host `credentials.toml`. Forwarded calls are logged in `net-log.jsonl`. The key comes from `FADER_LINEAR_API_KEY` (the legacy `DEV_LINEAR_API_KEY` name is still accepted as a fallback) or `linearToken`.
 
 - **`onePasswordSigning`** — Allows access only to the 1Password agent socket, enabling `op-ssh-sign` commit signing without exposing the private key. Signing and SSH authentication follow the user's 1Password approval settings.
 
@@ -171,4 +171,4 @@ Review workers receive no grants, brokers, MITM gateway, or dummy tokens. The sa
 
 ## Log redaction
 
-Worker event logs (`events.jsonl`), gateway audit logs (`net-log.jsonl`), the telemetry ledger (`~/.dev/telemetry/runs.jsonl`), and `dev challenge` artifacts pass through the same secret-redaction helpers, covering API keys, tokens, passwords, and private keys. Redaction limits exposure; it does not replace the network gateway.
+Worker event logs (`events.jsonl`), gateway audit logs (`net-log.jsonl`), the telemetry ledger (`~/.fader/telemetry/runs.jsonl`), and `fader challenge` artifacts pass through the same secret-redaction helpers, covering API keys, tokens, passwords, and private keys. Redaction limits exposure; it does not replace the network gateway.

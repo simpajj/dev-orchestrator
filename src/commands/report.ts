@@ -10,11 +10,11 @@ export interface ReportOptions {
 }
 
 /**
- * dev report <slug>: print the Markdown report saved by a read-only worker
- * (dev spawn --read-only or a profile with readOnly: true).
+ * fader report <slug>: print the Markdown report saved by a read-only worker
+ * (fader spawn --read-only or a profile with readOnly: true).
  *
  * The supervisor normally saves the report when the run completes. If the
- * file is not there yet (for example, dev wait returned just before the
+ * file is not there yet (for example, fader wait returned just before the
  * detached supervisor finalized it), recover it on demand from the latest
  * completed run's captured event stream.
  */
@@ -40,16 +40,16 @@ export async function cmdReport(opts: ReportOptions): Promise<void> {
     if (task.status === "running" || task.status === "starting") {
       fail(
         `report for "${task.id}" is not ready yet — the read-only worker is still running ` +
-          `(dev status ${task.id} --deep, or dev wait ${task.id})`,
+          `(fader status ${task.id} --deep, or fader wait ${task.id})`,
       );
     }
     if (run?.reportOf) {
       fail(
         `report file missing: ${reportFile} — the read-only run may have failed or written no final text; ` +
-          `dev retry ${task.id} re-runs it`,
+          `fader retry ${task.id} re-runs it`,
       );
     }
-    fail(`task "${task.id}" has no report — spawn it with --read-only first (dev spawn ${task.id} --read-only --prompt ...)`);
+    fail(`task "${task.id}" has no report — spawn it with --read-only first (fader spawn ${task.id} --read-only --prompt ...)`);
   }
   info(readFileSync(reportFile, "utf8").trimEnd());
 }

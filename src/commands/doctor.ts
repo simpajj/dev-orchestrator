@@ -1,8 +1,8 @@
 import { reconcile } from "../lib/reconcile.ts";
 import { existsSync } from "node:fs";
 import { probePiVersion, TESTED_PI_VERSION_RANGE, type PiVersionResult } from "../lib/pi.ts";
-import { devCaCertPath } from "../lib/sandbox/ca.ts";
-import { devCaTrustStatus } from "../lib/sandbox/trust.ts";
+import { faderCaCertPath } from "../lib/sandbox/ca.ts";
+import { faderCaTrustStatus } from "../lib/sandbox/trust.ts";
 import { info } from "../lib/ui.ts";
 
 export interface DoctorOptions {
@@ -43,7 +43,7 @@ export function piCheckLines(result: PiVersionResult): string[] {
 }
 
 /**
- * dev doctor: diagnose lifecycle inconsistencies across all projects.
+ * fader doctor: diagnose lifecycle inconsistencies across all projects.
  * Report-only by default; --fix applies only safe, well-understood repairs.
  * Never kills sessions, never touches worktrees or branches.
  * --kill-runners additionally terminates orphaned test-runner processes
@@ -76,14 +76,14 @@ export async function cmdDoctor(opts: DoctorOptions, deps: DoctorDependencies = 
   // Sandbox gh grant: the gateway MITM leaf is signed by the persistent
   // local CA. `gh` (Go >= 1.27) reads SSL_CERT_FILE, but gh-stack ships Go
   // 1.26 and only trusts keychain anchors — surface the one-time fix.
-  if (existsSync(devCaCertPath())) {
-    const trust = await devCaTrustStatus();
+  if (existsSync(faderCaCertPath())) {
+    const trust = await faderCaTrustStatus();
     if (trust.installed) {
       info("✔ sandbox: local MITM CA is trusted (gh stack / Go <1.27 traffic works).");
     } else {
       info(`⚠ sandbox: local MITM CA is NOT trusted (${trust.detail}).`);
       info("  gh works, but gh-stack / other Go <1.27 tools fail with a certificate error.");
-      info("  Fix once: dev sandbox trust --install");
+      info("  Fix once: fader sandbox trust --install");
     }
     info("");
   }
@@ -113,13 +113,13 @@ export async function cmdDoctor(opts: DoctorOptions, deps: DoctorDependencies = 
     if (opts.fix && !opts.killRunners) {
       const runnerProblems = result.problems.filter((p) => p.scope === "process");
       if (runnerProblems.length > 0) {
-        info(`Orphaned test-runner processes were NOT terminated — run: dev doctor --kill-runners`);
+        info(`Orphaned test-runner processes were NOT terminated — run: fader doctor --kill-runners`);
       }
     }
   } else {
     info(
       fixable > 0
-        ? `${result.problems.length} problem${result.problems.length === 1 ? "" : "s"} found, ${fixable} fixable — run: dev doctor --fix`
+        ? `${result.problems.length} problem${result.problems.length === 1 ? "" : "s"} found, ${fixable} fixable — run: fader doctor --fix`
         : `${result.problems.length} problem${result.problems.length === 1 ? "" : "s"} found (none auto-fixable).`,
     );
   }

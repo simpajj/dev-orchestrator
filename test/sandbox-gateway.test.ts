@@ -346,8 +346,8 @@ test("gateway: HTTPS CONNECT — allowed host tunnels, denied host gets 403", as
 });
 
 test("sandboxConfigAllowlist: defaults are always merged with user hosts", () => {
-  const dir = mkdtempSync(join(tmpdir(), "dev-gw-allowlist-"));
-  process.env.DEV_STATE_ROOT = dir;
+  const dir = mkdtempSync(join(tmpdir(), "fader-gw-allowlist-"));
+  process.env.FADER_STATE_ROOT = dir;
   try {
     addAllowedHost("github.com");
     const list = sandboxConfigAllowlist();
@@ -356,7 +356,7 @@ test("sandboxConfigAllowlist: defaults are always merged with user hosts", () =>
     }
     assert.ok(list.includes("github.com"), "expected user-added host in allowlist");
   } finally {
-    delete process.env.DEV_STATE_ROOT;
+    delete process.env.FADER_STATE_ROOT;
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -392,11 +392,11 @@ import * as tls from "node:tls";
 import { createServer as httpsCreateServer, type Server as HttpsServer } from "node:https";
 import { generateTaskCert } from "../src/lib/sandbox/ca.ts";
 
-// The MITM test signs a real leaf; keep its persistent CA out of ~/.dev/tls.
-// (DEV_CA_DIR overrides only the CA location — config/state overrides are
+// The MITM test signs a real leaf; keep its persistent CA out of ~/.fader/tls.
+// (FADER_CA_DIR overrides only the CA location — config/state overrides are
 // intentionally untouched elsewhere in this file.)
-const CA_SCRATCH = mkdtempSync(join(tmpdir(), "dev-gw-ca-"));
-process.env.DEV_CA_DIR = CA_SCRATCH;
+const CA_SCRATCH = mkdtempSync(join(tmpdir(), "fader-gw-ca-"));
+process.env.FADER_CA_DIR = CA_SCRATCH;
 after(() => rmSync(CA_SCRATCH, { recursive: true, force: true }));
 import { GH_CREDENTIAL_HOST, GH_UPLOADS_HOST } from "../src/lib/sandbox/gateway.ts";
 

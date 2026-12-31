@@ -73,7 +73,8 @@ export function deniedReadPaths(): string[] {
     join(h, ".config", "gh"), // GitHub token (hosts.yml)
     join(h, ".config", "linear"), // linear CLI stores its key in credentials.toml (plaintext) — workers reach Linear via the broker instead
     join(h, "Library", "Keychains"), // login/System keychain databases
-    join(h, ".dev", "tls"), // local MITM CA private key (mints certs macOS trusts)
+    join(h, ".fader", "tls"), // local MITM CA private key (mints certs macOS trusts)
+    join(h, ".dev", "tls"), // legacy pre-rename CA private key
     "/Library/Keychains",
   ];
 }
@@ -108,7 +109,7 @@ export function realPath(p: string): string {
  *
  * Seatbelt's subpath allow re-opens the run dir itself but not its parent
  * directories. Pi's auth-store locking and realpath() walk lstat() every
- * component, so a run dir under ~/.dev fails even though the run dir is
+ * component, so a run dir under ~/.fader fails even though the run dir is
  * re-opened. Allow file-read-metadata (literal) on the exact ancestor
  * directories only: stat/lstat works, while directory listing, opening
  * files, and every sibling entry under the denied root stay denied.
@@ -255,7 +256,7 @@ export function unixSocketAllowLine(realPathValue: string): string {
  * workers.
  */
 export async function sandboxTmpProbe(policy: SandboxPolicy): Promise<{ ok: boolean; detail: string }> {
-  const dir = mkdtempSync(join(tmpdir(), "dev-sbprobe-"));
+  const dir = mkdtempSync(join(tmpdir(), "fader-sbprobe-"));
   try {
     const profile = join(dir, "probe.sb");
     writeFileSync(profile, seatbeltProfile(policy));
@@ -298,7 +299,7 @@ export class SeatbeltBackend implements SandboxBackend {
   }
 
   async prepare(policy: SandboxPolicy): Promise<SandboxPrepared> {
-    const dir = mkdtempSync(join(tmpdir(), "dev-sb-"));
+    const dir = mkdtempSync(join(tmpdir(), "fader-sb-"));
     const profile = join(dir, "profile.sb");
     writeFileSync(profile, seatbeltProfile(policy));
     // Fail closed: if the profile cannot be applied, do not launch.

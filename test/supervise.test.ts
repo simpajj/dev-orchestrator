@@ -18,7 +18,7 @@ import {
 } from "../src/lib/trusted.ts";
 
 /**
- * Integration fixture: a real state file (isolated DEV_STATE_ROOT) plus a
+ * Integration fixture: a real state file (isolated FADER_STATE_ROOT) plus a
  * fully-scripted dependency set. No live processes, no live model — the
  * events.jsonl files are synthesized, and the recovery relaunch is a
  * recording stub that mimics relaunchInSession's state effect.
@@ -39,7 +39,7 @@ class Fixture {
 
   constructor(taskOver: Partial<Task> = {}) {
     this.root = mkdtempSync(join(tmpdir(), "sup-state-"));
-    process.env.DEV_STATE_ROOT = this.root;
+    process.env.FADER_STATE_ROOT = this.root;
     this.repoRoot = mkdtempSync(join(tmpdir(), "sup-repo-"));
     const runDir = mkdtempSync(join(tmpdir(), "sup-run-"));
     // New runs have a trusted launcher; recovery must never reuse files from
@@ -49,14 +49,14 @@ class Fixture {
     writeFileSync(join(trustedDir, "env.sh"), "export X=1\n", { mode: 0o600 });
     this.task = {
       id: "fix-login",
-      branch: "dev/fix-login",
+      branch: "fader/fix-login",
       worktree: this.repoRoot,
       base: "main",
       status: "running",
       createdAt: new Date().toISOString(),
       sessionId: "sess-1",
       agentPaneId: "pane-1",
-      repos: [{ repoRoot: this.repoRoot, worktree: this.repoRoot, branch: "dev/fix-login", base: "main" }],
+      repos: [{ repoRoot: this.repoRoot, worktree: this.repoRoot, branch: "fader/fix-login", base: "main" }],
       workers: [{ dir: runDir, startedAt: new Date().toISOString(), role: "implementation", prompt: "Fix the off-by-one in quota.ts.", model: "z-ai/glm-5.3-flash", thinking: "max" }],
       ...taskOver,
     };
@@ -106,7 +106,7 @@ class Fixture {
       },
       loadConfig: () => {
         // Real config loader against the isolated state root — reads
-        // $DEV_STATE_ROOT/config.json (or defaults when absent).
+        // $FADER_STATE_ROOT/config.json (or defaults when absent).
         return loadConfig();
       },
       gitEvidence: async (): Promise<GitEvidence> => ({
@@ -429,12 +429,12 @@ test("recovery fails closed for a legacy run without a trusted launcher", async 
   assert.ok(fx.logs.some((line) => /no trusted launcher/.test(line)), fx.logs.join("\n"));
 });
 
-test("recovery repoints DEV_MONITOR_LOG/DEV_RUN_DIR at the recovery dir", async () => {
+test("recovery repoints FADER_MONITOR_LOG/FADER_RUN_DIR at the recovery dir", async () => {
   const fx = new Fixture();
   writeFileSync(
     trustedEnvShPath(fx.runDir),
-    `export DEV_MONITOR_LOG='${join(fx.runDir, "monitor.jsonl")}'\n` +
-      `export DEV_RUN_DIR='${fx.runDir}'\n` +
+    `export FADER_MONITOR_LOG='${join(fx.runDir, "monitor.jsonl")}'\n` +
+      `export FADER_RUN_DIR='${fx.runDir}'\n` +
       `export GH_TOKEN='replaced-by-gateway'\n`,
   );
   fx.script = [
@@ -460,7 +460,7 @@ const PROSE_TURN = JSON.stringify({ type: "turn_end", message: { role: "assistan
 
 test("interactive runs are never monitored: Q&A turns without file changes never trigger recovery", async () => {
   const fx = new Fixture();
-  // dev start/restart record this flag on the run entry.
+  // fader start/restart record this flag on the run entry.
   const task = findTask(fx.repoRoot, fx.task.id)!;
   task.workers![0]!.mode = "interactive";
   upsertTask(fx.repoRoot, task);

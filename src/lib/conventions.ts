@@ -24,7 +24,7 @@ import type { Config } from "./config.ts";
  * the risk assessment or its hard floor for human review.
  *
  * Precedence: config override (prompts.commit / prompts.pullRequest /
- * prompts.verification / prompts.report in ~/.dev/config.json, replaces
+ * prompts.verification / prompts.report in ~/.fader/config.json, replaces
  * the built-in section entirely) > built-in defaults > repository AGENTS.md (wins
  * where it specifies a different format — a repo's history is still the
  * repo's). This applies to the commit, PR and verification sections
@@ -154,7 +154,7 @@ export const DEFAULT_VERIFICATION_CONVENTIONS = `Verification conventions — ho
 
 /**
  * Read-only investigation/audit report rules. Appended instead of the
- * commit/PR conventions for `dev spawn --read-only`; overridable via
+ * commit/PR conventions for `fader spawn --read-only`; overridable via
  * prompts.report. The report is the only deliverable, so it leads with the
  * verdict and cites exact locations rather than narrating the investigation.
  */

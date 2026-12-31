@@ -4,7 +4,7 @@ import type { Config, ProfileConfig } from "../config.ts";
  * Pure argument assembly for the `n` guided task launcher.
  *
  * The TTY layer only collects answers (mode, Linear issue/slug, profile,
- * params, prompt and option toggles) and then dispatches the returned `dev`
+ * params, prompt and option toggles) and then dispatches the returned `fader`
  * commands. Keeping the assembly here means the launcher can be unit-tested
  * without a terminal and can never forget a flag or invent a new state path.
  */
@@ -12,21 +12,21 @@ export type LauncherMode = "headless" | "interactive";
 
 export interface LauncherAnswers {
   mode: LauncherMode;
-  /** Linear issue id or URL (`dev spawn --issue`). Headless only. */
+  /** Linear issue id or URL (`fader spawn --issue`). Headless only. */
   issue?: string;
   /** Manual task slug. Optional for headless --issue, required otherwise. */
   slug?: string;
-  /** Named workflow profile (`dev spawn --profile`). */
+  /** Named workflow profile (`fader spawn --profile`). */
   profile?: string;
   /** Resolved profile params, in declaration order. */
   params?: Record<string, string>;
-  /** Inline task instructions (`dev spawn --prompt`). */
+  /** Inline task instructions (`fader spawn --prompt`). */
   prompt?: string;
-  /** Plan-first execution (`dev spawn --plan`). */
+  /** Plan-first execution (`fader spawn --plan`). */
   plan?: boolean;
-  /** Implementation → review workflow (`dev spawn --review` / `dev start --review`). */
+  /** Implementation → review workflow (`fader spawn --review` / `fader start --review`). */
   review?: boolean;
-  /** Automatic adversarial challenge (`dev spawn --adversarial`). */
+  /** Automatic adversarial challenge (`fader spawn --adversarial`). */
   adversarial?: boolean;
 }
 
@@ -122,9 +122,9 @@ export function validateLauncherAnswers(answers: LauncherAnswers): string | null
 }
 
 /**
- * Assemble the exact `dev` invocations (without the node/cli prelude).
- * Headless mode returns one `dev spawn`; interactive mode returns `dev new`
- * followed by `dev start`, stopping before start if creation fails.
+ * Assemble the exact `fader` invocations (without the node/cli prelude).
+ * Headless mode returns one `fader spawn`; interactive mode returns `fader new`
+ * followed by `fader start`, stopping before start if creation fails.
  */
 export function buildLauncherCommands(answers: LauncherAnswers): string[][] {
   const slug = clean(answers.slug);

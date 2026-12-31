@@ -31,11 +31,11 @@ export interface WalkthroughOptions {
   json?: boolean;
   /** Reviewer question: fast read-only Q&A pass. */
   ask?: string;
-  /** Render only the cache (used by dev ui). Never calls the model. */
+  /** Render only the cache (used by fader ui). Never calls the model. */
   cached?: boolean;
-  /** Wrap width for terminal rendering (dev ui passes its pane width). */
+  /** Wrap width for terminal rendering (fader ui passes its pane width). */
   width?: number;
-  /** Force ANSI colors for an ANSI-capable preview pane (dev ui). */
+  /** Force ANSI colors for an ANSI-capable preview pane (fader ui). */
   color?: boolean;
   /** full: inline diff hunks; summary: "[N] ▸ diff: X lines" placeholders. */
   diffs?: "full" | "summary";
@@ -97,7 +97,7 @@ function jsonText(
 
 /**
  * Older cache entries (before diff context) carry no patches. Backfill them
- * once from the current diff and rewrite the cache, so the dev ui preview
+ * once from the current diff and rewrite the cache, so the fader ui preview
  * does not run git on every 2s refresh. Never calls a model.
  */
 async function withPatches(
@@ -118,8 +118,8 @@ async function withPatches(
 }
 
 /**
- * `dev walkthrough <slug>` — a semantic review tour of the task's diff.
- * The diff scope matches `dev diff`: merge-base, uncommitted changes and
+ * `fader walkthrough <slug>` — a semantic review tour of the task's diff.
+ * The diff scope matches `fader diff`: merge-base, uncommitted changes and
  * untracked files. Generation is a read-only Pi pass; the result is cached
  * per task and invalidated when HEAD moves.
  */
@@ -127,7 +127,7 @@ export async function cmdWalkthrough(opts: WalkthroughOptions): Promise<void> {
   const repoRoot = await repoRootFrom(process.cwd());
   const task: Task | undefined =
     (repoRoot ? findTask(repoRoot, opts.slug) : undefined) ?? findTaskAnywhere(opts.slug);
-  if (!task) fail(`no task "${opts.slug}" (dev list to see tasks)`);
+  if (!task) fail(`no task "${opts.slug}" (fader list to see tasks)`);
 
   const fallbackRoot = repoRoot ?? task.repos?.[0]?.repoRoot ?? task.worktree;
   const cacheRoot = primaryRoot(task, fallbackRoot);
@@ -141,7 +141,7 @@ export async function cmdWalkthrough(opts: WalkthroughOptions): Promise<void> {
     const question = opts.ask.trim();
     if (!question) fail("--ask needs a question");
     const diffs = await collectTaskDiffs(repos);
-    if (process.stderr.isTTY) console.error("dev walkthrough: answering the reviewer question…");
+    if (process.stderr.isTTY) console.error("fader walkthrough: answering the reviewer question…");
     const cache = readWalkthroughCache(cacheFile, headKey, task.id);
     const answer = await answerWalkthroughQuestion({
       taskId: task.id,
@@ -158,7 +158,7 @@ export async function cmdWalkthrough(opts: WalkthroughOptions): Promise<void> {
     return;
   }
 
-  // Cache-only mode backs the dev ui Walkthrough tab: it must stay fast and
+  // Cache-only mode backs the fader ui Walkthrough tab: it must stay fast and
   // must never launch a model.
   if (opts.cached) {
     const cached = readWalkthroughCache(cacheFile, headKey, task.id);
@@ -204,7 +204,7 @@ export async function cmdWalkthrough(opts: WalkthroughOptions): Promise<void> {
 
   const diffs = await collectTaskDiffs(repos);
   if (diffs.some((diff) => diff.files.length > 0) && process.stderr.isTTY) {
-    console.error("dev walkthrough: generating the semantic walkthrough…");
+    console.error("fader walkthrough: generating the semantic walkthrough…");
   }
   const generated = await generateWalkthrough({
     taskId: task.id,
@@ -214,7 +214,7 @@ export async function cmdWalkthrough(opts: WalkthroughOptions): Promise<void> {
   });
 
   if (generated.warning) {
-    console.error(`dev walkthrough: ${generated.warning}`);
+    console.error(`fader walkthrough: ${generated.warning}`);
   }
 
   const walkthrough = generated.walkthrough;
@@ -232,7 +232,7 @@ export async function cmdWalkthrough(opts: WalkthroughOptions): Promise<void> {
       writeWalkthroughCache(cacheFile, entry);
     } catch (err) {
       console.error(
-        `dev walkthrough: could not cache the walkthrough: ${err instanceof Error ? err.message : String(err)}`,
+        `fader walkthrough: could not cache the walkthrough: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
     if (opts.json) info(jsonText(walkthrough, generated.patches));
@@ -261,7 +261,7 @@ export async function cmdWalkthrough(opts: WalkthroughOptions): Promise<void> {
       opts.collapsedDiffs,
     );
     console.error(
-      `dev walkthrough: fallback file order shown (HEAD ${shortHeadKey(headKey)}); nothing was cached`,
+      `fader walkthrough: fallback file order shown (HEAD ${shortHeadKey(headKey)}); nothing was cached`,
     );
   }
 }
