@@ -10,12 +10,14 @@ Related docs:
 - [Architecture](architecture.md) — task state, backends, lifecycle
 - [Reference](reference.md) — complete command and configuration reference
 
-## 1. Install prerequisites
+## 1. Install
 
 **macOS only.** The sandbox uses macOS Seatbelt (`sandbox-exec`), and network approvals and notifications use native macOS UI.
 
+### Prerequisites
+
 | Dependency                                                          | Why                                         | Check            |
-| ------------------------------------------------------------------- | ------------------------------------------- | ---------------- |
+| :------------------------------------------------------------------ | :------------------------------------------ | :--------------- |
 | Node.js 26+                                                         | Runs TypeScript directly with no build step | `node --version` |
 | Git                                                                 | Worktrees, merges, and branch lifecycle     | `git --version`  |
 | [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) | Agent runtime for workers                   | `which pi`       |
@@ -42,17 +44,14 @@ zsh -l -c 'test -n "$OPENROUTER_API_KEY" && echo ok'
 
 ### Install `fader`
 
-Recommended: install from the public Homebrew tap:
+Recommended, via the public Homebrew tap:
 
 ```sh
-brew tap simpajj/tap
-brew install fader
+brew install simpajj/tap/fader
+fader --version
 ```
 
-This installs the `fader` binary and its Zsh completion. Verify with `fader --version`.
-
-Optional: if you prefer not to use Homebrew, download and inspect the install
-script before running it:
+Optional: if you prefer not to use Homebrew, download and inspect the install script before running it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/simpajj/fader/main/packaging/install.sh \
@@ -61,11 +60,13 @@ less /tmp/fader-install.sh
 bash /tmp/fader-install.sh
 ```
 
-The installer verifies the release tarball's SHA-256 against the public tap
-formula, installs under `~/.local/share/fader`, links `~/.local/bin/fader`, and
-installs Zsh completion under `~/.local/share/zsh/site-functions`. Use
-`--prefix <dir>` to choose another prefix. It checks for Node.js 26+, Git, and
-tmux, but still requires Pi to be installed separately.
+The installer verifies the release tarball's SHA-256 against the public tap formula, installs under `~/.local/share/fader`, links `~/.local/bin/fader`, and installs Zsh completion under `~/.local/share/zsh/site-functions`. Use `--prefix <dir>` to choose another prefix. It checks for Node.js 26+, Git, and tmux, but still requires Pi to be installed separately.
+
+If Zsh completion does not load, add `~/.local/share/zsh/site-functions` to `fpath` in `~/.zshrc` before `compinit`:
+
+```sh
+fpath=(~/.local/share/zsh/site-functions $fpath)
+```
 
 Or install from a checkout for development:
 
@@ -82,63 +83,24 @@ if command -v volta >/dev/null 2>&1; then
 fi
 ```
 
-Zsh completion is installed automatically by Homebrew. For a checkout install, enable it with `source /path/to/fader/completions/fader.zsh` ([details](reference.md#shell-completion)).
+For a checkout install, enable Zsh completion with `source /path/to/fader/completions/fader.zsh` ([details](reference.md#shell-completion)).
 
-### Upgrading from `dev`
+<details>
+<summary>Upgrading from <code>dev</code></summary>
 
-`fader` replaces `dev`: config and state live in `~/.fader/`, sessions use the
-`fader-` prefix, task branches use `fader/<slug>`, and environment variables
-use the `FADER_` prefix. `fader` never reads, moves, or deletes `~/.dev/`.
+`fader` replaces `dev`: config and state live in `~/.fader/`, sessions use the `fader-` prefix, task branches use `fader/<slug>`, and environment variables use the `FADER_` prefix. `fader` never reads, moves, or deletes `~/.dev/`.
 
-To keep existing config and tasks, move it manually:
+1. **Keep existing config and tasks (optional):** move them manually with `mv ~/.dev ~/.fader`.
+2. **Update the installation:** re-run `npm link` after updating a checkout, or run `brew upgrade fader` for a Homebrew install.
+3. **Trust the new CA (only if you use the `gh` grant):** run `fader sandbox trust --install` once to trust the new CA in `~/.fader/tls`. The old CA under `~/.dev/tls` is left untouched.
 
-```sh
-mv ~/.dev ~/.fader
-```
+Existing `dev/*` branches are not renamed automatically. The legacy `DEV_GH_TOKEN` and `DEV_LINEAR_API_KEY` variables are still read as fallbacks; other `DEV_*` variables are renamed to `FADER_*`.
 
-Re-run `npm link` after updating a checkout, or run `brew upgrade fader` for a
-Homebrew install. If you use the `gh` grant, run
-`fader sandbox trust --install` once to trust the new CA in `~/.fader/tls`
-(the old CA under `~/.dev/tls` is left untouched). Existing `dev/*` branches
-are not renamed automatically. The legacy `DEV_GH_TOKEN` and
-`DEV_LINEAR_API_KEY` variables are still read as fallbacks; other `DEV_*`
-variables are renamed to `FADER_*`.
+</details>
 
-## 2. Your daily homebase: `fader ui`
+---
 
-Once `fader` is installed, start from the dashboard rather than memorizing flags:
-
-```sh
-fader ui
-```
-
-`fader ui` is the recommended homebase for Linear-first work. It is a zero-dependency
-view/dispatcher over the normal `fader` commands. On an empty install it shows a
-centered home panel; press `n` to start your first task. The guided launcher
-opens in the dashboard and asks for (headless flow shown; interactive mode asks
-for a task slug):
-
-1. **Mode** — headless worker (`fader spawn`, the default) or an interactive session
-   (`fader new` + `fader start`).
-2. **Linear issue or slug** — paste a Linear issue ID/URL (`--issue`) or enter a
-   manual task slug (the slug stays optional in headless mode when an issue is given).
-3. **Profile** — profiles from `~/.fader/config.json` are listed by number (`0` = none);
-   each profile's params are prompted with their description and default.
-4. **Prompt and options** — inline instructions unless the profile supplies a prompt,
-   plus quick `--plan`, `--review` and `--adversarial` toggles for headless runs.
-
-Use Enter to advance and Esc to cancel; j/k selects a profile. The wizard,
-merge/clean confirmations, `?`/`A` input prompts and command output all stay
-inside the alternate screen; commands stream into an in-UI Activity panel. Only
-`attach`, `plan --edit` and a merge blocked by `policy.forbidYes` hand the
-terminal to the session/editor/confirmation.
-
-Everyday keys after your first task: `/` filters by task slug or repo name (`Enter`
-keeps it, `Esc` clears it), `x` runs an adversarial `fader challenge`, `S` syncs PR
-feedback with `fader sync-pr`, and `h` shows all shortcuts. When a challenge verdict
-is `broken` or `weak_tests`, the CTA strip recommends `[f] Fix challenge`.
-
-## 3. Run a 3-minute smoke test
+## 2. Run a 3-minute smoke test
 
 Create a scratch repo and start a sandboxed interactive session:
 
@@ -174,31 +136,34 @@ If anything looks off, run `fader doctor` to diagnose lifecycle or backend issue
 - **No `.env` access:** Workers cannot read `.env` files in worktrees or top-level environment files in read-only context directories.
 - **Cost tracking:** Every headless run records token and cost usage. Run `fader cost` to view totals across projects.
 
+---
+
+## 3. Your daily homebase: `fader ui`
+
+`fader ui` is the recommended zero-dependency terminal dashboard and dispatcher over the normal `fader` commands.
+
+```sh
+fader ui
+```
+
+- `n` — open the guided launcher (headless worker or interactive session; Linear issue/URL or manual slug, profile, prompt, and `--plan`/`--review`/`--adversarial` toggles).
+- `/` — filter tasks by slug or repo name (`Enter` keeps the filter, `Esc` clears it).
+- `x` — run adversarial `fader challenge`; when the verdict is `broken` or `weak_tests`, the CTA recommends `[f] Fix challenge`.
+- `S` — run `fader sync-pr` to pull PR feedback into the worker.
+- `h` — show all shortcuts.
+
+Wizard details, merge/clean confirmations, and command output stay inside the alternate screen, except `attach`, `plan --edit`, and merges blocked by `policy.forbidYes` — those hand the terminal to the session, editor, or confirmation. See [Reference: Observe and monitor](reference.md#observe-and-monitor) for the full wizard and UI details.
+
+---
+
 ## 4. Connect GitHub, Linear, and 1Password (for PR workflows)
 
 You only need this section when you want workers to read Linear issues, push branches, or open draft PRs.
 
-### Fastest path: `fader init`
-
-Run the onboarding wizard once the prerequisites above are installed:
-
-```sh
-# Detect dependencies and write ~/.fader/config.json. It asks for the
-# default model/thinking, terminal backend, GitHub/Linear credential
-# source (skip, 1Password op:// refs, or env vars) and APFS clone dirs.
-fader init
-
-fader init --yes   # accept the existing/default values non-interactively
-```
-
-The wizard pre-fills every question from your current `~/.fader/config.json`, preserves unrelated fields (`profiles`, `sandbox.allowedHosts`, `prompts`, `execution`, …), writes the file atomically with mode `0600`, and never stores literal secrets. It finishes with `fader doctor` and a two-line next-step hint (`fader spawn` / `fader ui`). If `gh` is configured but the local MITM CA is not trusted, it prints the one-line fix — it never opens a keychain dialog by itself.
-
-The manual reference below covers the same settings, including 1Password and environment-variable auth.
-
-Install the remaining CLIs:
+### Step 1: Install `gh` and `1password-cli`
 
 | Dependency                                                             | Why                                                       | Check          |
-| ---------------------------------------------------------------------- | --------------------------------------------------------- | -------------- |
+| :---------------------------------------------------------------------- | :--------------------------------------------------------- | :------------- |
 | [1Password CLI](https://developer.1password.com/docs/cli/get-started/) | Resolves `op://` secret refs; commit signing and SSH auth | `op --version` |
 | `gh`                                                                   | Used by workers for PR and issue operations               | `gh --version` |
 
@@ -206,7 +171,7 @@ Install the remaining CLIs:
 brew install gh 1password-cli
 ```
 
-### Store secrets in 1Password
+### Step 2: Store secrets (or set env vars)
 
 Workers never receive real tokens. The orchestrator resolves `op://` references and injects credentials server-side (via a gateway MITM for GitHub and a localhost broker for Linear).
 
@@ -226,21 +191,25 @@ Sign in once (`op signin`) so `op read` can resolve references without prompting
 
 If you prefer environment variables over 1Password, set `FADER_GH_TOKEN` and `FADER_LINEAR_API_KEY` instead and skip the `op://` refs below. Env vars keep secrets in your shell environment; literal values in `config.json` sit on disk in plaintext.
 
-### Enable 1Password SSH agent and commit signing
+### Step 3: Run `fader init`
 
-In the 1Password desktop app (**Settings -> Developer**):
-
-- **SSH agent:** Enable it and import your GitHub SSH key. Inside the sandbox, HTTPS GitHub remotes are redirected to SSH and authenticated through the 1Password agent with per-use approval. Host keys are pinned from your `known_hosts`.
-- **SSH commit signing:** Enable `op-ssh-sign` and configure Git:
+With `gh`, `op`, and credentials ready, the onboarding wizard can detect everything and its final `fader doctor` can pass on the first try:
 
 ```sh
-git config --global gpg.format ssh
-git config --global user.signingkey "$(op read op://Dev/GitHub/ssh-signing-public-key)"
+# Detect dependencies and write ~/.fader/config.json. It asks for the
+# default model/thinking, terminal backend, GitHub/Linear credential
+# source (skip, 1Password op:// refs, or env vars) and APFS clone dirs.
+fader init
+
+fader init --yes   # accept the existing/default values non-interactively
 ```
 
-Every signature triggers 1Password approval, and the private key never leaves the app.
+The wizard pre-fills every question from your current `~/.fader/config.json`, preserves unrelated fields (`profiles`, `sandbox.allowedHosts`, `prompts`, `execution`, …), writes the file atomically with mode `0600`, and never stores literal secrets. It finishes with `fader doctor` and a two-line next-step hint (`fader spawn` / `fader ui`). If `gh` is configured but the local MITM CA is not trusted, it prints the one-line fix — it never opens a keychain dialog by itself.
 
-### Configure `~/.fader/config.json`
+The manual `~/.fader/config.json` reference below covers the same settings, including 1Password and environment-variable auth.
+
+<details>
+<summary>Manual <code>~/.fader/config.json</code> reference</summary>
 
 ```json
 {
@@ -257,20 +226,39 @@ Every signature triggers 1Password approval, and the private key never leaves th
 ```
 
 - **Tool grants** are enabled by default. Without the two token refs, `gh` runs unauthenticated and Linear calls fail (`fader` logs the exact missing key).
-- **Trust the local MITM CA once per machine** so `gh stack` works inside the sandbox:
-
-  ```sh
-  fader sandbox trust --install
-  ```
-
-  macOS shows an authorization dialog — approve it; no sudo is needed. `gh` itself works without this step, but `gh stack` (built with Go 1.26) uses the macOS platform verifier, which ignores `SSL_CERT_FILE` and only trusts keychain anchors. The CA is name-constrained to `api.github.com`/`uploads.github.com` and can be revoked with `fader sandbox trust --remove`.
-- **Optional merge policy:** Create `~/.fader/policy.json` to enforce reviews or interactive merges:
-
-  ```json
-  { "requireReview": true, "forbidYes": true }
-  ```
-
 - **Other defaults:** See [Reference](reference.md#configuration) for `defaultModel`, `defaultThinking`, `notify`, `prompts.commit`, `prompts.pullRequest`, `prompts.report`, `prompts.riskAddendum`, `terminal.backend`, and `worktree.cloneDirs` (APFS copy-on-write cloning of `node_modules` into worktrees).
+
+</details>
+
+### Step 4: Optional hardening & 1Password SSH signing
+
+**Trust the local MITM CA once per machine** so `gh stack` works inside the sandbox:
+
+```sh
+fader sandbox trust --install
+```
+
+macOS shows an authorization dialog — approve it; no sudo is needed. `gh` itself works without this step, but `gh stack` (built with Go 1.26) uses the macOS platform verifier, which ignores `SSL_CERT_FILE` and only trusts keychain anchors. The CA is name-constrained to `api.github.com`/`uploads.github.com` and can be revoked with `fader sandbox trust --remove`.
+
+**Enable 1Password SSH agent and commit signing** in the 1Password desktop app (**Settings -> Developer**):
+
+- **SSH agent:** Enable it and import your GitHub SSH key. Inside the sandbox, HTTPS GitHub remotes are redirected to SSH and authenticated through the 1Password agent with per-use approval. Host keys are pinned from your `known_hosts`.
+- **SSH commit signing:** Enable `op-ssh-sign` and configure Git:
+
+```sh
+git config --global gpg.format ssh
+git config --global user.signingkey "$(op read op://Dev/GitHub/ssh-signing-public-key)"
+```
+
+Every signature triggers 1Password approval, and the private key never leaves the app.
+
+**Optional merge policy:** Create `~/.fader/policy.json` to enforce reviews or interactive merges:
+
+```json
+{ "requireReview": true, "forbidYes": true }
+```
+
+---
 
 ## Where to go next
 
