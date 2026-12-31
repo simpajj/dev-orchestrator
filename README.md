@@ -300,7 +300,7 @@ See the [testing instructions](docs/architecture.md#testing) for running manual 
 
 ## Reporting security issues
 
-Please report security vulnerabilities privately through [GitHub Private Vulnerability Reporting](https://github.com/simpajj/dev-orchestrator/security/advisories/new). Do not open a public issue for security-sensitive reports.
+Please report security vulnerabilities privately through [GitHub Private Vulnerability Reporting](https://github.com/simpajj/fader/security/advisories/new). Do not open a public issue for security-sensitive reports.
 
 ## License
 
